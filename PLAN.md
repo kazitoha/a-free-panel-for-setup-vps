@@ -126,6 +126,14 @@ tests/Feature/AlertingTest.php         # incidents, cooldown, quiet hours, setti
 **Owner action:** open **/admin/settings**, paste the Telegram **Bot Token** + **Chat ID**,
 enable the channel, then press **Save & send test**.
 
+### Phase 3.5 — Package updates ✅
+- [x] `/admin/updates` page: upgradable packages (cache) + upgrade history
+- [x] Restricted root agent `panel-upgrade` (deploy/): sudo-locked, package allowlist
+  (`/etc/panel-upgrade.allowlist`), syslog audit — never a raw root shell
+- [x] FPM-safe flow: web only writes `requested` rows; `updates:run` (CLI scheduler)
+  executes them within a minute; `updates:check` caches `apt list --upgradable` every 15 min
+- [x] `package_updates` audit table (requested_by, status, exit code, output)
+
 ### Phase 4 — Security
 - [ ] 2FA for panel login (Filament plugin)
 - [ ] IP allowlist for `/admin`
@@ -178,6 +186,9 @@ enable the channel, then press **Save & send test**.
 - PHP-FPM disables `shell_exec`/`exec`, so the dashboard reads service states from the
   `server.services` cache. The `server:check` scheduler (CLI) refreshes it every 5 minutes.
   Any new code path that shells out must follow the same pattern.
+- Root actions go through the single allowlisted agent `/usr/local/bin/panel-upgrade`
+  (sudoers-locked to www-data, allowlist `/etc/panel-upgrade.allowlist`, syslog audit).
+  Install/verify steps: `deploy/README.md`.
 
 ---
 
@@ -217,6 +228,7 @@ php artisan serve
 | 2026-12-02 | Working agreement: every change is pushed to GitHub and deployed via `panel-deploy` |
 | 2026-12-02 | Phase 3 alerting: encrypted channels, incidents, Telegram/email, cooldown + quiet hours, `/admin/settings`, `/admin/incidents` |
 | 2026-12-02 | Fix dashboard 500 under FPM (`shell_exec` disabled): service states cached by `server:check` |
+| 2026-12-02 | Package updates: `/admin/updates`, `updates:check`/`updates:run` scheduler commands, allowlisted `panel-upgrade` root agent |
 
 ---
 

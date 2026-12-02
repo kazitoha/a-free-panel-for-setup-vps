@@ -1,0 +1,4 @@
+# Packages the panel may upgrade, one name or shell-glob pattern per line.
+# Edit this file on the server (/etc/panel-upgrade.allowlist); root only.
+caddy
+php8.4-*

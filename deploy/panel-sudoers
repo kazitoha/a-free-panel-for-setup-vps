@@ -1,0 +1,2 @@
+# Grant the panel (www-data) passwordless access to the one upgrade agent.
+www-data ALL=(root) NOPASSWD: /usr/local/bin/panel-upgrade

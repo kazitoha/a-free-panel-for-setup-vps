@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# panel-upgrade — restricted package upgrade agent for the VPS panel.
+#
+# Installed at /usr/local/bin/panel-upgrade (root-owned, root-writable) and
+# invoked by www-data via `sudo -n /usr/local/bin/panel-upgrade ...`.
+# The sudoers entry only permits this one script, and the script itself only
+# permits:
+#   - `refresh`: apt-get update
+#   - `upgrade <package>`: apt-get install --only-upgrade, but only for
+#     packages listed in /etc/panel-upgrade.allowlist (root-owned).
+# Every call is logged to syslog under the "panel-upgrade" tag.
+set -u
+
+ALLOWLIST="/etc/panel-upgrade.allowlist"
+
+usage() {
+    echo "usage: panel-upgrade refresh | upgrade <package>" >&2
+    exit 2
+}
+
+case "${1:-}" in
+    refresh)
+        logger -t panel-upgrade "apt index refresh requested by ${SUDO_USER:-unknown}"
+        DEBIAN_FRONTEND=noninteractive apt-get update -q
+        ;;
+    upgrade)
+        package="${2:-}"
+        case "$package" in
+            ''|*[!a-zA-Z0-9+._-]*)
+                echo "invalid package name" >&2
+                exit 2
+                ;;
+        esac
+
+        if [ ! -r "$ALLOWLIST" ]; then
+            echo "allowlist $ALLOWLIST is missing" >&2
+            exit 3
+        fi
+
+        allowed=0
+        while IFS= read -r entry; do
+            entry="${entry%%#*}"
+            entry="${entry//[[:space:]]/}"
+            [ -z "$entry" ] && continue
+            # shellcheck disable=SC2254
+            case "$package" in
+                $entry)
+                    allowed=1
+                    break
+                    ;;
+            esac
+        done < "$ALLOWLIST"
+
+        if [ "$allowed" -ne 1 ]; then
+            logger -t panel-upgrade "DENIED upgrade of '$package' (not allowlisted), requested by ${SUDO_USER:-unknown}"
+            echo "package '$package' is not in $ALLOWLIST" >&2
+            exit 3
+        fi
+
+        logger -t panel-upgrade "upgrade of '$package' requested by ${SUDO_USER:-unknown}"
+        DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y "$package"
+        ;;
+    *)
+        usage
+        ;;
+esac
