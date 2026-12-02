@@ -33,6 +33,7 @@ class GoogleDriveBackupTest extends TestCase
             ->get('/admin/backups')
             ->assertOk()
             ->assertSee('Database backups')
+            ->assertSee('Google Drive is not configured yet')
             ->assertSee('GOOGLE_DRIVE_CLIENT_ID');
     }
 

@@ -1,5 +1,5 @@
 <x-filament-panels::page>
-    <div class="space-y-4">
+    <div class="space-y-4" wire:poll.30s>
         <section class="space-y-4 rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
             <div>
                 <h2 class="text-sm font-semibold text-gray-950 dark:text-white">Google Drive</h2>
@@ -9,10 +9,22 @@
             </div>
 
             @if (! $googleConfigured)
-                <div class="rounded-lg border border-warning-500/30 bg-warning-500/10 p-4 text-sm text-warning-700 dark:text-warning-400">
-                    Add <code>GOOGLE_DRIVE_CLIENT_ID</code> and <code>GOOGLE_DRIVE_CLIENT_SECRET</code> to the server environment,
-                    then register <code>{{ route('google-drive.callback') }}</code> as an authorized redirect URI in Google Cloud.
+                <div class="space-y-3 rounded-lg border border-warning-500/30 bg-warning-500/10 p-4 text-sm text-warning-800 dark:text-warning-300" role="status">
+                    <div>
+                        <h3 class="font-semibold">Google Drive is not configured yet</h3>
+                        <p class="mt-1">The Connect button becomes available after the server's Google OAuth credentials are added.</p>
+                    </div>
+                    <ol class="list-inside list-decimal space-y-1">
+                        <li>Enable the Google Drive API and create a Web application OAuth client in Google Cloud.</li>
+                        <li>Add <code>GOOGLE_DRIVE_CLIENT_ID</code> and <code>GOOGLE_DRIVE_CLIENT_SECRET</code> to the VPS <code>.env</code>.</li>
+                        <li>Register this authorized redirect URI:</li>
+                    </ol>
+                    <code class="block break-all rounded bg-black/5 px-3 py-2 dark:bg-white/5">{{ route('google-drive.callback') }}</code>
                 </div>
+                <button type="button" disabled
+                        class="cursor-not-allowed rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white opacity-50">
+                    Connect with Google
+                </button>
             @elseif (! $googleConnected)
                 <a href="{{ route('google-drive.connect') }}"
                    class="inline-flex items-center rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-500">
