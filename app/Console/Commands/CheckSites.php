@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Site;
+use App\Services\Alerting\AlertService;
 use App\Services\SiteChecker;
 use Illuminate\Console\Command;
 
@@ -12,7 +13,7 @@ class CheckSites extends Command
 
     protected $description = 'Check all active sites: HTTP status, response time and SSL expiry';
 
-    public function handle(SiteChecker $checker): int
+    public function handle(SiteChecker $checker, AlertService $alerts): int
     {
         $query = Site::query()->where('is_active', true)->orderBy('sort_order');
 
@@ -23,6 +24,7 @@ class CheckSites extends Command
         $sites = $query->get();
 
         foreach ($sites as $site) {
+            $wasUp = $site->last_status_code !== null ? $site->isUp() : null;
             $result = $checker->check($site->url);
 
             $site->update([
@@ -32,6 +34,8 @@ class CheckSites extends Command
                 'ssl_expires_at' => $result['ssl'],
                 'last_error' => $result['error'],
             ]);
+
+            $alerts->siteChecked($site, $wasUp, $result);
 
             $this->line(sprintf(
                 '%-28s %s  %5dms  SSL:%s',

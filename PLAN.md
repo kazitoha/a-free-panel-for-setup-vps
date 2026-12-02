@@ -48,21 +48,36 @@ If that file is ever replaced/redeployed, panel TLS renewal can break.
 ```
 app/
 ├── Console/Commands/CheckSites.php     # php artisan sites:check
+├── Console/Commands/CheckServer.php    # php artisan server:check (disk + services)
 ├── Filament/
+│   ├── Pages/ManageSettings.php        # /admin/settings (channels + thresholds)
 │   ├── Resources/Sites/               # Sites CRUD (list/edit)
+│   ├── Resources/Incidents/           # /admin/incidents (history)
 │   └── Widgets/
 │       ├── ServerStats.php            # CPU / RAM / disk / services / uptime
 │       └── SitesOverview.php          # sites table with UP/DOWN, ms, SSL days
 ├── Models/Site.php
+├── Models/Incident.php
+├── Models/AlertChannel.php
+├── Models/Setting.php
 ├── Services/
 │   ├── SiteChecker.php                # HTTP status, response ms, SSL expiry
-│   └── ServerStats.php                # /proc stats + systemctl is-active
+│   ├── ServerStats.php                # /proc stats + systemctl is-active
+│   └── Alerting/
+│       ├── AlertService.php           # rules, incidents, cooldown, quiet hours
+│       ├── AlertSettings.php          # defaults + stored settings
+│       ├── TelegramSender.php         # Bot API sendMessage
+│       └── EmailSender.php            # Mail::raw to recipients
 └── Providers/Filament/AdminPanelProvider.php
 database/
 ├── migrations/*_create_sites_table.php
+├── migrations/*_create_alert_channels_table.php
+├── migrations/*_create_incidents_table.php
+├── migrations/*_create_settings_table.php
 └── seeders/SiteSeeder.php             # 12 live sites
-routes/console.php                     # Schedule::command('sites:check')->everyMinute()
+routes/console.php                     # sites:check every minute, server:check every 5 min
 tests/Feature/PanelDashboardTest.php   # dashboard + sites page render
+tests/Feature/AlertingTest.php         # incidents, cooldown, quiet hours, settings page
 ```
 
 ---
@@ -100,14 +115,16 @@ tests/Feature/PanelDashboardTest.php   # dashboard + sites page render
 
 ## 5. Pending roadmap
 
-### Phase 3 — Alerting (next)
-- [ ] `alert_channels` table (Telegram / email)
-- [ ] `incidents` table (down → resolved history)
-- [ ] Notify on: site down, site recovered, SSL ≤ 21/7 days, disk > 85%, service down
-- [ ] Quiet hours / cooldown to avoid spam
-- [ ] Settings page for bot token + chat id
+### Phase 3 — Alerting ✅
+- [x] `alert_channels` table (Telegram / email, encrypted config)
+- [x] `incidents` table (down → resolved history, severity, notifications)
+- [x] Notify on: site down, site recovered, SSL ≤ 21/7 days, disk > 85%, service down
+- [x] Quiet hours / cooldown to avoid spam (repeat + quiet hours settings)
+- [x] Settings page (`/admin/settings`) for bot token + chat id, email, thresholds
+- [x] Incidents page (`/admin/incidents`) with filters + resolve action
 
-**Needs from owner:** Telegram **Bot Token** + **Chat ID**.
+**Owner action:** open **/admin/settings**, paste the Telegram **Bot Token** + **Chat ID**,
+enable the channel, then press **Save & send test**.
 
 ### Phase 4 — Security
 - [ ] 2FA for panel login (Filament plugin)
@@ -183,7 +200,7 @@ php artisan serve
 1. Read this file.
 2. Work in **this repo** (`a-free-panel-for-setup-vps`), not `school_management_system`.
 3. Pick the next unchecked phase.
-4. Phase 3 needs the Telegram bot token + chat id.
+4. Phase 3 is built: add the Telegram bot token + chat id in **/admin/settings** and send a test.
 5. Before any write-action feature (Phase 5+), design the **agent**; do not give the web app root shell.
 
 ---
@@ -195,6 +212,7 @@ php artisan serve
 | 2026-12-02 | Panel scaffold + Phase 2 monitoring built on VPS; force-pushed to `main`; repo cloned to Desktop; `PLAN.md` added |
 | 2026-12-02 | VPS app connected to GitHub; `/usr/local/bin/panel-deploy` added for pull-based deploys |
 | 2026-12-02 | Working agreement: every change is pushed to GitHub and deployed via `panel-deploy` |
+| 2026-12-02 | Phase 3 alerting: encrypted channels, incidents, Telegram/email, cooldown + quiet hours, `/admin/settings`, `/admin/incidents` |
 
 ---
 
