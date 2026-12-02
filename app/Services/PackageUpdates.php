@@ -3,8 +3,10 @@
 namespace App\Services;
 
 use App\Models\PackageUpdate;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 class PackageUpdates
 {
@@ -36,7 +38,11 @@ class PackageUpdates
 
     public function lastCheckedAt(): ?CarbonInterface
     {
-        return Cache::get(self::CACHE_KEY.'.checked_at');
+        $timestamp = Cache::get(self::CACHE_KEY.'.checked_at');
+
+        return is_int($timestamp)
+            ? Carbon::createFromTimestamp($timestamp, timezone: config('app.timezone'))
+            : null;
     }
 
     /**
@@ -55,7 +61,7 @@ class PackageUpdates
         $packages = is_string($raw) ? $this->parseUpgradable($raw) : [];
 
         Cache::put(self::CACHE_KEY, $packages, now()->addMinutes(20));
-        Cache::put(self::CACHE_KEY.'.checked_at', now(), now()->addMinutes(20));
+        Cache::put(self::CACHE_KEY.'.checked_at', now()->getTimestamp(), now()->addMinutes(20));
 
         return $packages;
     }
@@ -106,7 +112,7 @@ class PackageUpdates
 
             $packages[] = [
                 'name' => $m[1],
-                'source' => \Illuminate\Support\Str::before($m[2], ','),
+                'source' => Str::before($m[2], ','),
                 'new' => $m[3],
                 'current' => $m[4],
             ];
