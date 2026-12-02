@@ -2,8 +2,15 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
+
 class ServerStats
 {
+    /**
+     * @var list<string>
+     */
+    private const SERVICE_NAMES = ['caddy', 'php8.4-fpm', 'mysql', 'pdns', 'docker', 'fail2ban'];
+
     /**
      * @return array<string, mixed>
      */
@@ -76,13 +83,23 @@ class ServerStats
      */
     private function services(): array
     {
-        $names = ['caddy', 'php8.4-fpm', 'mysql', 'pdns', 'docker', 'fail2ban'];
+        $cached = Cache::get('server.services');
+
+        // PHP-FPM disables shell_exec; the scheduler (CLI) fills this cache.
+        if (! function_exists('shell_exec')) {
+            return is_array($cached)
+                ? $cached
+                : array_fill_keys(self::SERVICE_NAMES, 'unknown');
+        }
+
         $result = [];
 
-        foreach ($names as $name) {
+        foreach (self::SERVICE_NAMES as $name) {
             $state = trim((string) @shell_exec('systemctl is-active '.escapeshellarg($name).' 2>/dev/null'));
             $result[$name] = $state !== '' ? $state : 'unknown';
         }
+
+        Cache::put('server.services', $result, now()->addMinutes(15));
 
         return $result;
     }
