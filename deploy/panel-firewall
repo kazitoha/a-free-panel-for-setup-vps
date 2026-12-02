@@ -1,0 +1,390 @@
+#!/usr/bin/python3
+"""Restricted UFW status and rule helper for the VPS panel."""
+
+import hashlib
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+import syslog
+
+UFW = "/usr/sbin/ufw"
+SS = "/usr/bin/ss"
+SSHD = "/usr/sbin/sshd"
+MAX_INPUT_BYTES = 4096
+
+
+def run_command(arguments, timeout=15):
+    result = subprocess.run(
+        arguments,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+        env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"},
+    )
+
+    if result.returncode != 0:
+        message = (result.stderr or result.stdout).strip()
+        raise RuntimeError(message[:500] if message else f"{arguments[0]} failed.")
+
+    return result.stdout
+
+
+def parse_listener_lines(output):
+    listeners = {}
+
+    for line in output.splitlines():
+        fields = line.split()
+
+        if len(fields) < 5:
+            continue
+
+        protocol = fields[0].lower()
+        local_address, separator, port_text = fields[4].rpartition(":")
+
+        if not separator or not port_text.isdigit():
+            continue
+
+        process_names = sorted(set(re.findall(r'\("([^"]+)"', line)))
+        address = local_address.strip("[]")
+        port = int(port_text)
+        key = (protocol, port, address, tuple(process_names))
+        listeners[key] = {
+            "protocol": protocol,
+            "port": port,
+            "address": address,
+            "process": ", ".join(process_names) if process_names else "unknown",
+        }
+
+    return sorted(
+        listeners.values(),
+        key=lambda listener: (
+            listener["port"],
+            listener["protocol"],
+            listener["address"],
+            listener["process"],
+        ),
+    )
+
+
+def ssh_ports(listeners):
+    ports = set()
+
+    try:
+        output = run_command([SSHD, "-T"], timeout=10)
+
+        for line in output.splitlines():
+            name, _, value = line.partition(" ")
+
+            if name.lower() == "port" and value.strip().isdigit():
+                ports.add(int(value.strip()))
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        ports.add(22)
+
+    ports.update(
+        listener["port"]
+        for listener in listeners
+        if "sshd" in listener["process"].lower()
+    )
+
+    return sorted(ports or {22})
+
+
+def parse_rule_target(target):
+    match = re.fullmatch(r"(\d+)(?:/(tcp|udp))?", target, flags=re.IGNORECASE)
+
+    if match is None:
+        return None, None
+
+    port = int(match.group(1))
+
+    if not 1 <= port <= 65535:
+        return None, None
+
+    protocol = (match.group(2) or "any").lower()
+
+    return port, protocol
+
+
+def parse_ufw_rules(output, protected_ssh_ports):
+    grouped = {}
+    fail2ban_count = 0
+    unmanaged_count = 0
+    pattern = re.compile(
+        r"^\[\s*(\d+)\]\s+(.+?)\s+(ALLOW|DENY|REJECT|LIMIT)\s+IN\s+(.+?)\s*$",
+        flags=re.IGNORECASE,
+    )
+
+    for line in output.splitlines():
+        match = pattern.match(line.strip())
+
+        if match is None:
+            continue
+
+        target = match.group(2).strip()
+        action = match.group(3).upper()
+        source_with_comment = match.group(4).strip()
+        source, comment_marker, comment = source_with_comment.partition(" # ")
+        comment = comment.strip() if comment_marker else ""
+        is_ipv6 = target.endswith(" (v6)") or source.endswith(" (v6)")
+        target = target.removesuffix(" (v6)").strip()
+        source = source.removesuffix(" (v6)").strip()
+        port, protocol = parse_rule_target(target)
+        is_fail2ban = "fail2ban" in comment.lower() or (
+            action == "REJECT" and source != "Anywhere"
+        )
+
+        if is_fail2ban:
+            fail2ban_count += 1
+            continue
+
+        source_is_valid = source == "Anywhere"
+
+        if not source_is_valid:
+            try:
+                ipaddress.ip_network(source, strict=False)
+                source_is_valid = True
+            except ValueError:
+                source_is_valid = False
+
+        manageable = (
+            port is not None
+            and action in {"ALLOW", "DENY", "LIMIT"}
+            and comment == ""
+            and source_is_valid
+        )
+
+        if not manageable:
+            unmanaged_count += 1
+            continue
+
+        rule_data = {
+            "port": port,
+            "protocol": protocol,
+            "action": action.lower(),
+            "source": source or "Anywhere",
+        }
+        rule_key = hashlib.sha256(
+            json.dumps(rule_data, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+
+        if rule_key not in grouped:
+            protected = port in protected_ssh_ports
+            grouped[rule_key] = {
+                "rule_key": rule_key,
+                "port": port,
+                "protocol": protocol,
+                "target": f"{port}/{protocol}" if protocol != "any" else str(port),
+                "action": action.lower(),
+                "source": source or "Anywhere",
+                "count": 0,
+                "families": [],
+                "manageable": True,
+                "protected": protected,
+                "protected_reason": "The active SSH port is protected." if protected else None,
+            }
+
+        grouped[rule_key]["count"] += 1
+        grouped[rule_key]["families"].append(6 if is_ipv6 else 4)
+
+    rules = sorted(
+        grouped.values(),
+        key=lambda rule: (rule["port"], rule["protocol"], rule["source"], rule["action"]),
+    )
+
+    for rule in rules:
+        rule["families"] = sorted(set(rule["families"]))
+
+    return rules, fail2ban_count, unmanaged_count
+
+
+def read_status():
+    verbose = run_command([UFW, "status", "verbose"])
+    numbered = run_command([UFW, "status", "numbered"])
+    listener_output = run_command([SS, "-H", "-lntupn"])
+    listeners = parse_listener_lines(listener_output)
+    ssh_port_list = ssh_ports(listeners)
+    rules, fail2ban_count, unmanaged_count = parse_ufw_rules(numbered, set(ssh_port_list))
+    status_match = re.search(r"^Status:\s*(active|inactive)\s*$", verbose, re.MULTILINE | re.IGNORECASE)
+    default_match = re.search(
+        r"^Default:\s*(\w+)\s+\(incoming\),\s*(\w+)\s+\(outgoing\)",
+        verbose,
+        re.MULTILINE | re.IGNORECASE,
+    )
+
+    return {
+        "ok": True,
+        "active": bool(status_match and status_match.group(1).lower() == "active"),
+        "default_incoming": default_match.group(1).strip() if default_match else "unknown",
+        "default_outgoing": default_match.group(2).strip() if default_match else "unknown",
+        "ssh_ports": ssh_port_list,
+        "rules": rules,
+        "fail2ban_rules": fail2ban_count,
+        "unmanaged_rules": unmanaged_count,
+        "listeners": listeners,
+    }
+
+
+def validate_payload(payload):
+    if not isinstance(payload, dict) or not isinstance(payload.get("operation"), str):
+        raise ValueError("Invalid firewall request.")
+
+    operation = payload["operation"]
+
+    if operation in {"allow", "deny"}:
+        if set(payload) != {"operation", "port", "protocol", "source"}:
+            raise ValueError("Unexpected firewall request fields.")
+
+        port = payload["port"]
+        protocol = payload["protocol"]
+        source = payload["source"]
+
+        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+            raise ValueError("Port must be an integer between 1 and 65535.")
+
+        if protocol not in {"tcp", "udp"}:
+            raise ValueError("Protocol must be TCP or UDP.")
+
+        if source is not None:
+            if not isinstance(source, str):
+                raise ValueError("Source must be a single IP address.")
+
+            try:
+                payload["source"] = str(ipaddress.ip_address(source))
+            except ValueError as exception:
+                raise ValueError("Source must be a single IP address.") from exception
+
+        return payload
+
+    if operation == "delete":
+        if set(payload) != {"operation", "rule_key"}:
+            raise ValueError("Unexpected firewall request fields.")
+
+        if not isinstance(payload["rule_key"], str) or not re.fullmatch(r"[a-f0-9]{64}", payload["rule_key"]):
+            raise ValueError("Invalid firewall rule selection.")
+
+        return payload
+
+    raise ValueError("Only allow, deny, and delete operations are supported.")
+
+
+def audit(message):
+    actor = re.sub(r"[^a-zA-Z0-9_.@-]", "_", os.environ.get("SUDO_USER", "unknown"))
+    syslog.openlog("panel-firewall", syslog.LOG_PID, syslog.LOG_AUTHPRIV)
+    syslog.syslog(syslog.LOG_NOTICE, f"actor={actor} {message}")
+
+
+def apply_rule(payload):
+    payload = validate_payload(payload)
+    snapshot = read_status()
+
+    if not snapshot["active"]:
+        raise RuntimeError("UFW is inactive; no firewall changes were applied.")
+
+    if payload["operation"] in {"allow", "deny"}:
+        if payload["port"] in snapshot["ssh_ports"]:
+            raise RuntimeError("The active SSH port is protected from changes here.")
+
+        if payload["source"] is None:
+            arguments = [
+                UFW,
+                payload["operation"],
+                f'{payload["port"]}/{payload["protocol"]}',
+            ]
+        else:
+            arguments = [
+                UFW,
+                payload["operation"],
+                "from",
+                payload["source"],
+                "to",
+                "any",
+                "port",
+                str(payload["port"]),
+                "proto",
+                payload["protocol"],
+            ]
+
+        run_command(arguments, timeout=30)
+        audit(
+            f'{payload["operation"]} port={payload["port"]}/{payload["protocol"]} '
+            f'source={payload["source"] or "Anywhere"}'
+        )
+
+        return {"ok": True, "message": f'{payload["operation"].title()} rule applied.'}
+
+    rule = next(
+        (item for item in snapshot["rules"] if item["rule_key"] == payload["rule_key"]),
+        None,
+    )
+
+    if rule is None:
+        raise RuntimeError("That firewall rule is stale or no longer manageable. Refresh and retry.")
+
+    if rule["protected"]:
+        raise RuntimeError(rule["protected_reason"] or "This firewall rule is protected.")
+
+    arguments = [UFW, "--force", "delete", rule["action"]]
+
+    if rule["source"] == "Anywhere":
+        target = str(rule["port"])
+
+        if rule["protocol"] != "any":
+            target += f'/{rule["protocol"]}'
+
+        arguments.append(target)
+    else:
+        arguments.extend([
+            "from",
+            rule["source"],
+            "to",
+            "any",
+            "port",
+            str(rule["port"]),
+        ])
+
+        if rule["protocol"] != "any":
+            arguments.extend(["proto", rule["protocol"]])
+
+    run_command(arguments, timeout=30)
+    audit(
+        f'delete rule port={rule["port"]}/{rule["protocol"]} '
+        f'action={rule["action"]} source={rule["source"]}'
+    )
+
+    return {"ok": True, "message": "Firewall rule removed."}
+
+
+def main(arguments):
+    if os.geteuid() != 0:
+        print(json.dumps({"ok": False, "error": "This helper must run as root."}))
+        return 1
+
+    if len(arguments) != 2 or arguments[1] not in {"status", "apply"}:
+        print(json.dumps({"ok": False, "error": "Expected exactly one allowed action."}))
+        return 2
+
+    try:
+        if arguments[1] == "status":
+            response = read_status()
+        else:
+            raw = sys.stdin.read(MAX_INPUT_BYTES + 1)
+
+            if len(raw.encode()) > MAX_INPUT_BYTES:
+                raise ValueError("Firewall request is too large.")
+
+            response = apply_rule(json.loads(raw))
+
+        print(json.dumps(response, separators=(",", ":")))
+        return 0
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exception:
+        audit(f"denied_or_failed action={arguments[1]} reason={str(exception)[:200]}")
+        print(json.dumps({"ok": False, "error": str(exception)[:500]}))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

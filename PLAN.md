@@ -212,9 +212,10 @@ enable the channel, then press **Save & send test**.
 - PHP-FPM disables `shell_exec`/`exec`, so the dashboard reads service states from the
   `server.services` cache. The `server:check` scheduler (CLI) refreshes it every 5 minutes.
   Any new code path that shells out must follow the same pattern.
-- Root actions go through the single allowlisted agent `/usr/local/bin/panel-upgrade`
-  (sudoers-locked to www-data, allowlist `/etc/panel-upgrade.allowlist`, syslog audit).
-  Install/verify steps: `deploy/README.md`.
+- Root actions go through narrow, sudoers-locked helpers: `panel-upgrade` for
+  allowlisted package updates and `panel-firewall` for validated UFW rules.
+  The web app never gets a general root shell. Install/verify steps:
+  `deploy/README.md`.
 
 ---
 

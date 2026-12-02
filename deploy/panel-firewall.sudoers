@@ -1,0 +1,2 @@
+# The panel may call only the restricted UFW status/apply helper.
+www-data ALL=(root) NOPASSWD: /usr/local/bin/panel-firewall status, /usr/local/bin/panel-firewall apply

@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Schema;
 Schedule::command('sites:check')->everyMinute()->withoutOverlapping();
 Schedule::command('server:check')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('disk:scan')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('ports:check')->everyMinute()->withoutOverlapping(10);
 Schedule::command('updates:check')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('updates:run')->everyMinute()->withoutOverlapping();
 Schedule::command('backups:run')->everyMinute()->withoutOverlapping(1800);
