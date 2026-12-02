@@ -25,6 +25,8 @@ class ScheduledTaskResource extends Resource
 
     protected static ?string $navigationLabel = 'Scheduler';
 
+    protected static ?string $slug = 'scheduler';
+
     protected static ?string $recordTitleAttribute = 'name';
 
     public static function form(Schema $schema): Schema

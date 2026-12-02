@@ -76,7 +76,7 @@ class ScheduledTaskTest extends TestCase
         $this->task();
 
         $this->actingAs(User::factory()->create())
-            ->get('/admin/scheduled-tasks')
+            ->get('/admin/scheduler')
             ->assertOk()
             ->assertSee('Say hello');
     }
