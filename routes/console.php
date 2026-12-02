@@ -1,6 +1,10 @@
 <?php
 
+use App\Models\ScheduledTask;
+use App\Services\ScheduledTaskRunner;
+use Cron\CronExpression;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Support\Facades\Schema;
 
 Schedule::command('sites:check')->everyMinute()->withoutOverlapping();
 Schedule::command('server:check')->everyFiveMinutes()->withoutOverlapping();
@@ -12,3 +16,29 @@ Schedule::command('backups:run --scheduled')
     ->dailyAt('02:00')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping(1800);
+
+try {
+    if (Schema::hasTable('scheduled_tasks')) {
+        Schedule::call(fn () => app(ScheduledTaskRunner::class)->runRequested())
+            ->everyMinute()
+            ->name('scheduled-tasks:requested')
+            ->withoutOverlapping();
+
+        ScheduledTask::query()
+            ->where('is_active', true)
+            ->get()
+            ->each(function (ScheduledTask $task): void {
+                if (! CronExpression::isValidExpression($task->cron_expression)) {
+                    return;
+                }
+
+                Schedule::call(fn () => app(ScheduledTaskRunner::class)->run($task))
+                    ->cron($task->cron_expression)
+                    ->timezone($task->timezone)
+                    ->name("scheduled-task:{$task->getKey()}")
+                    ->withoutOverlapping(10);
+            });
+    }
+} catch (Throwable $exception) {
+    report($exception);
+}

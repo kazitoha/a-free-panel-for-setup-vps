@@ -55,6 +55,7 @@ app/
 │   ├── Pages/ManageDisk.php            # /admin/disk (usage, largest dirs/files, cleanup)
 │   ├── Resources/Sites/               # Sites CRUD (list/edit)
 │   ├── Resources/Incidents/           # /admin/incidents (history)
+│   ├── Resources/ScheduledTasks/      # /admin/scheduler (DB-driven cron tasks)
 │   └── Widgets/
 │       ├── ServerStats.php            # CPU / RAM / disk / services / uptime
 │       └── SitesOverview.php          # sites table with UP/DOWN, ms, SSL days
@@ -66,6 +67,7 @@ app/
 │   ├── SiteChecker.php                # HTTP status, response ms, SSL expiry
 │   ├── ServerStats.php                # /proc stats + systemctl is-active
 │   ├── DiskUsage.php                  # df/du/find scan cached for the web UI
+│   ├── ScheduledTaskRunner.php        # runs DB cron tasks as www-data, captures output
 │   └── Alerting/
 │       ├── AlertService.php           # rules, incidents, cooldown, quiet hours
 │       ├── AlertSettings.php          # defaults + stored settings
@@ -164,7 +166,9 @@ enable the channel, then press **Save & send test**.
 - [ ] DKIM/DMARC record display
 
 ### Phase 7 — Cron / Backup / Deploy
-- [ ] Cron manager (systemd timers or `/etc/cron.d`)
+- [x] Panel scheduler (`/admin/scheduler`): DB tasks with cron expression/timezone, enable toggle,
+  run-now, last status/output — executes as `www-data` through `schedule:run`
+- [ ] System cron (`/etc/cron.d`, systemd timers, root jobs) — needs an allowlisted root agent
 - [ ] DB + file backups to S3/Backblaze, retention, restore
 - [ ] Git deploy pipeline (`pull → composer → migrate → cache → reload`) + rollback
 
@@ -245,6 +249,7 @@ php artisan serve
 | 2026-12-02 | Email alerts wired to Mailu (`127.0.0.1:25`, no auth, `MAIL_AUTO_TLS=false`); test delivered to Gmail |
 | 2026-12-02 | Sites list: inline Active toggle; deactivating pauses checks and silently closes open incidents |
 | 2026-12-02 | Disk analysis page + `disk:scan` cache (FPM-safe) with safe cleanup actions |
+| 2026-12-02 | Panel scheduler (`/admin/scheduler`): DB-driven cron tasks, run-now, output/status, www-data |
 | 2026-12-02 | Package updates: `/admin/updates`, `updates:check`/`updates:run` scheduler commands, allowlisted `panel-upgrade` root agent |
 
 ---
