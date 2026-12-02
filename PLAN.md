@@ -101,7 +101,8 @@ tests/Feature/AlertingTest.php         # incidents, cooldown, quiet hours, setti
 - `sites:check` artisan command
 - Scheduler every minute via `www-data` crontab
 - Dashboard widgets: Server Stats + Sites Overview (auto-refresh)
-- Sites resource page (`/admin/sites`) with status badges, SSL days, Check now action
+- Sites resource page (`/admin/sites`) with status badges, SSL days, Check now action, inline Active toggle
+  (turning a site off pauses checks and auto-closes its open incidents)
 
 ### VPS ops done earlier (outside this repo)
 - Mailu 2.0.38 installed (`mail.smaitbd.com`), DKIM/DMARC/SPF, Let's Encrypt
@@ -233,6 +234,7 @@ php artisan serve
 | 2026-12-02 | Phase 3 alerting: encrypted channels, incidents, Telegram/email, cooldown + quiet hours, `/admin/settings`, `/admin/incidents` |
 | 2026-12-02 | Fix dashboard 500 under FPM (`shell_exec` disabled): service states cached by `server:check` |
 | 2026-12-02 | Email alerts wired to Mailu (`127.0.0.1:25`, no auth, `MAIL_AUTO_TLS=false`); test delivered to Gmail |
+| 2026-12-02 | Sites list: inline Active toggle; deactivating pauses checks and silently closes open incidents |
 | 2026-12-02 | Package updates: `/admin/updates`, `updates:check`/`updates:run` scheduler commands, allowlisted `panel-upgrade` root agent |
 
 ---
