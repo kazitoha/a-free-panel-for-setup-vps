@@ -166,7 +166,7 @@ class DiskUsage
      */
     private function topDirs(): array
     {
-        $output = (string) shell_exec('timeout 120 du -x -d1 /var/www /var/log /tmp 2>/dev/null | sort -rn | head -15');
+        $output = (string) shell_exec('timeout 120 du -x -d1 -b /var/www /var/log /tmp 2>/dev/null | sort -rn | head -15');
 
         return self::parseSizeLines($output);
     }
