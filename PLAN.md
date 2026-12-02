@@ -1,0 +1,192 @@
+# VPS Panel — Plan & Progress
+
+**Repo:** `git@github.com:kazitoha/a-free-panel-for-setup-vps.git`
+**Live:** https://panel.smaitbd.com/admin
+**Last updated:** 2026-12-02
+
+---
+
+## 1. Purpose
+
+A self-hosted control panel for the VPS `103.159.2.229` (hostname `triosagro.com`).
+Target features: site uptime monitoring, SSL expiry, server stats, domain/DNS management,
+mail management, cron, backups, deploy — all from one Laravel GUI.
+
+> This repo is now the **working repo for the panel**. Do not do this work inside
+> `school_management_system`; that app is a different product.
+
+---
+
+## 2. Live deployment
+
+| Item | Value |
+|---|---|
+| Panel URL | https://panel.smaitbd.com/admin |
+| Server | `103.159.2.229` (Ubuntu 24.04, 4 vCPU, 8 GB RAM) |
+| App path | `/var/www/panel.smaitbd.com` |
+| Stack | Laravel 13.45 + Filament 5.12 + PHP 8.4 |
+| Database | MySQL `vps_panel` (user `vps_panel`) |
+| Web server | Caddy (on-demand TLS for the panel host) |
+| Scheduler | `www-data` crontab, every minute: `php artisan schedule:run` |
+| Admin login | `admin@smaitbd.com` — password is **not** in this repo (see `/root/panel-admin-credentials.txt` on the VPS) |
+
+### TLS note
+
+`panel.smaitbd.com` uses Caddy's on-demand TLS. The cert permission endpoint must allow it:
+
+```
+/var/www/default/caddy-check-domain.php
+→ in_array($domain, ['mail.smaitbd.com', 'panel.smaitbd.com'], true)
+```
+
+If that file is ever replaced/redeployed, panel TLS renewal can break.
+
+---
+
+## 3. Current architecture
+
+```
+app/
+├── Console/Commands/CheckSites.php     # php artisan sites:check
+├── Filament/
+│   ├── Resources/Sites/               # Sites CRUD (list/edit)
+│   └── Widgets/
+│       ├── ServerStats.php            # CPU / RAM / disk / services / uptime
+│       └── SitesOverview.php          # sites table with UP/DOWN, ms, SSL days
+├── Models/Site.php
+├── Services/
+│   ├── SiteChecker.php                # HTTP status, response ms, SSL expiry
+│   └── ServerStats.php                # /proc stats + systemctl is-active
+└── Providers/Filament/AdminPanelProvider.php
+database/
+├── migrations/*_create_sites_table.php
+└── seeders/SiteSeeder.php             # 12 live sites
+routes/console.php                     # Schedule::command('sites:check')->everyMinute()
+tests/Feature/PanelDashboardTest.php   # dashboard + sites page render
+```
+
+---
+
+## 4. Done
+
+### Phase 1 — Scaffold ✅
+- Laravel 13.45 project created
+- MySQL DB/user (`vps_panel`), `.env` configured (production)
+- Filament 5.12 installed, admin user created
+- `User` implements `FilamentUser` (`canAccessPanel`)
+- `/` redirects to `/admin`
+- Caddy vhost + Let's Encrypt cert
+- Feature test: dashboard + sites pages return 200
+
+### Phase 2 — Read-only monitoring ✅
+- `sites` table + `Site` model
+- 12 sites seeded (main apps + tenant domains + mail + panel)
+- `SiteChecker` — HTTP status, response time, TLS expiry
+- `ServerStats` — load, CPU cores, RAM, disk, uptime, PHP version, service states
+- `sites:check` artisan command
+- Scheduler every minute via `www-data` crontab
+- Dashboard widgets: Server Stats + Sites Overview (auto-refresh)
+- Sites resource page (`/admin/sites`) with status badges, SSL days, Check now action
+
+### VPS ops done earlier (outside this repo)
+- Mailu 2.0.38 installed (`mail.smaitbd.com`), DKIM/DMARC/SPF, Let's Encrypt
+- PowerDNS schema fixed, DKIM record published
+- fail2ban configured (SSH jail, ufw action)
+- PostgreSQL/Odoo leftovers removed
+- logrotate fixed, saslauthd disabled
+- `laravel-13 auto_tls` mail bug fixed in `smaitbd.com` app (one-line, in school app repo — not here)
+
+---
+
+## 5. Pending roadmap
+
+### Phase 3 — Alerting (next)
+- [ ] `alert_channels` table (Telegram / email)
+- [ ] `incidents` table (down → resolved history)
+- [ ] Notify on: site down, site recovered, SSL ≤ 21/7 days, disk > 85%, service down
+- [ ] Quiet hours / cooldown to avoid spam
+- [ ] Settings page for bot token + chat id
+
+**Needs from owner:** Telegram **Bot Token** + **Chat ID**.
+
+### Phase 4 — Security
+- [ ] 2FA for panel login (Filament plugin)
+- [ ] IP allowlist for `/admin`
+- [ ] Audit log of actions
+- [ ] Stronger admin password rotation
+
+### Phase 5 — Sites & DNS write management
+- [ ] Caddy site create/edit (validate + rollback)
+- [ ] PowerDNS API integration (zones + records)
+- [ ] SSL issue/renew button
+- [ ] Tenant custom-domain mapping UI
+- [ ] **Write agent** with command whitelist + HMAC + audit (never raw root shell)
+
+### Phase 6 — Mail management
+- [ ] Mailu REST API integration (`API_TOKEN` in `mailu.env`)
+- [ ] Domains, mailboxes, aliases, quota, password reset
+- [ ] Queue status + SMTP test
+- [ ] DKIM/DMARC record display
+
+### Phase 7 — Cron / Backup / Deploy
+- [ ] Cron manager (systemd timers or `/etc/cron.d`)
+- [ ] DB + file backups to S3/Backblaze, retention, restore
+- [ ] Git deploy pipeline (`pull → composer → migrate → cache → reload`) + rollback
+
+### Phase 8 — Hardening backlog
+- [ ] Disable unused PHP 7.4 / 8.1 / 8.3 FPM
+- [ ] Disable `httpd` + `pure-ftpd` leftovers
+- [ ] Remove `/www` empty dirs + `baota_net`
+- [ ] Resolve `firewalld` vs `ufw` coexistence
+- [ ] Set PTR/rDNS for `103.159.2.229` → `mail.smaitbd.com`
+- [ ] Add unbound (DNSSEC + RBL) for Mailu
+- [ ] Automated backups (Mailu `/mailu`, panel DB, app DBs)
+- [ ] fail2ban jail for mail ports (DOCKER-USER + ipset)
+
+---
+
+## 6. Notes / constraints
+
+- `.env` is **not** committed (DB password, APP_KEY). Recreate it on a new machine.
+- Filament compiled assets are gitignored. After deploy run:
+  `php artisan filament:assets`
+- Tests use SQLite `:memory:` (see `phpunit.xml`) — they never touch production DB.
+- `SiteSeeder` contains production absolute paths (`/var/www/...`). Adjust for local dev.
+- The old, more complete panel project is preserved in branch **`legacy-panel`**
+  (commit `752bd60`). `main` was force-replaced with this monitoring panel.
+- The app runs on PHP 8.4 FPM; Caddy block uses `php8.4-fpm.sock`.
+
+---
+
+## 7. Run locally
+
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+
+# either use SQLite for quick dev:
+# DB_CONNECTION=sqlite  (and create database/database.sqlite)
+
+php artisan migrate --seed
+php artisan filament:assets
+php artisan serve
+```
+
+---
+
+## 8. Next session — start here
+
+1. Read this file.
+2. Work in **this repo** (`a-free-panel-for-setup-vps`), not `school_management_system`.
+3. Pick the next unchecked phase.
+4. Phase 3 needs the Telegram bot token + chat id.
+5. Before any write-action feature (Phase 5+), design the **agent**; do not give the web app root shell.
+
+---
+
+## 9. Session log
+
+| Date | What |
+|---|---|
+| 2026-12-02 | Panel scaffold + Phase 2 monitoring built on VPS; force-pushed to `main`; repo cloned to Desktop; `PLAN.md` added |
