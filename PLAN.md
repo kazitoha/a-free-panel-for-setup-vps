@@ -146,6 +146,14 @@ enable the channel, then press **Save & send test**.
 - [x] FPM-safe: web only reads the cache and sets a scan-request flag
 - [x] Safe cleanup actions: Laravel log, compiled views, application cache (no site/DB/Docker data)
 
+### Phase 3.7 — Database (read-only) ✅
+- [x] `/admin/database`: MySQL status metrics, top tables by size, slow queries, process list
+- [x] `/admin/database/browse`: drill down databases → tables → first 50 rows (read-only)
+- [x] `DatabaseInspector` uses the `mysql_readonly` connection (`panel_ro`: SELECT, SHOW VIEW,
+  PROCESS; SELECT on `mysql.slow_log`); identifiers validated via information_schema + backtick-escaped
+- [x] Credentials live in the server `.env` (`DB_READONLY_USERNAME/PASSWORD`), never in GitHub
+- [x] Slow query list appears once `log_output` includes TABLE (panel shows the exact SET GLOBAL lines)
+
 ### Phase 4 — Security
 - [ ] 2FA for panel login (Filament plugin)
 - [ ] IP allowlist for `/admin`
