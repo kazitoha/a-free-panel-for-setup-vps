@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Site extends Model
 {
@@ -17,6 +18,30 @@ class Site extends Model
         'last_checked_at' => 'datetime',
         'ssl_expires_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        static::updated(function (Site $site): void {
+            if (! $site->wasChanged('is_active') || $site->is_active) {
+                return;
+            }
+
+            $site->incidents()
+                ->whereNull('resolved_at')
+                ->get()
+                ->each(function (Incident $incident): void {
+                    $incident->update([
+                        'resolved_at' => now(),
+                        'body' => trim(($incident->body ?? '')."\n\nClosed automatically: site monitoring was disabled."),
+                    ]);
+                });
+        });
+    }
+
+    public function incidents(): HasMany
+    {
+        return $this->hasMany(Incident::class);
+    }
 
     public function isUp(): bool
     {

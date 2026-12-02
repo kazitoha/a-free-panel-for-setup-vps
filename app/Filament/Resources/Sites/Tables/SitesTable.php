@@ -6,8 +6,8 @@ use App\Models\Site;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
 
 class SitesTable
@@ -66,9 +66,13 @@ class SitesTable
                         default => 'success',
                     }),
 
-                IconColumn::make('is_active')
+                ToggleColumn::make('is_active')
                     ->label('Active')
-                    ->boolean(),
+                    ->onColor('success')
+                    ->offColor('danger')
+                    ->tooltip(fn (Site $record): string => $record->is_active
+                        ? 'Monitoring on — click to pause'
+                        : 'Monitoring paused — click to resume'),
 
                 TextColumn::make('last_checked_at')
                     ->label('Checked')
