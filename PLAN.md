@@ -183,6 +183,10 @@ enable the channel, then press **Save & send test**.
 - The old, more complete panel project is preserved in branch **`legacy-panel`**
   (commit `752bd60`). `main` was force-replaced with this monitoring panel.
 - The app runs on PHP 8.4 FPM; Caddy block uses `php8.4-fpm.sock`.
+- Panel mail goes through Mailu on `127.0.0.1:25` (trusted Docker subnet, no auth).
+  `MAIL_AUTO_TLS=false` is required because Mailu advertises STARTTLS with the
+  `mail.smaitbd.com` certificate on localhost; `config/mail.php` exposes `MAIL_AUTO_TLS`.
+  `MAIL_FROM_ADDRESS=no-reply@smaitbd.com`.
 - PHP-FPM disables `shell_exec`/`exec`, so the dashboard reads service states from the
   `server.services` cache. The `server:check` scheduler (CLI) refreshes it every 5 minutes.
   Any new code path that shells out must follow the same pattern.
@@ -228,6 +232,7 @@ php artisan serve
 | 2026-12-02 | Working agreement: every change is pushed to GitHub and deployed via `panel-deploy` |
 | 2026-12-02 | Phase 3 alerting: encrypted channels, incidents, Telegram/email, cooldown + quiet hours, `/admin/settings`, `/admin/incidents` |
 | 2026-12-02 | Fix dashboard 500 under FPM (`shell_exec` disabled): service states cached by `server:check` |
+| 2026-12-02 | Email alerts wired to Mailu (`127.0.0.1:25`, no auth, `MAIL_AUTO_TLS=false`); test delivered to Gmail |
 | 2026-12-02 | Package updates: `/admin/updates`, `updates:check`/`updates:run` scheduler commands, allowlisted `panel-upgrade` root agent |
 
 ---
