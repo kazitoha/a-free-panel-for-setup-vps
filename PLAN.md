@@ -147,6 +147,9 @@ tests/Feature/PanelDashboardTest.php   # dashboard + sites page render
 
 ## 6. Notes / constraints
 
+- **Working agreement (2026-12-02):** every change is committed + pushed to GitHub and then
+  deployed with `ssh root@103.159.2.229 panel-deploy`. No local-only commits; verify the
+  panel returns 200 and the VPS commit matches `origin/main`.
 - `.env` is **not** committed (DB password, APP_KEY). Recreate it on a new machine.
 - Filament compiled assets are gitignored. After deploy run:
   `php artisan filament:assets`
@@ -191,6 +194,7 @@ php artisan serve
 |---|---|
 | 2026-12-02 | Panel scaffold + Phase 2 monitoring built on VPS; force-pushed to `main`; repo cloned to Desktop; `PLAN.md` added |
 | 2026-12-02 | VPS app connected to GitHub; `/usr/local/bin/panel-deploy` added for pull-based deploys |
+| 2026-12-02 | Working agreement: every change is pushed to GitHub and deployed via `panel-deploy` |
 
 ---
 

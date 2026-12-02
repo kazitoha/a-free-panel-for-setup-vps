@@ -45,3 +45,13 @@ php artisan boost:install
 
 Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
 </laravel-boost-guidelines>
+
+## Working agreement (user instruction, 2026-12-02)
+
+Every change in this repo must be shipped, not left local:
+
+1. Commit and push to `origin main` (GitHub: `kazitoha/a-free-panel-for-setup-vps`).
+2. Deploy to the main server: `ssh root@103.159.2.229 panel-deploy`.
+3. Verify `https://panel.smaitbd.com/admin/login` returns 200 and the VPS commit matches `origin/main`.
+
+`.env` and secrets stay on the server and never go to GitHub.
