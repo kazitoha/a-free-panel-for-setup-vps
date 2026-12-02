@@ -49,8 +49,10 @@ If that file is ever replaced/redeployed, panel TLS renewal can break.
 app/
 ├── Console/Commands/CheckSites.php     # php artisan sites:check
 ├── Console/Commands/CheckServer.php    # php artisan server:check (disk + services)
+├── Console/Commands/ScanDisk.php       # php artisan disk:scan (CLI-only du/find scan)
 ├── Filament/
 │   ├── Pages/ManageSettings.php        # /admin/settings (channels + thresholds)
+│   ├── Pages/ManageDisk.php            # /admin/disk (usage, largest dirs/files, cleanup)
 │   ├── Resources/Sites/               # Sites CRUD (list/edit)
 │   ├── Resources/Incidents/           # /admin/incidents (history)
 │   └── Widgets/
@@ -63,6 +65,7 @@ app/
 ├── Services/
 │   ├── SiteChecker.php                # HTTP status, response ms, SSL expiry
 │   ├── ServerStats.php                # /proc stats + systemctl is-active
+│   ├── DiskUsage.php                  # df/du/find scan cached for the web UI
 │   └── Alerting/
 │       ├── AlertService.php           # rules, incidents, cooldown, quiet hours
 │       ├── AlertSettings.php          # defaults + stored settings
@@ -134,6 +137,12 @@ enable the channel, then press **Save & send test**.
 - [x] FPM-safe flow: web only writes `requested` rows; `updates:run` (CLI scheduler)
   executes them within a minute; `updates:check` caches `apt list --upgradable` every 15 min
 - [x] `package_updates` audit table (requested_by, status, exit code, output)
+
+### Phase 3.6 — Disk analysis ✅
+- [x] `/admin/disk`: used/free/total/inodes, per-directory usage bars, largest directories and files >25 MB
+- [x] `disk:scan` (CLI) caches a snapshot; scheduler refreshes every 5 min when stale (30 min) or requested
+- [x] FPM-safe: web only reads the cache and sets a scan-request flag
+- [x] Safe cleanup actions: Laravel log, compiled views, application cache (no site/DB/Docker data)
 
 ### Phase 4 — Security
 - [ ] 2FA for panel login (Filament plugin)
@@ -235,6 +244,7 @@ php artisan serve
 | 2026-12-02 | Fix dashboard 500 under FPM (`shell_exec` disabled): service states cached by `server:check` |
 | 2026-12-02 | Email alerts wired to Mailu (`127.0.0.1:25`, no auth, `MAIL_AUTO_TLS=false`); test delivered to Gmail |
 | 2026-12-02 | Sites list: inline Active toggle; deactivating pauses checks and silently closes open incidents |
+| 2026-12-02 | Disk analysis page + `disk:scan` cache (FPM-safe) with safe cleanup actions |
 | 2026-12-02 | Package updates: `/admin/updates`, `updates:check`/`updates:run` scheduler commands, allowlisted `panel-upgrade` root agent |
 
 ---
