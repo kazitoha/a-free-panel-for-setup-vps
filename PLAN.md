@@ -190,3 +190,30 @@ php artisan serve
 | Date | What |
 |---|---|
 | 2026-12-02 | Panel scaffold + Phase 2 monitoring built on VPS; force-pushed to `main`; repo cloned to Desktop; `PLAN.md` added |
+| 2026-12-02 | VPS app connected to GitHub; `/usr/local/bin/panel-deploy` added for pull-based deploys |
+
+---
+
+## 10. Deploy (GitHub → VPS)
+
+`/var/www/panel.smaitbd.com` is a git clone of this repo (`origin` = GitHub,
+branch `main`). Root holds the GitHub SSH key, so the server pulls as root and
+then hands files back to `www-data`.
+
+Push from local, then on the VPS run:
+
+```bash
+ssh root@103.159.2.229 panel-deploy
+```
+
+`/usr/local/bin/panel-deploy` is idempotent and does:
+
+1. `git fetch` + `git merge --ff-only origin/main`
+2. `composer install --no-dev --optimize-autoloader`
+3. `php artisan migrate --force`
+4. `php artisan filament:assets`
+5. `php artisan optimize:clear && php artisan optimize`
+6. `chown` app files to `www-data` (`.git` stays `root:root`)
+7. `systemctl reload php8.4-fpm`
+
+With no new commits it just rebuilds caches and exits.
