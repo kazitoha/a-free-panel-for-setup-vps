@@ -30,6 +30,8 @@ class ManageBackups extends Page
 
     public bool $googleConfigured = false;
 
+    public bool $googleServiceAccount = false;
+
     public bool $googleConnected = false;
 
     public ?string $googleEmail = null;
@@ -38,6 +40,7 @@ class ManageBackups extends Page
     {
         $this->dailyBackupsEnabled = $googleDrive->scheduledBackupsEnabled();
         $this->googleConfigured = $googleDrive->isConfigured();
+        $this->googleServiceAccount = $googleDrive->usesServiceAccount();
         $this->googleConnected = $googleDrive->isConnected();
         $this->googleEmail = $googleDrive->connectedEmail();
     }

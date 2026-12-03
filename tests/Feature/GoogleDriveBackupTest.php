@@ -202,4 +202,116 @@ class GoogleDriveBackupTest extends TestCase
             Setting::query()->where('key', 'google_drive_daily_backups_enabled')->firstOrFail()->value,
         );
     }
+
+    public function test_backups_page_shows_a_configured_service_account_as_connected(): void
+    {
+        config([
+            'services.google_drive.service_account_json' => $this->serviceAccountKeyFile(),
+            'services.google_drive.folder_id' => 'shared-folder-id',
+        ]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->get('/admin/backups')
+            ->assertOk()
+            ->assertSee('Connected as panel-backup@panel-test.iam.gserviceaccount.com')
+            ->assertSee('does not expire')
+            ->assertDontSee('Connect with Google');
+    }
+
+    public function test_manual_backup_is_not_queued_when_the_service_account_folder_is_missing(): void
+    {
+        config([
+            'services.google_drive.service_account_json' => $this->serviceAccountKeyFile(),
+            'services.google_drive.folder_id' => null,
+        ]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user);
+        Livewire::test(ManageBackups::class)
+            ->call('requestBackup')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseCount('google_drive_backups', 0);
+
+        $this->actingAs($user)
+            ->get('/admin/backups')
+            ->assertOk()
+            ->assertSee('Service account folder is missing')
+            ->assertSee('GOOGLE_DRIVE_FOLDER_ID');
+    }
+
+    public function test_backup_runner_uploads_into_the_service_account_folder(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'oauth2.googleapis.com/token' => Http::response([
+                'access_token' => 'service-account-access-token',
+            ]),
+            'www.googleapis.com/upload/drive/v3/files*' => Http::sequence()
+                ->push('', 200, [
+                    'Location' => 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=service-account-upload',
+                ])
+                ->push([
+                    'id' => 'drive-file-id',
+                    'name' => 'database-backup.sql.gz',
+                    'size' => '42',
+                ]),
+        ]);
+        config([
+            'services.google_drive.service_account_json' => $this->serviceAccountKeyFile(),
+            'services.google_drive.folder_id' => 'shared-folder-id',
+        ]);
+        $temporaryPath = tempnam(sys_get_temp_dir(), 'google-drive-backup-test-');
+        file_put_contents($temporaryPath, 'database dump');
+        $this->instance(
+            DatabaseDumper::class,
+            $this->mock(DatabaseDumper::class, function (MockInterface $mock) use ($temporaryPath): void {
+                $mock->shouldReceive('create')->once()->andReturn([
+                    'path' => $temporaryPath,
+                    'filename' => 'database-backup.sql.gz',
+                    'mime_type' => 'application/gzip',
+                    'size_bytes' => 42,
+                ]);
+            }),
+        );
+        $backup = GoogleDriveBackup::query()->create([
+            'requested_by' => 'admin@example.test',
+            'status' => 'requested',
+        ]);
+
+        $processed = app(GoogleDriveBackupRunner::class)->runPending();
+        $backup->refresh();
+
+        $this->assertSame(1, $processed);
+        $this->assertSame('success', $backup->status);
+        $this->assertSame('drive-file-id', $backup->drive_file_id);
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://oauth2.googleapis.com/token'
+            && $request['grant_type'] === 'urn:ietf:params:oauth:grant-type:jwt-bearer'
+            && substr_count((string) $request['assertion'], '.') === 2);
+        Http::assertSent(fn ($request): bool => $request->method() === 'POST'
+            && str_contains($request->url(), 'upload/drive/v3/files')
+            && (json_decode($request->body(), true)['parents'] ?? null) === ['shared-folder-id']);
+    }
+
+    private function serviceAccountKeyFile(): string
+    {
+        $key = openssl_pkey_new([
+            'private_key_bits' => 2048,
+            'private_key_type' => OPENSSL_KEYTYPE_RSA,
+        ]);
+
+        $this->assertNotFalse($key);
+        openssl_pkey_export($key, $privateKey);
+
+        $path = tempnam(sys_get_temp_dir(), 'google-service-account-');
+        file_put_contents($path, json_encode([
+            'type' => 'service_account',
+            'project_id' => 'panel-test',
+            'client_email' => 'panel-backup@panel-test.iam.gserviceaccount.com',
+            'private_key' => $privateKey,
+        ], JSON_THROW_ON_ERROR));
+
+        return $path;
+    }
 }

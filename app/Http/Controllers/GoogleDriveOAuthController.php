@@ -12,7 +12,7 @@ class GoogleDriveOAuthController extends Controller
 {
     public function redirect(GoogleDrive $googleDrive): RedirectResponse
     {
-        if (! $googleDrive->isConfigured()) {
+        if (! $googleDrive->hasOAuthCredentials()) {
             return redirect()
                 ->route('filament.admin.pages.backups')
                 ->with('error', 'Google OAuth credentials are not configured on the server.');

@@ -10,59 +10,80 @@
 
             @if (! $googleConfigured)
                 <div class="panel-notice panel-notice--warning" role="status">
-                    <h3 class="panel-notice-title">Google Drive is not configured yet</h3>
-                    <p>The Connect button becomes available after the server's Google OAuth credentials are added.</p>
-                    <ol class="panel-notice-list">
-                        <li>Enable the Google Drive API and create a Web application OAuth client in Google Cloud.</li>
-                        <li>Add <code>GOOGLE_DRIVE_CLIENT_ID</code> and <code>GOOGLE_DRIVE_CLIENT_SECRET</code> to the VPS <code>.env</code>.</li>
-                        <li>Register this authorized redirect URI:</li>
-                    </ol>
-                    <code class="panel-code">{{ route('google-drive.callback') }}</code>
+                    @if ($googleServiceAccount)
+                        <h3 class="panel-notice-title">Service account folder is missing</h3>
+                        <p>A service account key was found, but <code>GOOGLE_DRIVE_FOLDER_ID</code> is not set.</p>
+                        <ol class="panel-notice-list">
+                            <li>Create a folder in Google Drive and share it with the service account email as <strong>Editor</strong>.</li>
+                            <li>Copy the folder ID from its URL and add <code>GOOGLE_DRIVE_FOLDER_ID</code> to the VPS <code>.env</code>.</li>
+                        </ol>
+                    @else
+                        <h3 class="panel-notice-title">Google Drive is not configured yet</h3>
+                        <p>The Connect button becomes available after the server's Google credentials are added.</p>
+                        <ol class="panel-notice-list">
+                            <li>Enable the Google Drive API and create a Web application OAuth client in Google Cloud.</li>
+                            <li>Add <code>GOOGLE_DRIVE_CLIENT_ID</code> and <code>GOOGLE_DRIVE_CLIENT_SECRET</code> to the VPS <code>.env</code>.</li>
+                            <li>Register this authorized redirect URI:</li>
+                        </ol>
+                        <code class="panel-code">{{ route('google-drive.callback') }}</code>
+                        <p>Alternatively, set <code>GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON</code> and <code>GOOGLE_DRIVE_FOLDER_ID</code> to back up with a service account instead of OAuth.</p>
+                    @endif
                 </div>
                 <button type="button" disabled class="btn btn-primary btn--wide">
                     Connect with Google
                 </button>
-            @elseif (! $googleConnected)
-                <a href="{{ route('google-drive.connect') }}" class="btn btn-primary btn--wide">
-                    Connect with Google
-                </a>
             @else
-                <div class="panel-row">
-                    <p class="panel-text-success">
-                        Connected{{ $googleEmail ? ' as '.$googleEmail : '' }}
-                    </p>
-                    <a href="{{ route('google-drive.connect') }}" class="btn btn-secondary">
-                        Change Google account
+                @if (! $googleConnected)
+                    <a href="{{ route('google-drive.connect') }}" class="btn btn-primary btn--wide">
+                        Connect with Google
                     </a>
-                </div>
-
-                <div class="panel-row panel-row--divided">
-                    <div>
-                        <p class="panel-label">Automatic daily backup</p>
-                        <p class="panel-subtle">
-                            Runs every day at 2:00 AM in the server timezone.
+                @elseif ($googleServiceAccount)
+                    <p class="panel-text-success">
+                        Connected as {{ $googleEmail ?: 'a Google service account' }}
+                    </p>
+                    <p class="panel-subtle">
+                        Uploads use the service account key, so this connection does not expire.
+                    </p>
+                @else
+                    <div class="panel-row">
+                        <p class="panel-text-success">
+                            Connected{{ $googleEmail ? ' as '.$googleEmail : '' }}
                         </p>
+                        <a href="{{ route('google-drive.connect') }}" class="btn btn-secondary">
+                            Change Google account
+                        </a>
                     </div>
-                    <div class="panel-actions">
-                        <label class="panel-checkbox">
-                            <input type="checkbox" wire:model="dailyBackupsEnabled">
-                            Enable
-                        </label>
-                        <button type="button"
-                                wire:click="saveSchedule"
-                                wire:loading.attr="disabled"
-                                class="btn btn-secondary">
-                            Save schedule
-                        </button>
-                    </div>
-                </div>
+                @endif
 
-                <button type="button"
-                        wire:click="requestBackup"
-                        wire:loading.attr="disabled"
-                        class="btn btn-primary btn--wide">
-                    Back up now
-                </button>
+                @if ($googleConnected)
+                    <div class="panel-row panel-row--divided">
+                        <div>
+                            <p class="panel-label">Automatic daily backup</p>
+                            <p class="panel-subtle">
+                                Runs every day at 2:00 AM in the server timezone.
+                            </p>
+                        </div>
+                        <div class="panel-actions">
+                            <label class="panel-checkbox">
+                                <input type="checkbox" wire:model="dailyBackupsEnabled">
+                                Enable
+                            </label>
+                            <button type="button"
+                                    wire:click="saveSchedule"
+                                    wire:loading.attr="disabled"
+                                    class="btn btn-secondary">
+                                Save schedule
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="button"
+                            wire:click="requestBackup"
+                            wire:loading.attr="disabled"
+                            class="btn btn-primary btn--wide">
+                        Back up now
+                    </button>
+                @endif
             @endif
 
             @if (session('error'))

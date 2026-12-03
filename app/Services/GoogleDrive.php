@@ -14,19 +14,43 @@ class GoogleDrive
 
     private const DAILY_BACKUPS_SETTING = 'google_drive_daily_backups_enabled';
 
-    public function isConfigured(): bool
+    private const SERVICE_ACCOUNT_SCOPE = 'https://www.googleapis.com/auth/drive';
+
+    public function hasOAuthCredentials(): bool
     {
         return filled(config('services.google_drive.client_id'))
             && filled(config('services.google_drive.client_secret'));
     }
 
+    public function usesServiceAccount(): bool
+    {
+        return $this->serviceAccount() !== null;
+    }
+
+    public function isConfigured(): bool
+    {
+        if ($this->usesServiceAccount()) {
+            return filled(config('services.google_drive.folder_id'));
+        }
+
+        return $this->hasOAuthCredentials();
+    }
+
     public function isConnected(): bool
     {
+        if ($this->usesServiceAccount()) {
+            return $this->isConfigured();
+        }
+
         return filled($this->setting(self::REFRESH_TOKEN_SETTING));
     }
 
     public function connectedEmail(): ?string
     {
+        if ($this->usesServiceAccount()) {
+            return $this->serviceAccount()['client_email'] ?? null;
+        }
+
         return $this->setting(self::CONNECTED_EMAIL_SETTING);
     }
 
@@ -42,7 +66,7 @@ class GoogleDrive
 
     public function authorizationUrl(string $state): string
     {
-        if (! $this->isConfigured()) {
+        if (! $this->hasOAuthCredentials()) {
             throw new RuntimeException('Google OAuth credentials are not configured.');
         }
 
@@ -60,6 +84,10 @@ class GoogleDrive
 
     public function connect(string $authorizationCode): void
     {
+        if (! $this->hasOAuthCredentials()) {
+            throw new RuntimeException('Google OAuth credentials are not configured.');
+        }
+
         $tokens = Http::asForm()
             ->connectTimeout(10)
             ->timeout(30)
@@ -102,7 +130,23 @@ class GoogleDrive
      */
     public function uploadBackup(array $backup): array
     {
-        $accessToken = $this->refreshAccessToken();
+        $accessToken = $this->accessToken();
+
+        $metadata = [
+            'name' => $backup['filename'],
+            'mimeType' => $backup['mime_type'],
+        ];
+
+        if ($this->usesServiceAccount()) {
+            $folderId = config('services.google_drive.folder_id');
+
+            if (! is_string($folderId) || $folderId === '') {
+                throw new RuntimeException('Google Drive folder ID is not configured for the service account.');
+            }
+
+            $metadata['parents'] = [$folderId];
+        }
+
         $upload = Http::withToken($accessToken)
             ->connectTimeout(10)
             ->timeout(30)
@@ -110,10 +154,7 @@ class GoogleDrive
                 'X-Upload-Content-Type' => $backup['mime_type'],
                 'X-Upload-Content-Length' => (string) $backup['size_bytes'],
             ])
-            ->post('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size', [
-                'name' => $backup['filename'],
-                'mimeType' => $backup['mime_type'],
-            ])
+            ->post('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,size', $metadata)
             ->throw();
 
         $uploadUrl = $upload->header('Location');
@@ -156,9 +197,104 @@ class GoogleDrive
         ];
     }
 
+    private function accessToken(): string
+    {
+        if ($this->usesServiceAccount()) {
+            return $this->serviceAccountAccessToken();
+        }
+
+        return $this->refreshAccessToken();
+    }
+
+    private function serviceAccountAccessToken(): string
+    {
+        $account = $this->serviceAccount();
+
+        if ($account === null) {
+            throw new RuntimeException('Google service account credentials are not configured.');
+        }
+
+        $issuedAt = time();
+
+        $header = $this->base64UrlEncode(json_encode([
+            'alg' => 'RS256',
+            'typ' => 'JWT',
+        ], JSON_THROW_ON_ERROR));
+
+        $claims = $this->base64UrlEncode(json_encode([
+            'iss' => $account['client_email'],
+            'scope' => self::SERVICE_ACCOUNT_SCOPE,
+            'aud' => 'https://oauth2.googleapis.com/token',
+            'iat' => $issuedAt,
+            'exp' => $issuedAt + 3600,
+        ], JSON_THROW_ON_ERROR));
+
+        $signature = '';
+
+        if (! openssl_sign($header.'.'.$claims, $signature, $account['private_key'], OPENSSL_ALGO_SHA256)) {
+            throw new RuntimeException('Could not sign the Google service account assertion.');
+        }
+
+        $tokens = Http::asForm()
+            ->connectTimeout(10)
+            ->timeout(30)
+            ->post('https://oauth2.googleapis.com/token', [
+                'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                'assertion' => $header.'.'.$claims.'.'.$this->base64UrlEncode($signature),
+            ])
+            ->throw()
+            ->json();
+
+        $accessToken = $tokens['access_token'] ?? null;
+
+        if (! is_string($accessToken) || $accessToken === '') {
+            throw new RuntimeException('Google did not return an access token.');
+        }
+
+        return $accessToken;
+    }
+
+    /**
+     * @return array{client_email:string, private_key:string}|null
+     */
+    private function serviceAccount(): ?array
+    {
+        $configured = config('services.google_drive.service_account_json');
+
+        if (! is_string($configured) || trim($configured) === '') {
+            return null;
+        }
+
+        $json = str_starts_with(trim($configured), '{')
+            ? $configured
+            : (is_file($configured) ? file_get_contents($configured) : false);
+
+        if (! is_string($json)) {
+            return null;
+        }
+
+        $decoded = json_decode($json, true);
+
+        if (! is_array($decoded)
+            || ! is_string($decoded['client_email'] ?? null)
+            || ! is_string($decoded['private_key'] ?? null)) {
+            return null;
+        }
+
+        return [
+            'client_email' => $decoded['client_email'],
+            'private_key' => $decoded['private_key'],
+        ];
+    }
+
+    private function base64UrlEncode(string $value): string
+    {
+        return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
+    }
+
     private function refreshAccessToken(): string
     {
-        if (! $this->isConfigured()) {
+        if (! $this->hasOAuthCredentials()) {
             throw new RuntimeException('Google OAuth credentials are not configured.');
         }
 
