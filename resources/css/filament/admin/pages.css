@@ -1,0 +1,233 @@
+/*
+ * Design system for the custom panel pages.
+ *
+ * Every class used by resources/views/filament/pages/*.blade.php lives here so the
+ * Blade templates stay markup-only. Compiled into the admin theme by
+ * resources/css/filament/admin/theme.css.
+ */
+
+/* Layout ---------------------------------------------------------------- */
+.panel-stack {
+    @apply space-y-4;
+}
+
+.panel-stack--tight {
+    @apply space-y-3;
+}
+
+.panel-row {
+    @apply flex flex-wrap items-center justify-between gap-3;
+}
+
+.panel-row--divided {
+    @apply gap-4 border-t border-gray-950/5 pt-4 dark:border-white/10;
+}
+
+.panel-line {
+    @apply flex items-center justify-between gap-3 text-sm;
+}
+
+.panel-actions {
+    @apply flex flex-wrap gap-2;
+}
+
+/* Surfaces -------------------------------------------------------------- */
+.panel-card {
+    @apply rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10;
+}
+
+.panel-card--padded {
+    @apply p-4;
+}
+
+.panel-card--clip {
+    @apply overflow-hidden;
+}
+
+.panel-card-header {
+    @apply border-b border-gray-950/5 px-4 py-3 dark:border-white/10;
+}
+
+/* Typography ------------------------------------------------------------ */
+.panel-title {
+    @apply text-sm font-semibold text-gray-950 dark:text-white;
+}
+
+.panel-label {
+    @apply text-sm font-medium text-gray-950 dark:text-white;
+}
+
+.panel-text {
+    @apply mt-1 text-sm text-gray-600 dark:text-gray-300;
+}
+
+.panel-subtle {
+    @apply text-xs text-gray-500 dark:text-gray-400;
+}
+
+.panel-dim {
+    @apply text-xs text-gray-400;
+}
+
+.panel-value {
+    @apply shrink-0 text-gray-600 dark:text-gray-300;
+}
+
+.panel-mono {
+    @apply font-mono text-gray-800 dark:text-gray-200;
+}
+
+.panel-truncate {
+    @apply truncate;
+}
+
+.panel-text-success {
+    @apply text-sm text-success-600 dark:text-success-400;
+}
+
+.panel-text-danger {
+    @apply text-sm text-danger-600 dark:text-danger-400;
+}
+
+/* Notices --------------------------------------------------------------- */
+.panel-notice {
+    @apply rounded-lg border p-4 text-sm;
+}
+
+.panel-notice--warning {
+    @apply space-y-3 border-warning-500/30 bg-warning-500/10 text-warning-700 dark:text-warning-400;
+}
+
+.panel-notice-title {
+    @apply font-semibold;
+}
+
+.panel-notice-list {
+    @apply list-inside list-decimal space-y-1;
+}
+
+.panel-code {
+    @apply block break-all rounded bg-black/5 px-3 py-2 dark:bg-white/5;
+}
+
+/* Buttons --------------------------------------------------------------- */
+.btn {
+    @apply inline-flex cursor-pointer items-center justify-center rounded-lg px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn--wide {
+    @apply px-4;
+}
+
+.btn-primary {
+    @apply bg-primary-600 text-white hover:bg-primary-500;
+}
+
+.btn-secondary {
+    @apply border border-gray-950/10 text-gray-700 hover:bg-gray-50 dark:border-white/10 dark:text-gray-200 dark:hover:bg-white/5;
+}
+
+.btn-danger {
+    @apply border border-danger-300 text-danger-700 hover:bg-danger-50 dark:border-danger-500/40 dark:text-danger-400 dark:hover:bg-danger-500/10;
+}
+
+/* Form controls --------------------------------------------------------- */
+.panel-checkbox {
+    @apply inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200;
+}
+
+.panel-checkbox input {
+    @apply rounded border-gray-300 text-primary-600 shadow-sm focus:ring-primary-500;
+}
+
+/* Tables ---------------------------------------------------------------- */
+.panel-table-wrap {
+    @apply overflow-x-auto;
+}
+
+.panel-table {
+    @apply w-full text-sm;
+}
+
+.panel-table thead {
+    @apply text-left text-xs tracking-wide text-gray-500 uppercase dark:text-gray-400;
+}
+
+.panel-table th {
+    @apply px-4 py-2 font-medium;
+}
+
+.panel-table tbody {
+    @apply divide-y divide-gray-950/5 dark:divide-white/10;
+}
+
+.panel-table td {
+    @apply px-4 py-2.5 text-gray-600 dark:text-gray-300;
+}
+
+.panel-table-message {
+    @apply block text-xs text-gray-500 dark:text-gray-400;
+}
+
+.panel-table-empty {
+    @apply px-4 py-6 text-center text-gray-500 dark:text-gray-400;
+}
+
+.panel-status--requested {
+    @apply text-gray-500;
+}
+
+.panel-status--running {
+    @apply text-warning-500;
+}
+
+.panel-status--success {
+    @apply text-success-500;
+}
+
+.panel-status--failed {
+    @apply text-danger-500;
+}
+
+/* Statistics ------------------------------------------------------------ */
+.panel-stat-grid {
+    @apply grid gap-4 sm:grid-cols-2 xl:grid-cols-4;
+}
+
+.panel-grid-2 {
+    @apply grid gap-4 xl:grid-cols-2;
+}
+
+.panel-stat-label {
+    @apply text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400;
+}
+
+.panel-stat-value {
+    @apply mt-2 text-2xl font-semibold text-gray-950 dark:text-white;
+}
+
+.panel-stat-value--danger {
+    @apply text-danger-600 dark:text-danger-400;
+}
+
+.panel-stat-meta {
+    @apply mt-1 text-xs text-gray-500 dark:text-gray-400;
+}
+
+/* Progress -------------------------------------------------------------- */
+.panel-progress {
+    @apply mt-1 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10;
+}
+
+.panel-progress-bar {
+    @apply h-full rounded-full bg-primary-500;
+}
+
+/* Lists ----------------------------------------------------------------- */
+.panel-list {
+    @apply divide-y divide-gray-950/5 dark:divide-white/10;
+}
+
+.panel-list-row {
+    @apply flex items-center justify-between gap-3 py-2 text-sm;
+}
