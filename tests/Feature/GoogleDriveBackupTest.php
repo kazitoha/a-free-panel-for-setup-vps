@@ -182,6 +182,62 @@ class GoogleDriveBackupTest extends TestCase
         Http::assertSentCount(3);
     }
 
+    public function test_backup_runner_finishes_even_when_the_http_client_closes_the_upload_stream(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), 'oauth2.googleapis.com/token')) {
+                return Http::response(['access_token' => 'short-lived-access-token']);
+            }
+
+            if (str_contains($request->url(), 'upload/drive/v3/files') && $request->method() === 'POST') {
+                return Http::response('', 200, [
+                    'Location' => 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=test-upload',
+                ]);
+            }
+
+            if (str_contains($request->url(), 'upload/drive/v3/files')) {
+                $request->toPsrRequest()->getBody()->close();
+
+                return Http::response([
+                    'id' => 'drive-file-id',
+                    'name' => 'database-backup.sql.gz',
+                    'size' => '42',
+                ]);
+            }
+
+            return Http::response('unexpected request', 500);
+        });
+        config([
+            'services.google_drive.client_id' => 'client-id',
+            'services.google_drive.client_secret' => 'client-secret',
+        ]);
+        Setting::query()->create(['key' => 'google_drive_refresh_token', 'value' => 'refresh-token']);
+        $temporaryPath = tempnam(sys_get_temp_dir(), 'google-drive-backup-test-');
+        file_put_contents($temporaryPath, 'database dump');
+        $this->instance(
+            DatabaseDumper::class,
+            $this->mock(DatabaseDumper::class, function (MockInterface $mock) use ($temporaryPath): void {
+                $mock->shouldReceive('create')->once()->andReturn([
+                    'path' => $temporaryPath,
+                    'filename' => 'database-backup.sql.gz',
+                    'mime_type' => 'application/gzip',
+                    'size_bytes' => 42,
+                ]);
+            }),
+        );
+        $backup = GoogleDriveBackup::query()->create([
+            'requested_by' => 'admin@example.test',
+            'status' => 'requested',
+        ]);
+
+        app(GoogleDriveBackupRunner::class)->runPending();
+        $backup->refresh();
+
+        $this->assertSame('success', $backup->status);
+        $this->assertSame('drive-file-id', $backup->drive_file_id);
+    }
+
     public function test_daily_schedule_setting_is_saved_for_a_connected_account(): void
     {
         config([

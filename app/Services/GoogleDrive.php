@@ -199,7 +199,9 @@ class GoogleDrive
                 ->throw()
                 ->json();
         } finally {
-            fclose($file);
+            if (is_resource($file)) {
+                fclose($file);
+            }
         }
 
         $fileId = $result['id'] ?? null;
