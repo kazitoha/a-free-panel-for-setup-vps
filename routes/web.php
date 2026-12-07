@@ -5,6 +5,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/admin');
 
+Route::view('/privacy-policy', 'legal.privacy-policy')->name('legal.privacy');
+Route::view('/terms-of-service', 'legal.terms-of-service')->name('legal.terms');
+
 Route::middleware('auth')
     ->prefix('admin/backups/google')
     ->name('google-drive.')
