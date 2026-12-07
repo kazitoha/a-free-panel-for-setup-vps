@@ -17,7 +17,7 @@ class DatabaseBackupTargets
     {
         $names = collect($this->inspector->databases())
             ->pluck('name')
-            ->filter(fn (mixed $name): bool => is_string($name) && preg_match('/^[A-Za-z0-9_]+$/', $name) === 1)
+            ->filter(fn (mixed $name): bool => is_string($name) && preg_match('/^[A-Za-z0-9_$-]+$/', $name) === 1)
             ->unique()
             ->sort()
             ->values()
@@ -34,6 +34,6 @@ class DatabaseBackupTargets
             return ['database'];
         }
 
-        return preg_match('/^[A-Za-z0-9_]+$/', $default) === 1 ? [$default] : ['database'];
+        return preg_match('/^[A-Za-z0-9_$-]+$/', $default) === 1 ? [$default] : ['database'];
     }
 }

@@ -132,6 +132,7 @@ class GoogleDriveBackupTest extends TestCase
             $mock->shouldReceive('databases')->once()->andReturn([
                 ['name' => 'alpha', 'charset' => 'utf8mb4', 'tables' => 3, 'bytes' => 1024],
                 ['name' => 'beta', 'charset' => 'utf8mb4', 'tables' => 5, 'bytes' => 2048],
+                ['name' => 'my-site_db', 'charset' => 'utf8mb4', 'tables' => 7, 'bytes' => 512],
                 ['name' => 'vps_panel', 'charset' => 'utf8mb4', 'tables' => 17, 'bytes' => 4096],
             ]);
         });
@@ -142,9 +143,9 @@ class GoogleDriveBackupTest extends TestCase
             ->call('requestBackup')
             ->assertHasNoErrors();
 
-        $this->assertDatabaseCount('google_drive_backups', 3);
+        $this->assertDatabaseCount('google_drive_backups', 4);
         $this->assertDatabaseHas('google_drive_backups', ['database_name' => 'alpha', 'status' => 'requested']);
-        $this->assertDatabaseHas('google_drive_backups', ['database_name' => 'beta', 'status' => 'requested']);
+        $this->assertDatabaseHas('google_drive_backups', ['database_name' => 'my-site_db', 'status' => 'requested']);
         $this->assertDatabaseHas('google_drive_backups', ['database_name' => 'vps_panel', 'status' => 'requested']);
     }
 

@@ -36,7 +36,7 @@ class DatabaseDumper
             throw new RuntimeException('The MySQL database name is not configured.');
         }
 
-        if (preg_match('/^[A-Za-z0-9_]+$/', $database) !== 1) {
+        if (preg_match('/^[A-Za-z0-9_$-]+$/', $database) !== 1) {
             throw new RuntimeException('The database name contains unsupported characters.');
         }
 
