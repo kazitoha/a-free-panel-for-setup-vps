@@ -40,6 +40,16 @@ return [
         'client_secret' => env('GOOGLE_DRIVE_CLIENT_SECRET'),
         'service_account_json' => env('GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON'),
         'folder_id' => env('GOOGLE_DRIVE_FOLDER_ID'),
+        'retention_days' => (int) env('GOOGLE_DRIVE_BACKUP_RETENTION_DAYS', 30),
+    ],
+
+    /*
+    | Credentials used by mysqldump when backing up databases other than the
+    | panel database. Falls back to the read-only and default connections.
+    */
+    'mysql_backup' => [
+        'username' => env('DB_BACKUP_USERNAME', env('DB_READONLY_USERNAME', env('DB_USERNAME'))),
+        'password' => env('DB_BACKUP_PASSWORD', env('DB_READONLY_PASSWORD', env('DB_PASSWORD'))),
     ],
 
 ];

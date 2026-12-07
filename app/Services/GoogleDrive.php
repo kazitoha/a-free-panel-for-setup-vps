@@ -19,6 +19,8 @@ class GoogleDrive
 
     private const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
+    private const BACKUP_ROOT_FOLDER = 'vps_database_backup';
+
     public function hasOAuthCredentials(): bool
     {
         return filled(config('services.google_drive.client_id'))
@@ -130,7 +132,7 @@ class GoogleDrive
     }
 
     /**
-     * @param  array{path:string, filename:string, mime_type:string, size_bytes:int}  $backup
+     * @param  array{path:string, filename:string, mime_type:string, size_bytes:int, database:string}  $backup
      * @return array{id:string, name:string, size_bytes:int}
      */
     public function uploadBackup(array $backup): array
@@ -140,17 +142,8 @@ class GoogleDrive
         $metadata = [
             'name' => $backup['filename'],
             'mimeType' => $backup['mime_type'],
+            'parents' => [$this->ensureBackupFolder($backup['database'], $accessToken)],
         ];
-
-        if ($this->usesServiceAccount()) {
-            $folderId = config('services.google_drive.folder_id');
-
-            if (! is_string($folderId) || $folderId === '') {
-                throw new RuntimeException('Google Drive folder ID is not configured for the service account.');
-            }
-
-            $metadata['parents'] = [$folderId];
-        }
 
         try {
             $upload = Http::withToken($accessToken)
@@ -215,6 +208,181 @@ class GoogleDrive
             'name' => (string) ($result['name'] ?? $backup['filename']),
             'size_bytes' => (int) ($result['size'] ?? $backup['size_bytes']),
         ];
+    }
+
+    /**
+     * Delete backup files older than the retention window inside the backup tree.
+     */
+    public function pruneBackups(int $days): int
+    {
+        if ($days < 1) {
+            throw new RuntimeException('The backup retention window must be at least one day.');
+        }
+
+        $accessToken = $this->accessToken();
+        $rootId = $this->findFolder(self::BACKUP_ROOT_FOLDER, $this->rootFolderId(), $accessToken);
+
+        if ($rootId === null) {
+            return 0;
+        }
+
+        $deleted = 0;
+        $cutoff = now()->utc()->subDays($days)->format('Y-m-d\TH:i:s\Z');
+
+        foreach ($this->folderIds($rootId, $accessToken) as $folderId) {
+            foreach ($this->listFiles($folderId, $accessToken, "createdTime < '{$cutoff}'") as $fileId) {
+                $this->deleteFile($fileId, $accessToken);
+                $deleted++;
+            }
+        }
+
+        return $deleted;
+    }
+
+    private function ensureBackupFolder(string $database, string $accessToken): string
+    {
+        $rootFolderId = $this->rootFolderId();
+        $backupRootId = $this->ensureFolder(self::BACKUP_ROOT_FOLDER, $rootFolderId, $accessToken);
+
+        return $this->ensureFolder($this->folderName($database), $backupRootId, $accessToken);
+    }
+
+    private function rootFolderId(): ?string
+    {
+        if (! $this->usesServiceAccount()) {
+            return null;
+        }
+
+        $folderId = config('services.google_drive.folder_id');
+
+        if (! is_string($folderId) || $folderId === '') {
+            throw new RuntimeException('Google Drive folder ID is not configured for the service account.');
+        }
+
+        return $folderId;
+    }
+
+    private function ensureFolder(string $name, ?string $parentId, string $accessToken): string
+    {
+        $existing = $this->findFolder($name, $parentId, $accessToken);
+
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $metadata = [
+            'name' => $name,
+            'mimeType' => 'application/vnd.google-apps.folder',
+        ];
+
+        if ($parentId !== null) {
+            $metadata['parents'] = [$parentId];
+        }
+
+        $created = Http::withToken($accessToken)
+            ->connectTimeout(10)
+            ->timeout(30)
+            ->post('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id', $metadata)
+            ->throw()
+            ->json('id');
+
+        if (! is_string($created) || $created === '') {
+            throw new RuntimeException('Google Drive did not return the created backup folder.');
+        }
+
+        return $created;
+    }
+
+    private function findFolder(string $name, ?string $parentId, string $accessToken): ?string
+    {
+        $escapedName = str_replace(['\\', "'"], ['\\\\', "\\'"], $name);
+
+        $query = "name = '{$escapedName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+        $query .= $parentId === null ? " and 'root' in parents" : " and '{$parentId}' in parents";
+
+        $files = Http::withToken($accessToken)
+            ->connectTimeout(10)
+            ->timeout(30)
+            ->get('https://www.googleapis.com/drive/v3/files', [
+                'q' => $query,
+                'fields' => 'files(id)',
+                'pageSize' => 1,
+                'supportsAllDrives' => 'true',
+                'includeItemsFromAllDrives' => 'true',
+            ])
+            ->throw()
+            ->json('files');
+
+        return is_array($files) && is_string($files[0]['id'] ?? null) ? $files[0]['id'] : null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function folderIds(string $parentId, string $accessToken): array
+    {
+        return array_merge([$parentId], $this->listFiles(
+            $parentId,
+            $accessToken,
+            "mimeType = 'application/vnd.google-apps.folder'",
+        ));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function listFiles(string $parentId, string $accessToken, string $conditions): array
+    {
+        $files = [];
+        $pageToken = null;
+
+        do {
+            $query = [
+                'q' => "'{$parentId}' in parents and trashed = false and {$conditions}",
+                'fields' => 'nextPageToken,files(id)',
+                'pageSize' => 1000,
+                'supportsAllDrives' => 'true',
+                'includeItemsFromAllDrives' => 'true',
+            ];
+
+            if ($pageToken !== null) {
+                $query['pageToken'] = $pageToken;
+            }
+
+            $response = Http::withToken($accessToken)
+                ->connectTimeout(10)
+                ->timeout(30)
+                ->get('https://www.googleapis.com/drive/v3/files', $query)
+                ->throw()
+                ->json();
+
+            foreach ((array) ($response['files'] ?? []) as $file) {
+                if (is_string($file['id'] ?? null)) {
+                    $files[] = $file['id'];
+                }
+            }
+
+            $pageToken = $response['nextPageToken'] ?? null;
+            $pageToken = is_string($pageToken) && $pageToken !== '' ? $pageToken : null;
+        } while ($pageToken !== null);
+
+        return $files;
+    }
+
+    private function deleteFile(string $fileId, string $accessToken): void
+    {
+        Http::withToken($accessToken)
+            ->connectTimeout(10)
+            ->timeout(30)
+            ->delete('https://www.googleapis.com/drive/v3/files/'.$fileId.'?supportsAllDrives=true')
+            ->throw();
+    }
+
+    private function folderName(string $database): string
+    {
+        $name = preg_replace('/[^A-Za-z0-9_.-]/', '_', trim($database)) ?? '';
+
+        return $name === '' ? 'database' : $name;
     }
 
     /**

@@ -11,14 +11,22 @@ class GoogleDriveBackupRunner
     public function __construct(
         private DatabaseDumper $databaseDumper,
         private GoogleDrive $googleDrive,
+        private DatabaseBackupTargets $targets,
     ) {}
 
-    public function request(string $requestedBy): GoogleDriveBackup
+    public function request(string $requestedBy): int
     {
-        return GoogleDriveBackup::query()->create([
-            'requested_by' => $requestedBy,
-            'status' => 'requested',
-        ]);
+        $databases = $this->targets->names();
+
+        foreach ($databases as $database) {
+            GoogleDriveBackup::query()->create([
+                'requested_by' => $requestedBy,
+                'database_name' => $database,
+                'status' => 'requested',
+            ]);
+        }
+
+        return count($databases);
     }
 
     public function runPending(): int
@@ -41,7 +49,8 @@ class GoogleDriveBackupRunner
                 $temporaryBackup = null;
 
                 try {
-                    $temporaryBackup = $this->databaseDumper->create();
+                    $database = $backup->database_name;
+                    $temporaryBackup = $this->databaseDumper->create(is_string($database) && $database !== '' ? $database : null);
                     $uploaded = $this->googleDrive->uploadBackup($temporaryBackup);
 
                     $backup->update([

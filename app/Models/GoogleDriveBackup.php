@@ -8,6 +8,7 @@ class GoogleDriveBackup extends Model
 {
     protected $fillable = [
         'requested_by',
+        'database_name',
         'status',
         'file_name',
         'drive_file_id',

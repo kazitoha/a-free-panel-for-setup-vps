@@ -4,7 +4,11 @@
             <div>
                 <h2 class="panel-title">Google Drive</h2>
                 <p class="panel-text">
-                    Database-only backups are uploaded to your Google Drive.
+                    Database-only backups are uploaded to your Google Drive, one folder per database
+                    inside <code>vps_database_backup</code>.
+                </p>
+                <p class="panel-text">
+                    Only the last {{ $retentionDays }} days of backups are kept; older files are deleted automatically.
                 </p>
             </div>
 
@@ -104,6 +108,7 @@
                     <thead>
                         <tr>
                             <th>Requested by</th>
+                            <th>Database</th>
                             <th>Status</th>
                             <th>File</th>
                             <th>When</th>
@@ -113,6 +118,7 @@
                         @forelse ($this->recentBackups() as $backup)
                             <tr>
                                 <td>{{ $backup->requested_by }}</td>
+                                <td>{{ $backup->database_name ?? '—' }}</td>
                                 <td>
                                     <span class="panel-status--{{ $backup->status }}">{{ $backup->status }}</span>
                                     @if ($backup->message)
@@ -124,7 +130,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="4" class="panel-table-empty">
+                                <td colspan="5" class="panel-table-empty">
                                     No backups yet.
                                 </td>
                             </tr>

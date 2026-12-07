@@ -10,15 +10,15 @@ use Throwable;
 class DatabaseDumper
 {
     /**
-     * @return array{path:string, filename:string, mime_type:string, size_bytes:int}
+     * @return array{path:string, filename:string, mime_type:string, size_bytes:int, database:string}
      */
-    public function create(): array
+    public function create(?string $database = null): array
     {
         $connection = DB::connection();
         $config = $connection->getConfig();
 
         return match ($config['driver'] ?? null) {
-            'mysql', 'mariadb' => $this->dumpMysql($config),
+            'mysql', 'mariadb' => $this->dumpMysql($config, $database),
             'sqlite' => $this->dumpSqlite($connection->getPdo(), $connection->getDatabaseName()),
             default => throw new RuntimeException('Database backups currently support MySQL, MariaDB, or file-backed SQLite.'),
         };
@@ -26,17 +26,21 @@ class DatabaseDumper
 
     /**
      * @param  array<string, mixed>  $config
-     * @return array{path:string, filename:string, mime_type:string, size_bytes:int}
+     * @return array{path:string, filename:string, mime_type:string, size_bytes:int, database:string}
      */
-    private function dumpMysql(array $config): array
+    private function dumpMysql(array $config, ?string $database): array
     {
-        $database = (string) ($config['database'] ?? '');
+        $database = $database ?? (string) ($config['database'] ?? '');
 
         if ($database === '') {
             throw new RuntimeException('The MySQL database name is not configured.');
         }
 
-        $filename = 'database-backup-'.now()->format('Ymd-His').'-'.bin2hex(random_bytes(3)).'.sql.gz';
+        if (preg_match('/^[A-Za-z0-9_]+$/', $database) !== 1) {
+            throw new RuntimeException('The database name contains unsupported characters.');
+        }
+
+        $filename = $database.'-backup-'.now()->format('Ymd-His').'-'.bin2hex(random_bytes(3)).'.sql.gz';
         $path = $this->temporaryPath($filename);
         $stream = gzopen($path, 'wb9');
 
@@ -65,16 +69,24 @@ class DatabaseDumper
             $command[] = '--socket='.$config['unix_socket'];
         }
 
-        if (filled($config['username'] ?? null)) {
-            $command[] = '--user='.$config['username'];
+        $username = config('services.mysql_backup.username');
+
+        if (filled($username)) {
+            $command[] = '--user='.$username;
         }
 
         $command[] = $database;
 
+        $password = config('services.mysql_backup.password');
+
+        if (! is_string($password) || $password === '') {
+            $password = (string) ($config['password'] ?? '');
+        }
+
         $process = new Process(
             $command,
             base_path(),
-            ['MYSQL_PWD' => (string) ($config['password'] ?? '')],
+            ['MYSQL_PWD' => $password],
         );
         $process->setTimeout(1800);
         $errors = '';
@@ -110,11 +122,12 @@ class DatabaseDumper
             'filename' => $filename,
             'mime_type' => 'application/gzip',
             'size_bytes' => (int) filesize($path),
+            'database' => $database,
         ];
     }
 
     /**
-     * @return array{path:string, filename:string, mime_type:string, size_bytes:int}
+     * @return array{path:string, filename:string, mime_type:string, size_bytes:int, database:string}
      */
     private function dumpSqlite(\PDO $pdo, string $database): array
     {
@@ -139,6 +152,7 @@ class DatabaseDumper
             'filename' => $filename,
             'mime_type' => 'application/vnd.sqlite3',
             'size_bytes' => (int) filesize($path),
+            'database' => basename($database),
         ];
     }
 

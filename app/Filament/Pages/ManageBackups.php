@@ -36,6 +36,8 @@ class ManageBackups extends Page
 
     public ?string $googleEmail = null;
 
+    public int $retentionDays = 30;
+
     public function mount(GoogleDrive $googleDrive): void
     {
         $this->dailyBackupsEnabled = $googleDrive->scheduledBackupsEnabled();
@@ -43,6 +45,7 @@ class ManageBackups extends Page
         $this->googleServiceAccount = $googleDrive->usesServiceAccount();
         $this->googleConnected = $googleDrive->isConnected();
         $this->googleEmail = $googleDrive->connectedEmail();
+        $this->retentionDays = (int) config('services.google_drive.retention_days', 30);
     }
 
     public function saveSchedule(GoogleDrive $googleDrive): void
@@ -84,8 +87,8 @@ class ManageBackups extends Page
         $backups->request(auth()->user()?->email ?? 'Admin');
 
         Notification::make()
-            ->title('Database backup queued')
-            ->body('The server scheduler will upload it to Google Drive shortly.')
+            ->title('Database backups queued')
+            ->body('The server scheduler will upload them to Google Drive shortly.')
             ->success()
             ->send();
     }
