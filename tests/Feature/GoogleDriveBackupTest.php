@@ -294,6 +294,78 @@ class GoogleDriveBackupTest extends TestCase
             && (json_decode($request->body(), true)['parents'] ?? null) === ['shared-folder-id']);
     }
 
+    public function test_google_callback_rejects_a_token_without_drive_scope(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'oauth2.googleapis.com/token' => Http::response([
+                'access_token' => 'short-lived-access-token',
+                'refresh_token' => 'long-lived-refresh-token',
+                'scope' => 'openid email https://www.googleapis.com/auth/userinfo.email',
+            ]),
+        ]);
+        config([
+            'services.google_drive.client_id' => 'client-id',
+            'services.google_drive.client_secret' => 'client-secret',
+        ]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->withSession(['google_drive_oauth_state' => 'valid-state'])
+            ->get(route('google-drive.callback', ['state' => 'valid-state', 'code' => 'authorization-code']))
+            ->assertRedirect(route('filament.admin.pages.backups'))
+            ->assertSessionHas('error', fn (string $message): bool => str_contains($message, 'Drive access'));
+
+        $this->assertDatabaseMissing('settings', ['key' => 'google_drive_refresh_token']);
+    }
+
+    public function test_backup_runner_reports_missing_drive_permission_and_disconnects(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'oauth2.googleapis.com/token' => Http::response([
+                'access_token' => 'short-lived-access-token',
+            ]),
+            'www.googleapis.com/upload/drive/v3/files*' => Http::response([
+                'error' => [
+                    'code' => 403,
+                    'message' => 'Request had insufficient authentication scopes.',
+                ],
+            ], 403),
+        ]);
+        config([
+            'services.google_drive.client_id' => 'client-id',
+            'services.google_drive.client_secret' => 'client-secret',
+        ]);
+        Setting::query()->create(['key' => 'google_drive_refresh_token', 'value' => 'refresh-token']);
+        Setting::query()->create(['key' => 'google_drive_connected_email', 'value' => 'backup@example.test']);
+        $temporaryPath = tempnam(sys_get_temp_dir(), 'google-drive-backup-test-');
+        file_put_contents($temporaryPath, 'database dump');
+        $this->instance(
+            DatabaseDumper::class,
+            $this->mock(DatabaseDumper::class, function (MockInterface $mock) use ($temporaryPath): void {
+                $mock->shouldReceive('create')->once()->andReturn([
+                    'path' => $temporaryPath,
+                    'filename' => 'database-backup.sql.gz',
+                    'mime_type' => 'application/gzip',
+                    'size_bytes' => 42,
+                ]);
+            }),
+        );
+        $backup = GoogleDriveBackup::query()->create([
+            'requested_by' => 'admin@example.test',
+            'status' => 'requested',
+        ]);
+
+        app(GoogleDriveBackupRunner::class)->runPending();
+        $backup->refresh();
+
+        $this->assertSame('failed', $backup->status);
+        $this->assertStringContainsString('Reconnect Google Drive', (string) $backup->message);
+        $this->assertDatabaseMissing('settings', ['key' => 'google_drive_refresh_token']);
+        $this->assertDatabaseMissing('settings', ['key' => 'google_drive_connected_email']);
+    }
+
     private function serviceAccountKeyFile(): string
     {
         $key = openssl_pkey_new([

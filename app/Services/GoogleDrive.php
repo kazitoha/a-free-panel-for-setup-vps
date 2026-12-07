@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Setting;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -15,6 +16,8 @@ class GoogleDrive
     private const DAILY_BACKUPS_SETTING = 'google_drive_daily_backups_enabled';
 
     private const SERVICE_ACCOUNT_SCOPE = 'https://www.googleapis.com/auth/drive';
+
+    private const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
     public function hasOAuthCredentials(): bool
     {
@@ -74,7 +77,7 @@ class GoogleDrive
             'client_id' => config('services.google_drive.client_id'),
             'redirect_uri' => route('google-drive.callback'),
             'response_type' => 'code',
-            'scope' => 'openid email https://www.googleapis.com/auth/drive.file',
+            'scope' => 'openid email '.self::DRIVE_FILE_SCOPE,
             'access_type' => 'offline',
             'prompt' => 'consent',
             'include_granted_scopes' => 'true',
@@ -106,6 +109,8 @@ class GoogleDrive
         if (! is_string($accessToken) || $accessToken === '') {
             throw new RuntimeException('Google did not return an access token.');
         }
+
+        $this->guardGrantedScopes($tokens);
 
         $user = Http::withToken($accessToken)
             ->connectTimeout(10)
@@ -147,15 +152,28 @@ class GoogleDrive
             $metadata['parents'] = [$folderId];
         }
 
-        $upload = Http::withToken($accessToken)
-            ->connectTimeout(10)
-            ->timeout(30)
-            ->withHeaders([
-                'X-Upload-Content-Type' => $backup['mime_type'],
-                'X-Upload-Content-Length' => (string) $backup['size_bytes'],
-            ])
-            ->post('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,size', $metadata)
-            ->throw();
+        try {
+            $upload = Http::withToken($accessToken)
+                ->connectTimeout(10)
+                ->timeout(30)
+                ->withHeaders([
+                    'X-Upload-Content-Type' => $backup['mime_type'],
+                    'X-Upload-Content-Length' => (string) $backup['size_bytes'],
+                ])
+                ->post('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,size', $metadata)
+                ->throw();
+        } catch (RequestException $exception) {
+            if (! $this->usesServiceAccount() && $this->isInsufficientScope($exception)) {
+                $this->forgetConnection();
+
+                throw new GoogleDrivePermissionException(
+                    'Google Drive permission is missing. Reconnect Google Drive and keep the Drive access checkbox checked.',
+                    previous: $exception,
+                );
+            }
+
+            throw $exception;
+        }
 
         $uploadUrl = $upload->header('Location');
         $uploadHost = is_string($uploadUrl) ? parse_url($uploadUrl, PHP_URL_HOST) : null;
@@ -195,6 +213,41 @@ class GoogleDrive
             'name' => (string) ($result['name'] ?? $backup['filename']),
             'size_bytes' => (int) ($result['size'] ?? $backup['size_bytes']),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $tokens
+     */
+    private function guardGrantedScopes(array $tokens): void
+    {
+        $scope = $tokens['scope'] ?? null;
+
+        if (! is_string($scope) || trim($scope) === '') {
+            return;
+        }
+
+        $grantedScopes = preg_split('/\s+/', trim($scope)) ?: [];
+
+        if (! in_array(self::DRIVE_FILE_SCOPE, $grantedScopes, true)) {
+            throw new GoogleDrivePermissionException(
+                'Google did not grant Drive access. Reconnect Google Drive and keep the Drive access checkbox checked.'
+            );
+        }
+    }
+
+    private function isInsufficientScope(RequestException $exception): bool
+    {
+        $response = $exception->response;
+
+        return $response->status() === 403
+            && str_contains($response->body(), 'insufficient authentication scopes');
+    }
+
+    private function forgetConnection(): void
+    {
+        Setting::query()
+            ->whereIn('key', [self::REFRESH_TOKEN_SETTING, self::CONNECTED_EMAIL_SETTING])
+            ->delete();
     }
 
     private function accessToken(): string
@@ -321,6 +374,8 @@ class GoogleDrive
         if (! is_string($accessToken) || $accessToken === '') {
             throw new RuntimeException('Google did not return an access token.');
         }
+
+        $this->guardGrantedScopes($tokens);
 
         return $accessToken;
     }

@@ -6,6 +6,7 @@ use App\Services\GoogleDrive;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 class GoogleDriveOAuthController extends Controller
@@ -45,6 +46,12 @@ class GoogleDriveOAuthController extends Controller
 
         try {
             $googleDrive->connect($validated['code']);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return redirect()
+                ->route('filament.admin.pages.backups')
+                ->with('error', $exception->getMessage());
         } catch (Throwable $exception) {
             report($exception);
 

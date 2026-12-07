@@ -57,7 +57,9 @@ class GoogleDriveBackupRunner
 
                     $backup->update([
                         'status' => 'failed',
-                        'message' => 'Backup failed. Check the application log for details.',
+                        'message' => $exception instanceof GoogleDrivePermissionException
+                            ? $exception->getMessage()
+                            : 'Backup failed. Check the application log for details.',
                         'completed_at' => now(),
                     ]);
                 } finally {
