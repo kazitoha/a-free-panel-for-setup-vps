@@ -3,10 +3,10 @@
 # panel-install — one-command installer for the VPS Panel.
 #
 # Fresh Ubuntu/Debian server:
-#   curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
-#   sudo bash install.sh
+#   curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash
 #
 # Unattended:
+#   curl -fsSL .../install.sh -o install.sh
 #   sudo bash install.sh --domain panel.example.com --email me@example.com --yes
 #
 # Re-running upgrades the code in place; it never touches an existing .env,
@@ -133,6 +133,8 @@ random_password() {
         head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-20
     fi
 }
+
+sed_escape() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
 
 run_as_www() { ( cd "$APP_DIR" && sudo -u www-data "$PHP_BIN" artisan "$@" ); }
 
@@ -529,16 +531,26 @@ MAIL_FROM_NAME="${APP_NAME}"
 VITE_APP_NAME="${APP_NAME}"
 PANEL_ADMIN_EMAIL=__ADMIN_EMAIL__
 PANEL_ADMIN_NAME="__ADMIN_NAME__"
+
+# Read-only MySQL access for the Database pages (optional).
+# DB_READONLY_USERNAME=
+# DB_READONLY_PASSWORD=
+
+# Google Drive backups (optional).
+# GOOGLE_DRIVE_CLIENT_ID=
+# GOOGLE_DRIVE_CLIENT_SECRET=
+# GOOGLE_DRIVE_FOLDER_ID=
+# GOOGLE_DRIVE_BACKUP_RETENTION_DAYS=30
 ENVEOF
 
     sed -i \
-        -e "s|__APP_URL__|${APP_URL}|g" \
-        -e "s|__TIMEZONE__|${TIMEZONE}|g" \
-        -e "s|__DB_PATH__|${APP_DIR}/database/database.sqlite|g" \
+        -e "s|__APP_URL__|$(sed_escape "$APP_URL")|g" \
+        -e "s|__TIMEZONE__|$(sed_escape "$TIMEZONE")|g" \
+        -e "s|__DB_PATH__|$(sed_escape "${APP_DIR}/database/database.sqlite")|g" \
         -e "s|__SECURE_COOKIE__|${secure_cookie}|g" \
-        -e "s|__DOMAIN__|${DOMAIN}|g" \
-        -e "s|__ADMIN_EMAIL__|${ADMIN_EMAIL}|g" \
-        -e "s|__ADMIN_NAME__|${ADMIN_NAME}|g" \
+        -e "s|__DOMAIN__|$(sed_escape "$DOMAIN")|g" \
+        -e "s|__ADMIN_EMAIL__|$(sed_escape "$ADMIN_EMAIL")|g" \
+        -e "s|__ADMIN_NAME__|$(sed_escape "$ADMIN_NAME")|g" \
         "$APP_DIR/.env"
 
     ( cd "$APP_DIR" && "$PHP_BIN" artisan key:generate --force --no-interaction >/dev/null )

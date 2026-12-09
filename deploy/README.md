@@ -2,7 +2,13 @@
 
 ## Fresh VPS — one command
 
-Brand-new Ubuntu 24.04/22.04 (or Debian) server, root shell:
+Brand-new Ubuntu 24.04/22.04 (or Debian) server, root shell — one line:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash
+```
+
+If your terminal cannot show the prompts, download it first and run it:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
