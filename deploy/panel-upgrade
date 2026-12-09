@@ -8,14 +8,126 @@
 #   - `refresh`: apt-get update
 #   - `upgrade <package>`: apt-get install --only-upgrade, but only for
 #     packages listed in /etc/panel-upgrade.allowlist (root-owned).
+#   - `phpmyadmin-check`: print the installed and the latest release version
+#   - `phpmyadmin <version>`: download that official release, verify its
+#     SHA-256 checksum, keep config.inc.php and swap the install directory
 # Every call is logged to syslog under the "panel-upgrade" tag.
 set -u
 
 ALLOWLIST="/etc/panel-upgrade.allowlist"
+PMA_DIR="/var/www/phpmyadmin"
+PMA_VERSION_URL="https://www.phpmyadmin.net/home_page/version.json"
 
 usage() {
-    echo "usage: panel-upgrade refresh | upgrade <package>" >&2
+    echo "usage: panel-upgrade refresh | upgrade <package> | phpmyadmin-check | phpmyadmin <version>" >&2
     exit 2
+}
+
+pma_current_version() {
+    [ -r "$PMA_DIR/README" ] || return 1
+    awk '/^Version[[:space:]]/{print $2; exit}' "$PMA_DIR/README"
+}
+
+pma_latest_version() {
+    curl -fsS --max-time 20 "$PMA_VERSION_URL" 2>/dev/null \
+        | grep -o '"version"[[:space:]]*:[[:space:]]*"[0-9.]*"' \
+        | head -1 \
+        | sed 's/.*"\([0-9.]*\)"$/\1/'
+}
+
+pma_reload_fpm() {
+    local dir version
+    for dir in /etc/php/*/; do
+        version="$(basename "$dir")"
+        systemctl reload "php${version}-fpm" >/dev/null 2>&1 && return 0
+    done
+    return 1
+}
+
+pma_update() {
+    local version="${1:-}"
+    case "$version" in
+        ''|*[!0-9.]*)
+            echo "invalid phpMyAdmin version" >&2
+            exit 2
+            ;;
+    esac
+    if ! printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+        echo "invalid phpMyAdmin version" >&2
+        exit 2
+    fi
+
+    if [ ! -d "$PMA_DIR" ]; then
+        echo "$PMA_DIR does not exist; nothing to upgrade" >&2
+        exit 3
+    fi
+
+    local base tarball tmp backup
+    base="https://files.phpmyadmin.net/phpMyAdmin/${version}"
+    tarball="phpMyAdmin-${version}-all-languages.tar.gz"
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+
+    logger -t panel-upgrade "phpMyAdmin ${version} download requested by ${SUDO_USER:-unknown}"
+
+    curl -fsSL --max-time 300 "$base/$tarball" -o "$tmp/$tarball" || {
+        echo "download failed: $base/$tarball" >&2
+        exit 4
+    }
+    curl -fsSL --max-time 60 "$base/$tarball.sha256" -o "$tmp/$tarball.sha256" || {
+        echo "checksum download failed" >&2
+        exit 4
+    }
+
+    if ! ( cd "$tmp" && sha256sum -c --status "$tarball.sha256" ); then
+        logger -t panel-upgrade "phpMyAdmin ${version} checksum mismatch"
+        echo "checksum verification failed for $tarball" >&2
+        exit 4
+    fi
+
+    mkdir -p "$tmp/new"
+    tar -xzf "$tmp/$tarball" --strip-components=1 -C "$tmp/new" || {
+        echo "could not extract $tarball" >&2
+        exit 4
+    }
+
+    rm -rf "$tmp/new/setup" "$tmp/new/examples"
+
+    if [ -f "$PMA_DIR/config.inc.php" ]; then
+        cp -p "$PMA_DIR/config.inc.php" "$tmp/new/config.inc.php"
+    fi
+
+    chown -R www-data:www-data "$tmp/new"
+    [ -f "$tmp/new/config.inc.php" ] && chmod 640 "$tmp/new/config.inc.php"
+
+    backup="${PMA_DIR}.bak.$(date +%Y%m%d%H%M%S)"
+    mv "$PMA_DIR" "$backup"
+    if ! mv "$tmp/new" "$PMA_DIR"; then
+        mv "$backup" "$PMA_DIR"
+        echo "could not move the new files into place; old install restored" >&2
+        exit 5
+    fi
+
+    if [ ! -f "$PMA_DIR/index.php" ]; then
+        rm -rf "$PMA_DIR"
+        mv "$backup" "$PMA_DIR"
+        echo "new install is incomplete; old install restored" >&2
+        exit 5
+    fi
+
+    chown -R www-data:www-data "$PMA_DIR"
+    [ -f "$PMA_DIR/config.inc.php" ] && chmod 640 "$PMA_DIR/config.inc.php"
+
+    pma_reload_fpm || systemctl restart php-fpm >/dev/null 2>&1 || true
+
+    # Keep the last three backups only.
+    ls -1dt "${PMA_DIR}".bak.* 2>/dev/null | tail -n +4 | while IFS= read -r old; do
+        rm -rf "$old"
+    done
+
+    logger -t panel-upgrade "phpMyAdmin upgraded to ${version} (backup: ${backup})"
+    echo "phpMyAdmin upgraded to ${version}"
+    echo "previous install kept at ${backup}"
 }
 
 case "${1:-}" in
@@ -59,6 +171,15 @@ case "${1:-}" in
 
         logger -t panel-upgrade "upgrade of '$package' requested by ${SUDO_USER:-unknown}"
         DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y "$package"
+        ;;
+    phpmyadmin-check)
+        current="$(pma_current_version || echo unknown)"
+        latest="$(pma_latest_version || true)"
+        echo "installed: ${current:-unknown}"
+        echo "latest: ${latest:-unknown}"
+        ;;
+    phpmyadmin)
+        pma_update "${2:-}"
         ;;
     *)
         usage

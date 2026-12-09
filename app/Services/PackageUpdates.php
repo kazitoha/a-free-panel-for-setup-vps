@@ -5,14 +5,19 @@ namespace App\Services;
 use App\Models\PackageUpdate;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
+use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Throwable;
 
 class PackageUpdates
 {
     private const AGENT = '/usr/local/bin/panel-upgrade';
 
     private const CACHE_KEY = 'package.upgradable';
+
+    private const PHPMYADMIN_CACHE_KEY = 'package.phpmyadmin.latest';
 
     /**
      * Packages with a pending upgrade, from the cache the scheduler (CLI)
@@ -82,11 +87,171 @@ class PackageUpdates
             return [
                 'ok' => false,
                 'exit_code' => null,
-                'output' => 'The '.self::AGENT.' agent is not installed on this server (see deploy/panel-upgrade in the repo).',
+                'output' => 'The '.$this->agent().' agent is not installed on this server (see deploy/panel-upgrade in the repo).',
             ];
         }
 
-        return $this->runAgent('upgrade '.escapeshellarg($package));
+        $arguments = $this->agentArguments($package);
+
+        if ($arguments === null) {
+            return [
+                'ok' => false,
+                'exit_code' => null,
+                'output' => "{$package} cannot be upgraded from the panel: it is not in "
+                    .$this->setting('panel.upgrade_allowlist', '/etc/panel-upgrade.allowlist').'.',
+            ];
+        }
+
+        return $this->runAgent(implode(' ', array_map('escapeshellarg', $arguments)));
+    }
+
+    /**
+     * Arguments for the agent that upgrade one package, or null when the panel
+     * may not touch it. phpMyAdmin is a tarball install, so it does not go
+     * through apt; the version is resolved here and re-checked by the agent.
+     *
+     * @return list<string>|null
+     */
+    public function agentArguments(string $package): ?array
+    {
+        if ($package === 'phpmyadmin') {
+            $latest = $this->latestPhpMyAdminVersion();
+
+            return $latest === null ? null : ['phpmyadmin', $latest];
+        }
+
+        if (! preg_match('/^[a-z0-9][a-z0-9+.-]*$/', $package)) {
+            return null;
+        }
+
+        return $this->isAllowlisted($package) ? ['upgrade', $package] : null;
+    }
+
+    /**
+     * Whether the panel is allowed to upgrade that package: either it matches
+     * the root-owned allowlist, or it is the phpMyAdmin tarball install.
+     */
+    public function canUpgrade(string $package): bool
+    {
+        return $this->agentAvailable() && $this->agentArguments($package) !== null;
+    }
+
+    /**
+     * Package patterns from the root-owned allowlist (blank lines and # comments
+     * ignored). Unreadable on purpose outside the server: then nothing is allowed.
+     *
+     * @return list<string>
+     */
+    public function allowlistPatterns(): array
+    {
+        $path = $this->setting('panel.upgrade_allowlist', '/etc/panel-upgrade.allowlist');
+
+        if (! is_readable($path)) {
+            return [];
+        }
+
+        $contents = @file_get_contents($path);
+
+        if (! is_string($contents)) {
+            return [];
+        }
+
+        $patterns = [];
+
+        foreach (preg_split('/\r?\n/', $contents) ?: [] as $line) {
+            $line = trim((string) Str::before($line, '#'));
+
+            if ($line !== '') {
+                $patterns[] = $line;
+            }
+        }
+
+        return $patterns;
+    }
+
+    /**
+     * Whether the root-owned allowlist permits this package name.
+     */
+    public function isAllowlisted(string $package): bool
+    {
+        foreach ($this->allowlistPatterns() as $pattern) {
+            if (fnmatch($pattern, $package)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Version of the phpMyAdmin tarball install, from its README, or null when
+     * phpMyAdmin is not installed on this server.
+     */
+    public function phpMyAdminVersion(): ?string
+    {
+        $readme = rtrim($this->setting('panel.phpmyadmin_path', '/var/www/phpmyadmin'), '/').'/README';
+
+        if (! is_readable($readme)) {
+            return null;
+        }
+
+        $contents = @file_get_contents($readme);
+
+        if (! is_string($contents) || ! preg_match('/^Version\s+(\d+\.\d+\.\d+)/m', $contents, $matches)) {
+            return null;
+        }
+
+        return $matches[1];
+    }
+
+    /**
+     * Latest phpMyAdmin release, from the project's own version feed. Cached
+     * for six hours; null when the feed cannot be read.
+     */
+    public function latestPhpMyAdminVersion(): ?string
+    {
+        return Cache::remember(
+            self::PHPMYADMIN_CACHE_KEY,
+            now()->addHours(6),
+            function (): ?string {
+                try {
+                    $response = Http::timeout(10)->get('https://www.phpmyadmin.net/home_page/version.json');
+                } catch (Throwable) {
+                    return null;
+                }
+
+                if (! $response->successful()) {
+                    return null;
+                }
+
+                $version = $response->json('version');
+
+                return is_string($version) && preg_match('/^\d+\.\d+\.\d+$/', $version) ? $version : null;
+            },
+        );
+    }
+
+    /**
+     * A table row for phpMyAdmin when a newer release exists, so it can be
+     * updated next to the apt packages.
+     *
+     * @return list<array{name: string, source: string, new: string, current: string}>
+     */
+    public function phpMyAdminUpdate(): array
+    {
+        $current = $this->phpMyAdminVersion();
+        $latest = $this->latestPhpMyAdminVersion();
+
+        if ($current === null || $latest === null || version_compare($latest, $current, '<=')) {
+            return [];
+        }
+
+        return [[
+            'name' => 'phpmyadmin',
+            'source' => 'tarball',
+            'current' => $current,
+            'new' => $latest,
+        ]];
     }
 
     /**
@@ -94,7 +259,27 @@ class PackageUpdates
      */
     public function agentAvailable(): bool
     {
-        return is_executable(self::AGENT);
+        return is_executable($this->agent());
+    }
+
+    private function agent(): string
+    {
+        return $this->setting('panel.upgrade_agent', self::AGENT);
+    }
+
+    /**
+     * Read a panel setting without assuming a booted application, so the
+     * service also works from a plain PHPUnit test.
+     */
+    private function setting(string $key, string $default): string
+    {
+        $app = Container::getInstance();
+
+        if (! $app->bound('config')) {
+            return $default;
+        }
+
+        return (string) $app->make('config')->get($key, $default);
     }
 
     /**
@@ -157,7 +342,7 @@ class PackageUpdates
 
         exec(sprintf(
             'sudo -n %s %s 2>&1',
-            escapeshellarg(self::AGENT),
+            escapeshellarg($this->agent()),
             $arguments,
         ), $lines, $code);
 

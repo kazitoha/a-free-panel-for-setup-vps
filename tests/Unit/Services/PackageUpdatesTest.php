@@ -1,0 +1,160 @@
+<?php
+
+namespace Tests\Unit\Services;
+
+use App\Services\PackageUpdates;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class PackageUpdatesTest extends TestCase
+{
+    private string $dir;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->dir = sys_get_temp_dir().'/panel-updates-'.bin2hex(random_bytes(6));
+        mkdir($this->dir, 0755, true);
+
+        Cache::flush();
+    }
+
+    protected function tearDown(): void
+    {
+        @unlink($this->dir.'/allowlist');
+        @unlink($this->dir.'/agent');
+        @unlink($this->dir.'/phpmyadmin/README');
+
+        @rmdir($this->dir.'/phpmyadmin');
+        @rmdir($this->dir);
+
+        parent::tearDown();
+    }
+
+    public function test_the_allowlist_ignores_comments_and_blank_lines(): void
+    {
+        $this->writeAllowlist(<<<'TXT'
+        # panel upgrades
+        caddy
+
+        php8.4-*
+        TXT);
+
+        $service = $this->service();
+
+        $this->assertSame(['caddy', 'php8.4-*'], $service->allowlistPatterns());
+        $this->assertTrue($service->isAllowlisted('caddy'));
+        $this->assertTrue($service->isAllowlisted('php8.4-fpm'));
+        $this->assertFalse($service->isAllowlisted('nginx'));
+    }
+
+    public function test_a_missing_allowlist_allows_nothing(): void
+    {
+        config(['panel.upgrade_allowlist' => $this->dir.'/nope.allowlist']);
+
+        $this->assertFalse($this->service()->isAllowlisted('caddy'));
+    }
+
+    public function test_the_installed_phpmyadmin_version_is_read_from_the_readme(): void
+    {
+        $this->writePhpMyAdmin('5.2.1');
+
+        $this->assertSame('5.2.1', $this->service()->phpMyAdminVersion());
+    }
+
+    public function test_no_phpmyadmin_row_when_the_install_is_current(): void
+    {
+        $this->writePhpMyAdmin('5.2.3');
+        $this->fakeVersionFeed('5.2.3');
+
+        $this->assertSame([], $this->service()->phpMyAdminUpdate());
+    }
+
+    public function test_a_newer_phpmyadmin_release_becomes_an_upgradable_row(): void
+    {
+        $this->writePhpMyAdmin('5.2.1');
+        $this->fakeVersionFeed('5.2.3');
+
+        $this->assertSame([[
+            'name' => 'phpmyadmin',
+            'source' => 'tarball',
+            'current' => '5.2.1',
+            'new' => '5.2.3',
+        ]], $this->service()->phpMyAdminUpdate());
+    }
+
+    public function test_phpmyadmin_upgrades_through_the_agent_with_the_latest_version(): void
+    {
+        $this->writePhpMyAdmin('5.2.1');
+        $this->fakeVersionFeed('5.2.3');
+
+        $this->assertSame(['phpmyadmin', '5.2.3'], $this->service()->agentArguments('phpmyadmin'));
+    }
+
+    public function test_allowlisted_packages_upgrade_through_apt(): void
+    {
+        $this->writeAllowlist("caddy\nmysql-server-*");
+
+        $service = $this->service();
+
+        $this->assertSame(['upgrade', 'caddy'], $service->agentArguments('caddy'));
+        $this->assertSame(['upgrade', 'mysql-server-8.0'], $service->agentArguments('mysql-server-8.0'));
+        $this->assertNull($service->agentArguments('nginx'));
+        $this->assertNull($service->agentArguments('caddy; rm -rf /'));
+    }
+
+    public function test_packages_outside_the_allowlist_are_refused_before_the_agent_runs(): void
+    {
+        $this->writeAllowlist("caddy\nmysql-server-*");
+        $this->writeAgent();
+
+        $result = $this->service()->upgrade('nginx');
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('cannot be upgraded from the panel', $result['output']);
+    }
+
+    private function service(): PackageUpdates
+    {
+        return app(PackageUpdates::class);
+    }
+
+    private function writeAgent(): void
+    {
+        $agent = $this->dir.'/agent';
+        file_put_contents($agent, "#!/usr/bin/env bash\necho \"agent: $*\"\n");
+        chmod($agent, 0755);
+
+        config(['panel.upgrade_agent' => $agent]);
+    }
+
+    private function writeAllowlist(string $contents): void
+    {
+        file_put_contents($this->dir.'/allowlist', $contents."\n");
+
+        config(['panel.upgrade_allowlist' => $this->dir.'/allowlist']);
+    }
+
+    private function writePhpMyAdmin(string $version): void
+    {
+        if (! is_dir($this->dir.'/phpmyadmin')) {
+            mkdir($this->dir.'/phpmyadmin', 0755, true);
+        }
+
+        file_put_contents(
+            $this->dir.'/phpmyadmin/README',
+            "phpMyAdmin - Readme\n===================\n\nVersion {$version}\n\nA web interface for MySQL and MariaDB.\n",
+        );
+
+        config(['panel.phpmyadmin_path' => $this->dir.'/phpmyadmin']);
+    }
+
+    private function fakeVersionFeed(string $version): void
+    {
+        Http::fake([
+            'www.phpmyadmin.net/*' => Http::response(['version' => $version]),
+        ]);
+    }
+}

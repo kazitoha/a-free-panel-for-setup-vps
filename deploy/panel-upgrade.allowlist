@@ -2,3 +2,12 @@
 # Edit this file on the server (/etc/panel-upgrade.allowlist); root only.
 caddy
 php8.4-*
+php-common
+mysql-server
+mysql-server-*
+mysql-client
+mysql-client-*
+mysql-common
+mysql-community-server
+mysql-community-client
+mysql-community-common

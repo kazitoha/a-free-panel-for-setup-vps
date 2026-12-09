@@ -155,6 +155,12 @@ enable the channel, then press **Save & send test**.
 - [x] FPM-safe flow: web only writes `requested` rows; `updates:run` (CLI scheduler)
   executes them within a minute; `updates:check` caches `apt list --upgradable` every 15 min
 - [x] `package_updates` audit table (requested_by, status, exit code, output)
+- [x] MySQL (`mysql-server*`, `mysql-client*`, `mysql-common`) and PHP (`php8.4-*`,
+  `php-common`) in the default allowlist; the page marks packages it may not touch
+- [x] phpMyAdmin tarball updates without apt: `panel-upgrade phpmyadmin <version>`
+  reads phpmyadmin.net, verifies the published SHA-256, keeps `config.inc.php`,
+  swaps the directory, reloads php-fpm, keeps `phpmyadmin.bak.<stamp>` backups
+- [x] "Update everything" queues every updatable row at once
 
 ### Phase 3.6 — Disk analysis ✅
 - [x] `/admin/disk`: used/free/total/inodes, per-directory usage bars, largest directories and files >25 MB

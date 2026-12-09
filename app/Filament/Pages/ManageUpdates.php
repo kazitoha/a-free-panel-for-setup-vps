@@ -42,18 +42,31 @@ class ManageUpdates extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->records(fn (): array => app(PackageUpdates::class)->upgradable())
+            ->records(fn (): array => $this->records())
             ->columns([
                 TextColumn::make('name')
                     ->label('Package')
-                    ->weight(FontWeight::Medium),
+                    ->weight(FontWeight::Medium)
+                    ->description(function (array $record): ?string {
+                        if ($this->isUpdatable($record['name'])) {
+                            return null;
+                        }
+
+                        if (! app(PackageUpdates::class)->agentAvailable()) {
+                            return 'The panel-upgrade agent is not installed on this server';
+                        }
+
+                        return $record['name'] === 'phpmyadmin'
+                            ? 'Update agent cannot reach the phpMyAdmin release feed'
+                            : 'Not in the allowlist — add it to /etc/panel-upgrade.allowlist';
+                    }),
                 TextColumn::make('version')
                     ->label('Version')
                     ->state(fn (array $record): string => "{$record['current']} → {$record['new']}"),
                 TextColumn::make('source')
                     ->label('Repository')
                     ->badge()
-                    ->color('gray'),
+                    ->color(fn (array $record): string => $record['name'] === 'phpmyadmin' ? 'info' : 'gray'),
             ])
             ->actions([
                 Action::make('update')
@@ -61,14 +74,74 @@ class ManageUpdates extends Page implements HasTable
                     ->button()
                     ->requiresConfirmation()
                     ->modalHeading(fn (array $record): string => "Upgrade {$record['name']}?")
-                    ->modalDescription(fn (array $record): string => "{$record['name']} will be upgraded to {$record['new']}. The related service may restart.")
-                    ->visible(fn (): bool => app(PackageUpdates::class)->agentAvailable())
+                    ->modalDescription(fn (array $record): string => $this->confirmationText($record))
+                    ->disabled(fn (array $record): bool => ! $this->isUpdatable($record['name']))
+                    ->visible(fn (): bool => $this->agentAvailable())
                     ->action(fn (array $record) => $this->requestUpgrade($record['name'])),
+            ])
+            ->headerActions([
+                Action::make('updateAll')
+                    ->label('Update everything')
+                    ->icon(Heroicon::OutlinedBolt)
+                    ->requiresConfirmation()
+                    ->modalHeading('Upgrade every listed package?')
+                    ->modalDescription('Each allowlisted package above is queued and upgraded one by one. MySQL, PHP-FPM and Caddy restart their services when they do.')
+                    ->visible(fn (): bool => $this->agentAvailable() && $this->updatableCount() > 1)
+                    ->action(fn () => $this->requestAllUpgrades()),
             ])
             ->paginated(false)
             ->emptyStateHeading('Nothing to upgrade')
             ->emptyStateDescription('All managed packages are up to date.')
             ->emptyStateIcon(Heroicon::OutlinedCheckCircle);
+    }
+
+    /**
+     * Upgradable apt packages plus the phpMyAdmin tarball when a new release
+     * exists.
+     *
+     * @return list<array{name: string, source: string, new: string, current: string}>
+     */
+    public function records(): array
+    {
+        return [
+            ...app(PackageUpdates::class)->phpMyAdminUpdate(),
+            ...app(PackageUpdates::class)->upgradable(),
+        ];
+    }
+
+    /**
+     * Queue every package on the page that the panel is allowed to upgrade.
+     */
+    public function requestAllUpgrades(): void
+    {
+        $queued = 0;
+
+        foreach ($this->records() as $record) {
+            if (! $this->isUpdatable($record['name'])) {
+                continue;
+            }
+
+            $queued += $this->queue($record['name']) ? 1 : 0;
+        }
+
+        Notification::make()
+            ->title($queued === 1 ? '1 upgrade queued' : "{$queued} upgrades queued")
+            ->body('The server scheduler runs them within a minute. Check the upgrade history for the results.')
+            ->success()
+            ->send();
+    }
+
+    public function updatableCount(): int
+    {
+        return count(array_filter(
+            $this->records(),
+            fn (array $record): bool => $this->isUpdatable($record['name']),
+        ));
+    }
+
+    public function isUpdatable(string $package): bool
+    {
+        return app(PackageUpdates::class)->canUpgrade($package);
     }
 
     public function content(Schema $schema): Schema
@@ -104,10 +177,30 @@ class ManageUpdates extends Page implements HasTable
      */
     public function requestUpgrade(string $package): void
     {
-        if (! preg_match('/^[a-z0-9][a-z0-9+.-]*$/', $package)) {
-            Notification::make()->title("Invalid package name: {$package}")->danger()->send();
+        match ($this->queue($package)) {
+            'queued' => Notification::make()
+                ->title("Upgrade of {$package} queued")
+                ->body('The server scheduler runs it within a minute. Check the upgrade history for the result.')
+                ->success()
+                ->send(),
+            'pending' => Notification::make()
+                ->title("{$package} is already queued")
+                ->warning()
+                ->send(),
+            default => Notification::make()
+                ->title("Invalid package name: {$package}")
+                ->danger()
+                ->send(),
+        };
+    }
 
-            return;
+    /**
+     * @return 'queued'|'pending'|'invalid'
+     */
+    private function queue(string $package): string
+    {
+        if (! preg_match('/^[a-z0-9][a-z0-9+.-]*$/', $package)) {
+            return 'invalid';
         }
 
         $pending = PackageUpdate::query()
@@ -116,9 +209,7 @@ class ManageUpdates extends Page implements HasTable
             ->exists();
 
         if ($pending) {
-            Notification::make()->title("{$package} is already queued")->warning()->send();
-
-            return;
+            return 'pending';
         }
 
         PackageUpdate::create([
@@ -127,11 +218,17 @@ class ManageUpdates extends Page implements HasTable
             'status' => 'requested',
         ]);
 
-        Notification::make()
-            ->title("Upgrade of {$package} queued")
-            ->body('The server scheduler runs it within a minute. Check the upgrade history for the result.')
-            ->success()
-            ->send();
+        return 'queued';
+    }
+
+    private function confirmationText(array $record): string
+    {
+        if ($record['name'] === 'phpmyadmin') {
+            return "phpMyAdmin {$record['current']} is replaced with {$record['new']}. "
+                .'config.inc.php is kept, php-fpm is reloaded and the previous install stays as a backup.';
+        }
+
+        return "{$record['name']} will be upgraded to {$record['new']}. The related service may restart.";
     }
 
     public function agentAvailable(): bool
@@ -142,10 +239,11 @@ class ManageUpdates extends Page implements HasTable
     private function indexDescription(): string
     {
         $checkedAt = app(PackageUpdates::class)->lastCheckedAt();
+        $managed = 'Security and minor updates for the packages this panel manages: Caddy, PHP, MySQL and the phpMyAdmin tarball.';
 
         return $checkedAt
-            ? "Security and minor updates for the packages this panel manages (Caddy, PHP 8.4). Apt index checked at {$checkedAt->format('H:i')}, refreshes every 15 minutes."
-            : 'Security and minor updates for the packages this panel manages (Caddy, PHP 8.4). The apt index has not been checked yet — the scheduler refreshes it every 15 minutes.';
+            ? $managed." Apt index checked at {$checkedAt->format('H:i')}, refreshes every 15 minutes."
+            : $managed.' The apt index has not been checked yet — the scheduler refreshes it every 15 minutes.';
     }
 
     /**

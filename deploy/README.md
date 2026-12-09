@@ -107,19 +107,43 @@ the restricted helper and records the result.
 
 ## Install the package-upgrade helper
 
+What the panel can upgrade from `/admin/updates`:
+
+- **apt packages** matching `/etc/panel-upgrade.allowlist` — by default `caddy`,
+  `php8.4-*`, `php-common` and the `mysql-server*` / `mysql-client*` /
+  `mysql-common` packages. Add or remove lines to change that (root-only file).
+- **phpMyAdmin** — the tarball install in `/var/www/phpmyadmin` is not an apt
+  package, so the agent updates it separately: it reads the latest release from
+  phpmyadmin.net, downloads `phpMyAdmin-<version>-all-languages.tar.gz`, checks
+  the published SHA-256, keeps `config.inc.php`, swaps the directory, reloads
+  php-fpm and leaves the previous install as `/var/www/phpmyadmin.bak.<stamp>`.
+
+The page has a per-package **Update** button and an **Update everything** button;
+both only queue rows in the database. The `updates:run` scheduler command (cron,
+once a minute) executes them through the agent and records the output.
+
 ```bash
 # from the repo checkout
 scp deploy/panel-upgrade root@103.159.2.229:/usr/local/bin/panel-upgrade
+scp deploy/panel-upgrade.allowlist root@103.159.2.229:/etc/panel-upgrade.allowlist
 ssh root@103.159.2.229 '
     chmod 755 /usr/local/bin/panel-upgrade && chown root:root /usr/local/bin/panel-upgrade
-    # edit the allowlist to taste, then:
-    scp <allowlist> root@103.159.2.229:/etc/panel-upgrade.allowlist
     chmod 644 /etc/panel-upgrade.allowlist && chown root:root /etc/panel-upgrade.allowlist
 '
 ssh root@103.159.2.229 'visudo -cf - < deploy/panel-sudoers'
 ssh root@103.159.2.229 '
     install -m 440 -o root -g root deploy/panel-sudoers /etc/sudoers.d/panel-upgrade
     sudo -l -u www-data   # verify only the expected restricted helpers are allowed
+'
+```
+
+Check it before clicking anything in the panel:
+
+```bash
+ssh root@103.159.2.229 '
+    panel-upgrade phpmyadmin-check                 # installed + latest version
+    sudo -u www-data sudo -n /usr/local/bin/panel-upgrade phpmyadmin-check
+    sudo -u www-data sudo -n /usr/local/bin/panel-upgrade upgrade nginx   # → denied
 '
 ```
 

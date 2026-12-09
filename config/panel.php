@@ -81,6 +81,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Package Upgrades
+    |--------------------------------------------------------------------------
+    |
+    | The panel never runs apt itself: the CLI scheduler calls a root-owned
+    | agent through sudo. These paths are configurable so tests can point them
+    | at fixtures.
+    |
+    */
+
+    'upgrade_agent' => (string) env('PANEL_UPGRADE_AGENT', '/usr/local/bin/panel-upgrade'),
+
+    'upgrade_allowlist' => (string) env('PANEL_UPGRADE_ALLOWLIST', '/etc/panel-upgrade.allowlist'),
+
+    'phpmyadmin_path' => (string) env('PHPMYADMIN_PATH', '/var/www/phpmyadmin'),
+
+    /*
+    |--------------------------------------------------------------------------
     | File Manager Upload Limit
     |--------------------------------------------------------------------------
     |
