@@ -28,10 +28,34 @@ email and the admin login, then installs and starts everything:
 - The restricted `panel-upgrade` / `panel-firewall` helpers and their sudoers rules
 - UFW rules for 80/443 when UFW is already active (SSH is never touched)
 
+### Optional components (on by default for fresh installs)
+
+- **MySQL** — installs `mysql-server`, creates the `panel_ro` read-only user
+  (`SELECT, SHOW VIEW, PROCESS`), writes `DB_READONLY_*` into `.env` so the
+  panel's Database/Health pages work immediately. Credentials:
+  `/root/panel-db-readonly.txt`.
+- **phpMyAdmin 5.2** — at `https://<domain>/phpmyadmin/` (TLS) or
+  `http://<ip>:8081/` (no domain), behind Caddy basic auth, with a
+  full-privilege MySQL user for its login. Credentials:
+  `/root/phpmyadmin-credentials.txt`. In IP mode it is plain HTTP, so use
+  `--allow-from` or add a domain before leaving it exposed.
+- **fail2ban** — sshd jail (5 tries / 10 min → 1 h ban), using the UFW action
+  when UFW is active.
+
+Opt out with `--no-mysql`, `--no-phpmyadmin`, `--no-fail2ban`. On an existing
+installation the three are **off** unless you pass `--with-*` again, so
+re-running the installer never adds services you did not ask for.
+
 Fully unattended:
 
 ```bash
 sudo bash install.sh --domain panel.example.com --email me@example.com --yes
+```
+
+Lean install without MySQL/phpMyAdmin/fail2ban:
+
+```bash
+sudo bash install.sh --domain panel.example.com --yes --no-mysql --no-phpmyadmin --no-fail2ban
 ```
 
 ### No domain? IP + port mode
@@ -47,6 +71,7 @@ http://203.0.113.10:8080/admin
   domain prompt; if the port is busy it picks the next free one
 - no certificate, so `SESSION_SECURE_COOKIE=false`
 - UFW opens only that port
+- phpMyAdmin (if enabled) gets the next port, `8081` by default
 - restrict access to your own IP: `--allow-from 203.0.113.50`
 - add a domain later by re-running with `--domain` — Caddy then gets a
   Let's Encrypt certificate and the panel moves to HTTPS

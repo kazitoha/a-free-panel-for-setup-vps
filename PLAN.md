@@ -118,6 +118,10 @@ tests/Feature/AlertingTest.php         # incidents, cooldown, quiet hours, setti
 - Idempotent: re-running upgrades the code and keeps `.env`, DB and admin password
 - IP mode: without a domain it serves `http://<public-ip>:8080` (no TLS, UFW opens
   only that port, `--allow-from` restricts the source, `--port` changes it)
+- Optional components on fresh installs (off on upgrades unless `--with-*`):
+  MySQL + `panel_ro` read-only user + `DB_READONLY_*`, phpMyAdmin behind basic
+  auth at `/phpmyadmin` (TLS) or `:8081` (IP), fail2ban sshd jail
+- Credentials: `/root/panel-db-readonly.txt`, `/root/phpmyadmin-credentials.txt`
 - `php artisan panel:install` creates the SQLite file, migrates and makes the first admin
   (covered by `tests/Feature/PanelInstallCommandTest.php`)
 

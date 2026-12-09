@@ -43,6 +43,19 @@ CREATED_ADMIN=0
 SKIP_ADMIN=0
 SRC_DIR=""
 TMP_DIR=""
+WITH_MYSQL=0
+WITH_PHPMYADMIN=0
+WITH_FAIL2BAN=0
+OPT_MYSQL=""
+OPT_PHPMYADMIN=""
+OPT_FAIL2BAN=""
+PMA_PORT="8081"
+PMA_PORT_SET=0
+PMA_USER="dbadmin"
+PMA_PASS=""
+PMA_HASH=""
+MYSQL_WEB_USER="panel_web"
+MYSQL_WEB_PASS=""
 
 # ---------------------------------------------------------------- output ----
 if [[ -t 1 ]]; then
@@ -76,6 +89,13 @@ Usage: bash install.sh [options]
   --php <version>          Force a PHP version, e.g. 8.4
   --branch <branch>        Git branch to install (default: main)
   --no-tls                 Serve plain HTTP (no certificate)
+  --with-mysql             Install MySQL (default on fresh installs)
+  --no-mysql               Do not install MySQL
+  --with-phpmyadmin        Install phpMyAdmin behind basic auth (default on fresh installs)
+  --no-phpmyadmin          Do not install phpMyAdmin
+  --phpmyadmin-port <port> phpMyAdmin port in IP mode (default: 8081)
+  --with-fail2ban          Install fail2ban with an sshd jail (default on fresh installs)
+  --no-fail2ban            Do not install fail2ban
   --reset-password         Reset the password when the admin already exists
   --skip-firewall          Do not open web ports in UFW
   --yes, -y                Accept defaults, no prompts
@@ -143,6 +163,29 @@ random_password() {
 
 sed_escape() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
 
+read_env() { sed -n "s|^$1=||p" "$APP_DIR/.env" 2>/dev/null | head -1; }
+
+set_env() {
+    local key="$1" value="$2"
+    if grep -q "^${key}=" "$APP_DIR/.env" 2>/dev/null; then
+        sed -i "s|^${key}=.*|${key}=$(sed_escape "$value")|" "$APP_DIR/.env"
+    else
+        printf '%s=%s\n' "$key" "$(sed_escape "$value")" >> "$APP_DIR/.env"
+    fi
+}
+
+port_busy() { ss -ltnH 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1$"; }
+
+save_credentials() {
+    local file="$1"; shift
+    {
+        printf '%s\n' "$@"
+        echo
+        echo "Delete this file after you have saved the values."
+    } > "$file"
+    chmod 600 "$file"
+}
+
 run_as_www() { ( cd "$APP_DIR" && sudo -u www-data "$PHP_BIN" artisan "$@" ); }
 
 # --------------------------------------------------------------- options ----
@@ -160,6 +203,13 @@ while (( $# )); do
         --php)             PHP_VER="${2:-}"; shift 2 ;;
         --branch)          BRANCH="${2:-}"; shift 2 ;;
         --no-tls)          TLS=0; shift ;;
+        --with-mysql)      OPT_MYSQL=1; shift ;;
+        --no-mysql)        OPT_MYSQL=0; shift ;;
+        --with-phpmyadmin) OPT_PHPMYADMIN=1; shift ;;
+        --no-phpmyadmin)   OPT_PHPMYADMIN=0; shift ;;
+        --phpmyadmin-port) PMA_PORT="${2:-}"; PMA_PORT_SET=1; shift 2 ;;
+        --with-fail2ban)   OPT_FAIL2BAN=1; shift ;;
+        --no-fail2ban)     OPT_FAIL2BAN=0; shift ;;
         --reset-password)  RESET_PASSWORD=1; shift ;;
         --skip-firewall)   SKIP_FIREWALL=1; shift ;;
         --yes|-y)          ASSUME_YES=1; shift ;;
@@ -226,6 +276,21 @@ if [[ -f "$APP_DIR/.env" ]]; then
     UPGRADE=1
     ok "Existing installation found; upgrade mode (existing .env and database are kept)"
 fi
+
+# Optional components: on by default for fresh installs, untouched on upgrades
+# unless explicitly requested with --with-* / --no-*.
+if (( UPGRADE )); then
+    WITH_MYSQL="${OPT_MYSQL:-0}"
+    WITH_PHPMYADMIN="${OPT_PHPMYADMIN:-0}"
+    WITH_FAIL2BAN="${OPT_FAIL2BAN:-0}"
+else
+    WITH_MYSQL="${OPT_MYSQL:-1}"
+    WITH_PHPMYADMIN="${OPT_PHPMYADMIN:-1}"
+    WITH_FAIL2BAN="${OPT_FAIL2BAN:-1}"
+fi
+
+# phpMyAdmin cannot work without a MySQL server.
+(( WITH_PHPMYADMIN )) && WITH_MYSQL=1
 
 # ---------------------------------------------------------------- inputs ----
 step "Panel settings"
@@ -722,6 +787,179 @@ for sudoers in panel-sudoers panel-firewall.sudoers; do
     fi
 done
 
+# ------------------------------------------------------- optional components
+mysql_root_ok() { mysql --protocol=socket -uroot -e 'SELECT 1' >/dev/null 2>&1; }
+
+install_mysql() {
+    step "Installing MySQL"
+
+    if have mysql && { systemctl is-active --quiet mysql 2>/dev/null || systemctl is-active --quiet mariadb 2>/dev/null; }; then
+        ok "MySQL is already running"
+    else
+        local pkg="mysql-server" svc="mysql"
+        if [[ "${ID:-}" != "ubuntu" ]]; then
+            pkg="default-mysql-server"
+            svc="mariadb"
+        fi
+
+        info "Installing ${pkg}"
+        apt-get install -y -qq "$pkg" >/dev/null
+        systemctl enable --now "$svc" >/dev/null 2>&1 \
+            || systemctl enable --now mysql >/dev/null 2>&1 \
+            || systemctl enable --now mariadb >/dev/null 2>&1 \
+            || true
+    fi
+
+    for _ in $(seq 1 30); do
+        mysqladmin ping --silent >/dev/null 2>&1 && break
+        sleep 1
+    done
+
+    if ! mysql_root_ok; then
+        warn "MySQL root cannot log in over the local socket (it probably has a password)."
+        warn "Skipped the read-only user. Add DB_READONLY_USERNAME / DB_READONLY_PASSWORD to .env yourself"
+        warn "if you want the panel's Database pages on this server."
+        return 0
+    fi
+
+    local user pass
+    user="$(read_env DB_READONLY_USERNAME)"
+    pass="$(read_env DB_READONLY_PASSWORD)"
+    [[ -n "$user" ]] || user="panel_ro"
+    if [[ -z "$pass" ]]; then
+        pass="$(random_password)"
+    fi
+
+    mysql --protocol=socket -uroot <<SQL
+CREATE USER IF NOT EXISTS '${user}'@'localhost' IDENTIFIED BY '${pass}';
+CREATE USER IF NOT EXISTS '${user}'@'127.0.0.1' IDENTIFIED BY '${pass}';
+ALTER USER '${user}'@'localhost' IDENTIFIED BY '${pass}';
+ALTER USER '${user}'@'127.0.0.1' IDENTIFIED BY '${pass}';
+GRANT SELECT, SHOW VIEW, PROCESS ON *.* TO '${user}'@'localhost';
+GRANT SELECT, SHOW VIEW, PROCESS ON *.* TO '${user}'@'127.0.0.1';
+FLUSH PRIVILEGES;
+SQL
+
+    set_env DB_READONLY_USERNAME "$user"
+    set_env DB_READONLY_PASSWORD "$pass"
+
+    save_credentials /root/panel-db-readonly.txt \
+        "MySQL read-only user for the panel Database pages" \
+        "Host:     127.0.0.1" \
+        "User:     ${user}" \
+        "Password: ${pass}" \
+        "Grants:   SELECT, SHOW VIEW, PROCESS"
+    ok "MySQL ready; read-only user '${user}' configured (see /root/panel-db-readonly.txt)"
+}
+
+install_phpmyadmin() {
+    step "Installing phpMyAdmin"
+
+    local creds="/root/phpmyadmin-credentials.txt"
+    if [[ -f "$creds" ]]; then
+        [[ -n "$PMA_PASS" ]] || PMA_PASS="$(sed -n 's/^Basic pass: *//p' "$creds" | head -1)"
+        [[ -n "$MYSQL_WEB_PASS" ]] || MYSQL_WEB_PASS="$(sed -n 's/^MySQL pass: *//p' "$creds" | head -1)"
+    fi
+
+    [[ -n "$PMA_PASS" ]] || PMA_PASS="$(random_password)"
+    [[ -n "$MYSQL_WEB_PASS" ]] || MYSQL_WEB_PASS="$(random_password)"
+
+    # phpMyAdmin needs a MySQL account that can log in from the web UI.
+    if mysql_root_ok; then
+        mysql --protocol=socket -uroot <<SQL
+CREATE USER IF NOT EXISTS '${MYSQL_WEB_USER}'@'localhost' IDENTIFIED BY '${MYSQL_WEB_PASS}';
+CREATE USER IF NOT EXISTS '${MYSQL_WEB_USER}'@'127.0.0.1' IDENTIFIED BY '${MYSQL_WEB_PASS}';
+ALTER USER '${MYSQL_WEB_USER}'@'localhost' IDENTIFIED BY '${MYSQL_WEB_PASS}';
+ALTER USER '${MYSQL_WEB_USER}'@'127.0.0.1' IDENTIFIED BY '${MYSQL_WEB_PASS}';
+GRANT ALL PRIVILEGES ON *.* TO '${MYSQL_WEB_USER}'@'localhost' WITH GRANT OPTION;
+GRANT ALL PRIVILEGES ON *.* TO '${MYSQL_WEB_USER}'@'127.0.0.1' WITH GRANT OPTION;
+FLUSH PRIVILEGES;
+SQL
+        ok "Created MySQL admin user '${MYSQL_WEB_USER}' for phpMyAdmin"
+    else
+        warn "Could not create a MySQL user for phpMyAdmin; use an existing MySQL admin login."
+    fi
+
+    local url="https://files.phpmyadmin.net/phpMyAdmin/5.2.2/phpMyAdmin-5.2.2-all-languages.tar.gz"
+    mkdir -p /var/www/phpmyadmin /var/lib/phpmyadmin/tmp
+    if [[ ! -f /var/www/phpmyadmin/index.php ]]; then
+        info "Downloading phpMyAdmin 5.2.2"
+        curl -fsSL "$url" -o "$TMP_DIR/phpmyadmin.tar.gz"
+        tar -xzf "$TMP_DIR/phpmyadmin.tar.gz" --strip-components=1 -C /var/www/phpmyadmin
+        rm -rf /var/www/phpmyadmin/setup /var/www/phpmyadmin/examples
+        rm -f "$TMP_DIR/phpmyadmin.tar.gz"
+    fi
+
+    if [[ ! -f /var/www/phpmyadmin/config.inc.php ]]; then
+        local secret
+        secret="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-32)"
+
+        cat > /var/www/phpmyadmin/config.inc.php <<'PHPEOF'
+<?php
+
+$cfg['blowfish_secret'] = '__SECRET__';
+$cfg['TempDir'] = '/var/lib/phpmyadmin/tmp';
+$cfg['Servers'] = [];
+
+$i = 0;
+$i++;
+$cfg['Servers'][$i]['auth_type'] = 'cookie';
+$cfg['Servers'][$i]['host'] = '127.0.0.1';
+$cfg['Servers'][$i]['compress'] = false;
+$cfg['Servers'][$i]['AllowNoPassword'] = false;
+PHPEOF
+        sed -i "s|__SECRET__|${secret}|" /var/www/phpmyadmin/config.inc.php
+    fi
+
+    PMA_HASH="$(caddy hash-password --plaintext "$PMA_PASS")"
+
+    chown -R www-data:www-data /var/www/phpmyadmin /var/lib/phpmyadmin
+    chmod 640 /var/www/phpmyadmin/config.inc.php
+    chmod 700 /var/lib/phpmyadmin/tmp
+
+    save_credentials "$creds" \
+        "phpMyAdmin" \
+        "Basic user: ${PMA_USER}" \
+        "Basic pass: ${PMA_PASS}" \
+        "MySQL user: ${MYSQL_WEB_USER}" \
+        "MySQL pass: ${MYSQL_WEB_PASS}"
+
+    ok "phpMyAdmin files ready (credentials: ${creds})"
+}
+
+install_fail2ban() {
+    step "Installing fail2ban"
+
+    apt-get install -y -qq fail2ban python3-systemd >/dev/null
+
+    local banaction="iptables-multiport"
+    if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
+        banaction="ufw"
+    fi
+
+    cat > /etc/fail2ban/jail.d/panel-sshd.local <<EOF
+[sshd]
+enabled = true
+backend = systemd
+maxretry = 5
+findtime = 10m
+bantime = 1h
+banaction = ${banaction}
+EOF
+    chmod 644 /etc/fail2ban/jail.d/panel-sshd.local
+
+    systemctl enable fail2ban >/dev/null 2>&1 || true
+    if systemctl restart fail2ban; then
+        ok "fail2ban is running with an sshd jail (banaction: ${banaction})"
+    else
+        warn "fail2ban could not start; check: journalctl -u fail2ban -n 50"
+    fi
+}
+
+(( WITH_MYSQL )) && install_mysql
+(( WITH_PHPMYADMIN )) && install_phpmyadmin
+(( WITH_FAIL2BAN )) && install_fail2ban
+
 # --------------------------------------------------------------- php-fpm ----
 step "Tuning PHP-FPM"
 
@@ -758,8 +996,6 @@ if [[ -n "$PORT" ]]; then
         die "Invalid port: $PORT"
     fi
 
-    port_busy() { ss -ltnH 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1$"; }
-
     if port_busy "$PORT"; then
         if (( PORT_SET )); then
             die "Port ${PORT} is already in use."
@@ -786,7 +1022,96 @@ else
     site_addr=":80"
 fi
 
-cat > /etc/caddy/panel.caddy <<CADDYEOF
+# phpMyAdmin: under /phpmyadmin on the TLS site, or on its own port without TLS.
+PMA_URL=""
+pma_handle=""
+
+# Remove a previous non-TLS phpMyAdmin site before deciding the new layout.
+rm -f /etc/caddy/phpmyadmin.caddy
+sed -i '\|^import /etc/caddy/phpmyadmin.caddy$|d' /etc/caddy/Caddyfile 2>/dev/null || true
+
+if (( WITH_PHPMYADMIN )); then
+    if (( TLS )); then
+        pma_handle="$(cat <<CADDYEOF
+
+    redir /phpmyadmin /phpmyadmin/ 301
+
+    handle_path /phpmyadmin/* {
+        basic_auth {
+            ${PMA_USER} ${PMA_HASH}
+        }
+        root * /var/www/phpmyadmin
+        php_fastcgi unix//run/php/php${PHP_VER}-fpm.sock
+        file_server
+    }
+CADDYEOF
+)"
+        PMA_URL="https://${DOMAIN}/phpmyadmin/"
+    else
+        if ! [[ "$PMA_PORT" =~ ^[0-9]{1,5}$ ]] || (( PMA_PORT < 1 || PMA_PORT > 65535 )); then
+            die "Invalid --phpmyadmin-port: $PMA_PORT"
+        fi
+
+        if [[ -n "$PORT" && "$PMA_PORT" == "$PORT" ]]; then
+            if (( PMA_PORT_SET )); then
+                die "phpMyAdmin port must differ from the panel port (${PORT})."
+            fi
+            for candidate in 8082 8083 8084 8085 8086 8087 8088 8089 8090; do
+                if [[ "$candidate" != "$PORT" ]] && ! port_busy "$candidate"; then
+                    PMA_PORT="$candidate"
+                    break
+                fi
+            done
+        fi
+
+        if port_busy "$PMA_PORT"; then
+            if (( PMA_PORT_SET )); then
+                die "Port ${PMA_PORT} is already in use for phpMyAdmin."
+            fi
+            busy_pma="$PMA_PORT"
+            for candidate in 8081 8082 8083 8084 8085 8086 8087 8088 8089 8090; do
+                if ! port_busy "$candidate"; then
+                    PMA_PORT="$candidate"
+                    break
+                fi
+            done
+            [[ "$PMA_PORT" == "$busy_pma" ]] && die "No free port found for phpMyAdmin."
+            info "Port ${busy_pma} is busy — phpMyAdmin uses ${PMA_PORT}"
+        fi
+
+        cat > /etc/caddy/phpmyadmin.caddy <<CADDYEOF
+:${PMA_PORT} {
+    basic_auth {
+        ${PMA_USER} ${PMA_HASH}
+    }
+    root * /var/www/phpmyadmin
+    php_fastcgi unix//run/php/php${PHP_VER}-fpm.sock
+    file_server
+}
+CADDYEOF
+
+        if ! grep -q "import /etc/caddy/phpmyadmin.caddy" /etc/caddy/Caddyfile; then
+            printf '\nimport /etc/caddy/phpmyadmin.caddy\n' >> /etc/caddy/Caddyfile
+        fi
+
+        PMA_URL="http://${DOMAIN}:${PMA_PORT}/"
+    fi
+fi
+
+if [[ -n "$pma_handle" ]]; then
+    cat > /etc/caddy/panel.caddy <<CADDYEOF
+${site_addr} {
+    encode zstd gzip${pma_handle}
+
+    handle {
+        root * ${APP_DIR}/public
+        php_fastcgi unix//run/php/php${PHP_VER}-fpm.sock
+        file_server
+    }
+}
+CADDYEOF
+else
+    cat > /etc/caddy/panel.caddy <<CADDYEOF
 ${site_addr} {
     encode zstd gzip
     root * ${APP_DIR}/public
@@ -794,6 +1119,7 @@ ${site_addr} {
     file_server
 }
 CADDYEOF
+fi
 
 if ! grep -q "import /etc/caddy/panel.caddy" /etc/caddy/Caddyfile; then
     printf '\nimport /etc/caddy/panel.caddy\n' >> /etc/caddy/Caddyfile
@@ -831,10 +1157,16 @@ if (( ! SKIP_FIREWALL )) && have ufw && ufw status 2>/dev/null | grep -q "Status
     if [[ -n "$ALLOW_FROM" ]] && (( ! TLS )); then
         [[ "$ALLOW_FROM" =~ ^[0-9a-fA-F.:/]+$ ]] || die "Invalid --allow-from value: $ALLOW_FROM"
         ufw allow from "$ALLOW_FROM" to any port "${PORT:-80}" proto tcp >/dev/null 2>&1 || true
-        ok "UFW allows only ${ALLOW_FROM} to port ${PORT:-80}"
+        if (( WITH_PHPMYADMIN )); then
+            ufw allow from "$ALLOW_FROM" to any port "$PMA_PORT" proto tcp >/dev/null 2>&1 || true
+        fi
+        ok "UFW allows only ${ALLOW_FROM} to the panel / phpMyAdmin ports"
     else
         (( TLS )) && { ufw allow 80/tcp >/dev/null 2>&1 || true; ufw allow 443/tcp >/dev/null 2>&1 || true; }
         [[ -n "$PORT" ]] && { ufw allow "$PORT"/tcp >/dev/null 2>&1 || true; }
+        if (( WITH_PHPMYADMIN )) && (( ! TLS )); then
+            ufw allow "$PMA_PORT"/tcp >/dev/null 2>&1 || true
+        fi
         ok "UFW allows the web ports (SSH untouched)"
     fi
 fi
@@ -891,7 +1223,20 @@ else
     warn "Public check returned ${code:-no response}; the port may be blocked by the provider firewall."
 fi
 
+if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" ]]; then
+    pma_code="$(curl -sS -o /dev/null -m 8 -w '%{http_code}' "$PMA_URL" 2>/dev/null || true)"
+    case "$pma_code" in
+        401) ok "phpMyAdmin: 401 (basic auth required)" ;;
+        200) warn "phpMyAdmin answered 200 without basic auth — check /etc/caddy/phpmyadmin.caddy" ;;
+        *)   warn "phpMyAdmin check returned ${pma_code:-no response}" ;;
+    esac
+fi
+
 # ---------------------------------------------------------------- summary ---
+if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" && -f /root/phpmyadmin-credentials.txt ]]; then
+    printf '\nURL: %s\n' "$PMA_URL" >> /root/phpmyadmin-credentials.txt
+fi
+
 if (( CREATED_ADMIN )) && [[ -n "$ADMIN_PASSWORD" ]]; then
     creds="/root/panel-admin-credentials.txt"
     {
@@ -915,6 +1260,16 @@ if (( CREATED_ADMIN )) && [[ -n "$ADMIN_PASSWORD" ]]; then
 fi
 echo "  App dir:  $APP_DIR"
 echo "  Log:      $LOG_FILE"
+
+if (( WITH_MYSQL )); then
+    echo "  MySQL:    read-only panel user in /root/panel-db-readonly.txt"
+fi
+if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" ]]; then
+    echo "  phpMyAdmin: $PMA_URL (basic + MySQL login in /root/phpmyadmin-credentials.txt)"
+fi
+if (( WITH_FAIL2BAN )); then
+    echo "  fail2ban: sshd jail (fail2ban-client status sshd)"
+fi
 
 if (( ! TLS )); then
     echo
