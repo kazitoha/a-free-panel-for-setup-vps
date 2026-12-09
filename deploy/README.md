@@ -34,7 +34,25 @@ Fully unattended:
 sudo bash install.sh --domain panel.example.com --email me@example.com --yes
 ```
 
-Useful flags: `--admin-email`, `--admin-password`, `--timezone Asia/Dhaka`,
+### No domain? IP + port mode
+
+Leave the domain blank (or pass no `--domain`). The installer detects the
+server's public IP and serves the panel on plain HTTP:
+
+```
+http://203.0.113.10:8080/admin
+```
+
+- port `8080` by default; change with `--port`, or type `1.2.3.4:9090` at the
+  domain prompt; if the port is busy it picks the next free one
+- no certificate, so `SESSION_SECURE_COOKIE=false`
+- UFW opens only that port
+- restrict access to your own IP: `--allow-from 203.0.113.50`
+- add a domain later by re-running with `--domain` — Caddy then gets a
+  Let's Encrypt certificate and the panel moves to HTTPS
+
+Useful flags: `--admin-email`, `--admin-password`, `--port`, `--allow-from`,
+`--timezone Asia/Dhaka`,
 `--dir`, `--php 8.4`, `--no-tls` (plain HTTP for IP/local testing),
 `--reset-password`, `--skip-firewall`. See `bash install.sh --help`.
 

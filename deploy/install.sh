@@ -30,6 +30,10 @@ PHP_VER=""
 PUBLIC_IP=""
 PHP_BIN=""
 TLS=1
+IS_IP=0
+PORT=""
+PORT_SET=0
+ALLOW_FROM=""
 ASSUME_YES=0
 NON_INTERACTIVE=0
 RESET_PASSWORD=0
@@ -59,7 +63,10 @@ usage() {
     cat <<'EOF'
 Usage: bash install.sh [options]
 
-  --domain <domain>        Panel domain, e.g. panel.example.com (required when unattended)
+  --domain <domain>        Panel domain, e.g. panel.example.com
+                           (omit it to serve http://<server-ip>:8080 instead)
+  --port <port>            Port for IP / --no-tls mode (default: 8080, or 80 with a domain)
+  --allow-from <ip/cidr>   When UFW is active, only allow this source IP to reach the panel
   --email <email>          Let's Encrypt / ACME contact email
   --admin-email <email>    First admin login (default: admin@<domain>)
   --admin-password <pw>    Admin password (default: random, printed once)
@@ -68,9 +75,9 @@ Usage: bash install.sh [options]
   --dir <path>             Install directory (default: /var/www/panel)
   --php <version>          Force a PHP version, e.g. 8.4
   --branch <branch>        Git branch to install (default: main)
-  --no-tls                 Serve plain HTTP (IP/local testing, no certificate)
+  --no-tls                 Serve plain HTTP (no certificate)
   --reset-password         Reset the password when the admin already exists
-  --skip-firewall          Do not open 80/443 in UFW
+  --skip-firewall          Do not open web ports in UFW
   --yes, -y                Accept defaults, no prompts
   --non-interactive        Never prompt; missing values must come from flags
   --help, -h               Show this help
@@ -142,6 +149,8 @@ run_as_www() { ( cd "$APP_DIR" && sudo -u www-data "$PHP_BIN" artisan "$@" ); }
 while (( $# )); do
     case "$1" in
         --domain)          DOMAIN="${2:-}"; shift 2 ;;
+        --port)            PORT="${2:-}"; PORT_SET=1; shift 2 ;;
+        --allow-from)      ALLOW_FROM="${2:-}"; shift 2 ;;
         --email)           ACME_EMAIL="${2:-}"; shift 2 ;;
         --admin-email)     ADMIN_EMAIL="${2:-}"; shift 2 ;;
         --admin-password)  ADMIN_PASSWORD="${2:-}"; shift 2 ;;
@@ -227,17 +236,44 @@ if (( UPGRADE )); then
 fi
 
 if [[ -z "$DOMAIN" ]]; then
-    DOMAIN="$(ask 'Panel domain (e.g. panel.example.com): ' '')"
+    DOMAIN="$(ask 'Panel domain (blank = serve http://<server-ip>:8080): ' '')"
 fi
 
+# Accept "host:port" typed into the prompt.
+if [[ "$DOMAIN" =~ ^([^:]+):([0-9]{1,5})$ ]]; then
+    DOMAIN="${BASH_REMATCH[1]}"
+    PORT="${BASH_REMATCH[2]}"
+    PORT_SET=1
+fi
+
+# No domain, or a bare IP: serve over plain HTTP on a port.
 if [[ -z "$DOMAIN" ]]; then
-    if (( NON_INTERACTIVE )); then
-        die "No domain given. Pass --domain panel.example.com (or --no-tls with --domain <ip>)."
+    if [[ -z "$PUBLIC_IP" ]]; then
+        PUBLIC_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") { print $(i+1); exit }}')"
     fi
-    die "A domain is required. Point an A record at $PUBLIC_IP first, then re-run."
+
+    [[ -n "$PUBLIC_IP" ]] || die "Could not detect the server IP. Pass --domain panel.example.com."
+
+    DOMAIN="$PUBLIC_IP"
+    IS_IP=1
+    TLS=0
+    PORT="${PORT:-8080}"
+    info "No domain: the panel will run at http://${DOMAIN}:${PORT} (plain HTTP)"
+elif [[ "$DOMAIN" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+    IS_IP=1
+    TLS=0
+    PORT="${PORT:-8080}"
+    info "IP address given: the panel will run at http://${DOMAIN}:${PORT} (plain HTTP)"
+elif [[ "$DOMAIN" == *:* ]]; then
+    die "IPv6 addresses are not supported yet. Use an IPv4 address or a domain."
 fi
 
-[[ "$DOMAIN" == *" "* ]] && die "The domain must not contain spaces."
+if (( TLS )) && [[ -n "$PORT" ]]; then
+    warn "--port is ignored when TLS is enabled (Caddy uses 443)."
+    PORT=""
+fi
+
+[[ "$DOMAIN" == *" "* ]] && die "The host must not contain spaces."
 if (( TLS )); then
     valid_domain "$DOMAIN" || die "Invalid domain: $DOMAIN"
 fi
@@ -249,12 +285,15 @@ if [[ -n "$ACME_EMAIL" ]]; then
     valid_email "$ACME_EMAIL" || die "Invalid email: $ACME_EMAIL"
 fi
 
+default_admin_email="admin@${DOMAIN}"
+(( IS_IP )) && default_admin_email="admin@panel.local"
+
 if [[ -z "$ADMIN_EMAIL" ]]; then
     if (( UPGRADE )) && (( ! RESET_PASSWORD )); then
         # Upgrading an existing panel: never guess a different admin account.
         SKIP_ADMIN=1
     else
-        ADMIN_EMAIL="$(ask "Admin login email [admin@${DOMAIN}]: " "admin@${DOMAIN}")"
+        ADMIN_EMAIL="$(ask "Admin login email [${default_admin_email}]: " "$default_admin_email")"
     fi
 fi
 
@@ -283,7 +322,13 @@ else
 fi
 
 valid_timezone "$TIMEZONE" || die "Unknown timezone: $TIMEZONE"
-ok "Domain: $DOMAIN (TLS: $([[ $TLS == 1 ]] && echo yes || echo no))"
+if (( TLS )); then
+    ok "URL:    https://${DOMAIN}/admin (TLS enabled)"
+elif [[ -n "$PORT" ]]; then
+    ok "URL:    http://${DOMAIN}:${PORT}/admin (plain HTTP, no domain)"
+else
+    ok "URL:    http://${DOMAIN}/admin (plain HTTP)"
+fi
 (( SKIP_ADMIN )) || ok "Admin:  $ADMIN_EMAIL"
 
 # DNS preflight (warning only; DNS may still be propagating).
@@ -483,8 +528,16 @@ step "Configuring the environment"
 if [[ -f "$APP_DIR/.env" ]]; then
     ok "Keeping the existing .env"
 else
-    APP_URL="https://${DOMAIN}"
-    (( TLS )) || APP_URL="http://${DOMAIN}"
+    if (( TLS )); then
+        APP_URL="https://${DOMAIN}"
+    elif [[ -n "$PORT" ]]; then
+        APP_URL="http://${DOMAIN}:${PORT}"
+    else
+        APP_URL="http://${DOMAIN}"
+    fi
+
+    mail_domain="$DOMAIN"
+    (( IS_IP )) && mail_domain="panel.local"
 
     secure_cookie=true
     (( TLS )) || secure_cookie=false
@@ -526,7 +579,7 @@ MAIL_HOST=127.0.0.1
 MAIL_PORT=2525
 MAIL_USERNAME=null
 MAIL_PASSWORD=null
-MAIL_FROM_ADDRESS="panel@__DOMAIN__"
+MAIL_FROM_ADDRESS="panel@__MAIL_DOMAIN__"
 MAIL_FROM_NAME="${APP_NAME}"
 VITE_APP_NAME="${APP_NAME}"
 PANEL_ADMIN_EMAIL=__ADMIN_EMAIL__
@@ -548,9 +601,10 @@ ENVEOF
         -e "s|__TIMEZONE__|$(sed_escape "$TIMEZONE")|g" \
         -e "s|__DB_PATH__|$(sed_escape "${APP_DIR}/database/database.sqlite")|g" \
         -e "s|__SECURE_COOKIE__|${secure_cookie}|g" \
-        -e "s|__DOMAIN__|$(sed_escape "$DOMAIN")|g" \
+        -e "s|__MAIL_DOMAIN__|$(sed_escape "$mail_domain")|g" \
         -e "s|__ADMIN_EMAIL__|$(sed_escape "$ADMIN_EMAIL")|g" \
         -e "s|__ADMIN_NAME__|$(sed_escape "$ADMIN_NAME")|g" \
+        -e "s|__DOMAIN__|$(sed_escape "$DOMAIN")|g" \
         "$APP_DIR/.env"
 
     ( cd "$APP_DIR" && "$PHP_BIN" artisan key:generate --force --no-interaction >/dev/null )
@@ -699,8 +753,35 @@ elif grep -qE '^[[:space:]]*(:80|:443)[[:space:]]*\{' /etc/caddy/Caddyfile 2>/de
     die "The Caddyfile already defines a :80/:443 site. Remove or comment that block in /etc/caddy/Caddyfile, then re-run."
 fi
 
+if [[ -n "$PORT" ]]; then
+    if ! [[ "$PORT" =~ ^[0-9]{1,5}$ ]] || (( PORT < 1 || PORT > 65535 )); then
+        die "Invalid port: $PORT"
+    fi
+
+    port_busy() { ss -ltnH 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1$"; }
+
+    if port_busy "$PORT"; then
+        if (( PORT_SET )); then
+            die "Port ${PORT} is already in use."
+        fi
+
+        busy_port="$PORT"
+        for candidate in 8080 8081 8082 8083 8084 8085 8086 8087 8088 8089; do
+            if ! port_busy "$candidate"; then
+                PORT="$candidate"
+                break
+            fi
+        done
+
+        [[ "$PORT" == "$busy_port" ]] && die "No free port found around ${busy_port}."
+        info "Port ${busy_port} is busy — using ${PORT} instead"
+    fi
+fi
+
 if (( TLS )); then
     site_addr="$DOMAIN"
+elif [[ -n "$PORT" ]]; then
+    site_addr=":${PORT}"
 else
     site_addr=":80"
 fi
@@ -741,10 +822,21 @@ ok "Cron runs the scheduler every minute as www-data"
 
 # ---------------------------------------------------------------- firewall --
 if (( ! SKIP_FIREWALL )) && have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
-    step "Opening web ports"
-    ufw allow 80/tcp >/dev/null 2>&1 || true
-    ufw allow 443/tcp >/dev/null 2>&1 || true
-    ok "UFW allows 80/tcp and 443/tcp (SSH untouched)"
+    step "Configuring UFW"
+
+    if [[ -n "$ALLOW_FROM" ]] && (( TLS )); then
+        warn "--allow-from is ignored with TLS: Let's Encrypt needs port 80 open."
+    fi
+
+    if [[ -n "$ALLOW_FROM" ]] && (( ! TLS )); then
+        [[ "$ALLOW_FROM" =~ ^[0-9a-fA-F.:/]+$ ]] || die "Invalid --allow-from value: $ALLOW_FROM"
+        ufw allow from "$ALLOW_FROM" to any port "${PORT:-80}" proto tcp >/dev/null 2>&1 || true
+        ok "UFW allows only ${ALLOW_FROM} to port ${PORT:-80}"
+    else
+        (( TLS )) && { ufw allow 80/tcp >/dev/null 2>&1 || true; ufw allow 443/tcp >/dev/null 2>&1 || true; }
+        [[ -n "$PORT" ]] && { ufw allow "$PORT"/tcp >/dev/null 2>&1 || true; }
+        ok "UFW allows the web ports (SSH untouched)"
+    fi
 fi
 
 # ---------------------------------------------------------------- optimize --
@@ -759,7 +851,8 @@ ok "Configuration cached"
 # ------------------------------------------------------------- healthcheck --
 step "Verifying the panel"
 
-local_url="http://127.0.0.1/admin/login"
+local_port="${PORT:-80}"
+local_url="http://127.0.0.1:${local_port}/admin/login"
 code="$(curl -sS -o /dev/null -m 10 -w '%{http_code}' -H "Host: ${DOMAIN}" "$local_url" || true)"
 
 if [[ "$code" != "200" && "$code" != "301" && "$code" != "302" && "$code" != "308" ]]; then
@@ -770,22 +863,32 @@ fi
 
 if (( TLS )); then
     public_url="https://${DOMAIN}/admin/login"
+elif [[ -n "$PORT" ]]; then
+    public_url="http://${DOMAIN}:${PORT}/admin/login"
 else
     public_url="http://${DOMAIN}/admin/login"
 fi
 
 if (( TLS )); then
     ok "Waiting for the certificate (up to 60s)"
-    for _ in $(seq 1 20); do
-        code="$(curl -sS -o /dev/null -m 8 -w '%{http_code}' "$public_url" 2>/dev/null || true)"
-        [[ "$code" == "200" ]] && break
+fi
+
+for _ in $(seq 1 20); do
+    code="$(curl -sS -o /dev/null -m 8 -w '%{http_code}' "$public_url" 2>/dev/null || true)"
+    [[ "$code" == "200" ]] && break
+    if (( TLS )); then
         sleep 3
-    done
-    if [[ "$code" == "200" ]]; then
-        ok "HTTPS check: 200"
     else
-        warn "HTTPS check returned ${code:-no response}; TLS may still be issuing."
+        sleep 1
     fi
+done
+
+if [[ "$code" == "200" ]]; then
+    ok "Public check: 200"
+elif (( TLS )); then
+    warn "HTTPS check returned ${code:-no response}; TLS may still be issuing."
+else
+    warn "Public check returned ${code:-no response}; the port may be blocked by the provider firewall."
 fi
 
 # ---------------------------------------------------------------- summary ---
@@ -812,6 +915,13 @@ if (( CREATED_ADMIN )) && [[ -n "$ADMIN_PASSWORD" ]]; then
 fi
 echo "  App dir:  $APP_DIR"
 echo "  Log:      $LOG_FILE"
+
+if (( ! TLS )); then
+    echo
+    warn "This panel is on plain HTTP — the login and cookies are not encrypted."
+    warn "Add a domain later by re-running: sudo bash install.sh --domain panel.example.com"
+fi
+
 echo
 echo "Next steps:"
 echo "  1. Log in and open Settings to add Telegram / email alerts."

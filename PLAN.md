@@ -116,6 +116,8 @@ tests/Feature/AlertingTest.php         # incidents, cooldown, quiet hours, setti
 - Interactive prompts with unattended flags (`--domain`, `--email`, `--admin-email`,
   `--no-tls`, `--yes`, …) and DNS/port/OS preflight checks
 - Idempotent: re-running upgrades the code and keeps `.env`, DB and admin password
+- IP mode: without a domain it serves `http://<public-ip>:8080` (no TLS, UFW opens
+  only that port, `--allow-from` restricts the source, `--port` changes it)
 - `php artisan panel:install` creates the SQLite file, migrates and makes the first admin
   (covered by `tests/Feature/PanelInstallCommandTest.php`)
 
