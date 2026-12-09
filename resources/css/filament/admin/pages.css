@@ -293,6 +293,22 @@
     @apply whitespace-nowrap;
 }
 
+.fm-badge {
+    @apply rounded-full bg-warning-500/10 px-2 py-0.5 text-[0.65rem] font-semibold tracking-wide text-warning-700 uppercase dark:text-warning-400;
+}
+
+.fm-file-input {
+    @apply block w-full cursor-pointer rounded-lg border border-gray-300 bg-white text-sm text-gray-700 file:mr-3 file:cursor-pointer file:rounded-l-lg file:border-0 file:bg-gray-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-gray-700 hover:file:bg-gray-200 dark:border-white/10 dark:bg-white/5 dark:text-gray-200 dark:file:bg-white/10 dark:file:text-gray-200 dark:hover:file:bg-white/20;
+}
+
+.fm-upload-list {
+    @apply flex flex-wrap gap-2;
+}
+
+.fm-chip {
+    @apply inline-flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-700 dark:bg-white/10 dark:text-gray-200;
+}
+
 .fm-editor {
     @apply w-full rounded-lg border border-gray-300 bg-white p-3 font-mono text-xs leading-relaxed text-gray-900 shadow-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 dark:border-white/10 dark:bg-gray-950 dark:text-gray-100;
 }

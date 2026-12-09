@@ -3,6 +3,7 @@
 namespace Tests\Unit\Services;
 
 use App\Services\FileManager;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Tests\TestCase;
@@ -11,21 +12,30 @@ class FileManagerTest extends TestCase
 {
     private string $root;
 
+    private string $trash;
+
     private FileManager $files;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->root = sys_get_temp_dir().'/panel-file-manager-'.bin2hex(random_bytes(6));
+        $base = sys_get_temp_dir().'/panel-file-manager-'.bin2hex(random_bytes(6));
+        $this->root = $base.'/root';
+        $this->trash = $base.'/trash';
+
         mkdir($this->root, 0755, true);
 
-        $this->files = new FileManager([$this->root]);
+        $this->files = new FileManager(
+            [$this->root],
+            ['.env', '.env.*', 'vendor', 'vendor/*'],
+            $this->trash,
+        );
     }
 
     protected function tearDown(): void
     {
-        File::deleteDirectory($this->root);
+        File::deleteDirectory(dirname($this->root));
 
         parent::tearDown();
     }
@@ -106,6 +116,183 @@ class FileManagerTest extends TestCase
     {
         $this->expectException(RuntimeException::class);
 
-        $this->files->delete($this->root, '');
+        $this->files->trash($this->root, '');
+    }
+
+    public function test_protected_paths_cannot_be_edited_renamed_or_deleted(): void
+    {
+        file_put_contents($this->root.'/.env', 'APP_KEY=secret');
+        mkdir($this->root.'/vendor');
+        file_put_contents($this->root.'/vendor/autoload.php', '<?php');
+
+        $entries = collect($this->files->entries($this->root, showHidden: true))
+            ->keyBy('name');
+
+        $this->assertTrue($entries['.env']['protected']);
+        $this->assertTrue($entries['vendor']['protected']);
+        $this->assertTrue($this->files->isProtected('nested/vendor/autoload.php'));
+
+        foreach ([
+            fn () => $this->files->read($this->root, '.env'),
+            fn () => $this->files->write($this->root, '.env', 'hacked'),
+            fn () => $this->files->rename($this->root, '.env', 'app.env'),
+            fn () => $this->files->trash($this->root, '.env'),
+            fn () => $this->files->trash($this->root, 'vendor'),
+        ] as $operation) {
+            try {
+                $operation();
+                $this->fail('A protected path operation was allowed.');
+            } catch (RuntimeException $exception) {
+                $this->assertStringContainsString('protected', $exception->getMessage());
+            }
+        }
+
+        $this->assertSame('APP_KEY=secret', file_get_contents($this->root.'/.env'));
+    }
+
+    public function test_deleting_moves_items_to_the_trash_and_they_can_be_restored(): void
+    {
+        $this->files->createDirectory($this->root, 'reports');
+        file_put_contents($this->root.'/reports/january.txt', 'jan');
+        file_put_contents($this->root.'/loose.txt', 'loose');
+
+        $this->files->trash($this->root, 'reports');
+        $this->files->trash($this->root, 'loose.txt');
+
+        $this->assertDirectoryDoesNotExist($this->root.'/reports');
+        $this->assertFileDoesNotExist($this->root.'/loose.txt');
+
+        $items = collect($this->files->trashItems())->keyBy('path');
+
+        $this->assertCount(2, $items);
+        $this->assertTrue($items['reports']['is_directory']);
+        $this->assertSame(5, $items['loose.txt']['size']);
+
+        $this->files->restore($items['reports']['id']);
+        $this->files->restore($items['loose.txt']['id']);
+
+        $this->assertSame('jan', file_get_contents($this->root.'/reports/january.txt'));
+        $this->assertSame('loose', file_get_contents($this->root.'/loose.txt'));
+        $this->assertSame([], $this->files->trashItems());
+    }
+
+    public function test_trash_items_can_be_deleted_forever_and_emptied(): void
+    {
+        file_put_contents($this->root.'/one.txt', '1');
+        file_put_contents($this->root.'/two.txt', '2');
+
+        $this->files->trash($this->root, 'one.txt');
+        $this->files->trash($this->root, 'two.txt');
+
+        $items = collect($this->files->trashItems())->keyBy('path');
+
+        $this->files->deleteForever($items['one.txt']['id']);
+
+        $this->assertCount(1, $this->files->trashItems());
+
+        $this->assertSame(1, $this->files->emptyTrash());
+        $this->assertSame([], $this->files->trashItems());
+    }
+
+    public function test_restoring_refuses_to_overwrite_an_existing_path(): void
+    {
+        file_put_contents($this->root.'/report.txt', 'old');
+        $this->files->trash($this->root, 'report.txt');
+        file_put_contents($this->root.'/report.txt', 'new');
+
+        $id = $this->files->trashItems()[0]['id'];
+
+        $this->expectException(RuntimeException::class);
+
+        $this->files->restore($id);
+    }
+
+    public function test_it_zips_a_folder_and_extracts_it_back(): void
+    {
+        $this->files->createDirectory($this->root, 'site');
+        file_put_contents($this->root.'/site/index.php', '<?php echo "hi";');
+        mkdir($this->root.'/site/assets');
+        file_put_contents($this->root.'/site/assets/app.css', 'body{}');
+
+        $archive = $this->files->archive($this->root, ['site']);
+
+        $this->assertFileExists($archive);
+
+        $zip = new \ZipArchive;
+        $zip->open($archive);
+        $this->assertSame(2, $zip->numFiles);
+        $zip->close();
+
+        $this->files->delete($this->root, 'site');
+
+        copy($archive, $this->root.'/site.zip');
+        unlink($archive);
+
+        $result = $this->files->extract($this->root, 'site.zip');
+
+        $this->assertSame(2, $result['extracted']);
+        $this->assertSame(0, $result['skipped']);
+        $this->assertSame('<?php echo "hi";', file_get_contents($this->root.'/site/index.php'));
+        $this->assertSame('body{}', file_get_contents($this->root.'/site/assets/app.css'));
+    }
+
+    public function test_extraction_skips_protected_entries_and_rejects_zip_slip(): void
+    {
+        $zipPath = $this->root.'/backup.zip';
+        $zip = new \ZipArchive;
+        $zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('.env', 'SECRET=1');
+        $zip->addFromString('index.php', '<?php');
+        $zip->close();
+
+        $result = $this->files->extract($this->root, 'backup.zip');
+
+        $this->assertSame(1, $result['extracted']);
+        $this->assertSame(1, $result['skipped']);
+        $this->assertFileDoesNotExist($this->root.'/.env');
+        $this->assertFileExists($this->root.'/index.php');
+
+        $evil = $this->root.'/evil.zip';
+        $zip = new \ZipArchive;
+        $zip->open($evil, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('../escaped.txt', 'nope');
+        $zip->close();
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('unsafe path');
+
+        $this->files->extract($this->root, 'evil.zip');
+    }
+
+    public function test_it_uploads_a_file_into_the_current_folder(): void
+    {
+        $this->files->createDirectory($this->root, 'uploads');
+
+        $file = UploadedFile::fake()->createWithContent('notes.txt', 'uploaded body');
+
+        $relative = $this->files->upload($this->root, 'uploads', $file);
+
+        $this->assertSame('uploads/notes.txt', $relative);
+        $this->assertSame('uploaded body', file_get_contents($this->root.'/uploads/notes.txt'));
+    }
+
+    public function test_it_refuses_to_upload_duplicates_or_protected_names(): void
+    {
+        file_put_contents($this->root.'/taken.txt', 'x');
+
+        $duplicate = UploadedFile::fake()->createWithContent('taken.txt', 'x');
+        $protected = UploadedFile::fake()->createWithContent('.env', 'SECRET=1');
+
+        foreach ([[$duplicate, 'already exists'], [$protected, 'protected']] as [$file, $message]) {
+            try {
+                $this->files->upload($this->root, '', $file);
+                $this->fail('The upload should have been rejected.');
+            } catch (RuntimeException $exception) {
+                $this->assertStringContainsString($message, $exception->getMessage());
+            }
+        }
+
+        $this->assertFileDoesNotExist($this->root.'/.env');
+        $this->assertSame('x', file_get_contents($this->root.'/taken.txt'));
     }
 }

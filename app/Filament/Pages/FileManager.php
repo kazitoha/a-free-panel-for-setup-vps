@@ -7,12 +7,17 @@ use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
+use Livewire\WithFileUploads;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 use UnitEnum;
 
 class FileManager extends Page
 {
+    use WithFileUploads;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedFolderOpen;
 
     protected static string|UnitEnum|null $navigationGroup = 'Server';
@@ -55,12 +60,27 @@ class FileManager extends Page
 
     public string $renameValue = '';
 
+    /**
+     * @var list<UploadedFile>
+     */
+    public array $uploads = [];
+
+    public bool $overwriteOnExtract = false;
+
+    public bool $trashOpen = false;
+
+    /**
+     * @var list<array<string, mixed>>
+     */
+    public array $trashItems = [];
+
     public function mount(FileManagerService $files): void
     {
         $this->roots = $files->roots();
         $this->root = array_key_first($this->roots) ?? '';
 
         $this->refreshEntries($files);
+        $this->refreshTrash($files);
     }
 
     public function updatedRoot(FileManagerService $files): void
@@ -112,6 +132,7 @@ class FileManager extends Page
     public function reload(FileManagerService $files): void
     {
         $this->refreshEntries($files);
+        $this->refreshTrash($files);
     }
 
     public function createFile(FileManagerService $files): void
@@ -154,6 +175,48 @@ class FileManager extends Page
 
         Notification::make()
             ->title('Folder created')
+            ->success()
+            ->send();
+    }
+
+    public function uploadFiles(FileManagerService $files): void
+    {
+        $this->validate([
+            'uploads' => ['required', 'array', 'min:1'],
+            'uploads.*' => ['file', 'max:12800'],
+        ]);
+
+        $saved = [];
+        $errors = [];
+
+        foreach ($this->uploads as $upload) {
+            if (! $upload instanceof UploadedFile) {
+                continue;
+            }
+
+            try {
+                $saved[] = $files->upload($this->root, $this->path, $upload);
+            } catch (Throwable $exception) {
+                $errors[] = $upload->getClientOriginalName().': '.$exception->getMessage();
+            }
+        }
+
+        $this->uploads = [];
+        $this->resetValidation('uploads');
+        $this->refreshEntries($files);
+
+        if ($errors !== []) {
+            Notification::make()
+                ->title($saved === [] ? 'Upload failed' : 'Some files were not uploaded')
+                ->body(implode("\n", $errors))
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title(count($saved).' '.Str::plural('file', count($saved)).' uploaded')
             ->success()
             ->send();
     }
@@ -258,7 +321,7 @@ class FileManager extends Page
     public function deleteItem(string $path, FileManagerService $files): void
     {
         try {
-            $files->delete($this->root, $path);
+            $files->trash($this->root, $path);
         } catch (Throwable $exception) {
             $this->notifyError($exception);
 
@@ -274,10 +337,11 @@ class FileManager extends Page
         }
 
         $this->refreshEntries($files);
+        $this->refreshTrash($files);
 
         Notification::make()
-            ->title('Deleted')
-            ->body($path)
+            ->title('Moved to trash')
+            ->body($path.' — restore it from the Trash section below.')
             ->success()
             ->send();
     }
@@ -311,6 +375,123 @@ class FileManager extends Page
         return $this->download($entry['path'], $files);
     }
 
+    public function zipEntry(int $index, FileManagerService $files): ?BinaryFileResponse
+    {
+        $entry = $this->entries[$index] ?? null;
+
+        if ($entry === null) {
+            return null;
+        }
+
+        return $this->zipPaths($files, [$entry['path']], $entry['name']);
+    }
+
+    public function zipCurrent(FileManagerService $files): ?BinaryFileResponse
+    {
+        if ($this->entries === []) {
+            Notification::make()
+                ->title('This folder is empty')
+                ->warning()
+                ->send();
+
+            return null;
+        }
+
+        $paths = array_column($this->entries, 'path');
+        $name = basename($this->path) ?: basename($this->root);
+
+        return $this->zipPaths($files, $paths, $name);
+    }
+
+    public function extractEntry(int $index, FileManagerService $files): void
+    {
+        $entry = $this->entries[$index] ?? null;
+
+        if ($entry === null || $entry['is_directory']) {
+            return;
+        }
+
+        try {
+            $result = $files->extract($this->root, $entry['path'], $this->overwriteOnExtract);
+        } catch (Throwable $exception) {
+            $this->notifyError($exception);
+
+            return;
+        }
+
+        $this->refreshEntries($files);
+
+        Notification::make()
+            ->title($result['extracted'].' '.Str::plural('file', $result['extracted']).' extracted')
+            ->body($result['skipped'] > 0
+                ? $result['skipped'].' protected entries were skipped (.env, vendor, …).'
+                : 'Extracted next to the archive.')
+            ->success()
+            ->send();
+    }
+
+    public function toggleTrash(FileManagerService $files): void
+    {
+        $this->trashOpen = ! $this->trashOpen;
+        $this->refreshTrash($files);
+    }
+
+    public function restoreTrash(string $id, FileManagerService $files): void
+    {
+        try {
+            $path = $files->restore($id);
+        } catch (Throwable $exception) {
+            $this->notifyError($exception);
+
+            return;
+        }
+
+        $this->refreshEntries($files);
+        $this->refreshTrash($files);
+
+        Notification::make()
+            ->title('Restored')
+            ->body($path)
+            ->success()
+            ->send();
+    }
+
+    public function deleteTrashItem(string $id, FileManagerService $files): void
+    {
+        try {
+            $files->deleteForever($id);
+        } catch (Throwable $exception) {
+            $this->notifyError($exception);
+
+            return;
+        }
+
+        $this->refreshTrash($files);
+
+        Notification::make()
+            ->title('Deleted permanently')
+            ->success()
+            ->send();
+    }
+
+    public function emptyTrash(FileManagerService $files): void
+    {
+        try {
+            $count = $files->emptyTrash();
+        } catch (Throwable $exception) {
+            $this->notifyError($exception);
+
+            return;
+        }
+
+        $this->refreshTrash($files);
+
+        Notification::make()
+            ->title($count === 0 ? 'Trash is already empty' : $count.' '.Str::plural('item', $count).' removed')
+            ->success()
+            ->send();
+    }
+
     /**
      * @return list<string>
      */
@@ -335,6 +516,26 @@ class FileManager extends Page
         return FileManagerService::humanSize(array_sum(array_column($files, 'size')));
     }
 
+    /**
+     * @param  list<string>  $paths
+     */
+    private function zipPaths(FileManagerService $files, array $paths, string $name): ?BinaryFileResponse
+    {
+        try {
+            $archive = $files->archive($this->root, $paths);
+        } catch (Throwable $exception) {
+            $this->notifyError($exception);
+
+            return null;
+        }
+
+        $downloadName = preg_replace('/[^A-Za-z0-9._-]+/', '-', $name) ?: 'archive';
+
+        return response()
+            ->download($archive, trim($downloadName, '-').'.zip')
+            ->deleteFileAfterSend(true);
+    }
+
     private function refreshEntries(FileManagerService $files): void
     {
         if ($this->root === '') {
@@ -347,6 +548,16 @@ class FileManager extends Page
             $this->entries = $files->entries($this->root, $this->path, $this->showHidden);
         } catch (Throwable $exception) {
             $this->entries = [];
+            $this->notifyError($exception);
+        }
+    }
+
+    private function refreshTrash(FileManagerService $files): void
+    {
+        try {
+            $this->trashItems = $files->trashItems();
+        } catch (Throwable $exception) {
+            $this->trashItems = [];
             $this->notifyError($exception);
         }
     }

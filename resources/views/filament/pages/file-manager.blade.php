@@ -1,6 +1,7 @@
 <x-filament-panels::page>
     @php
         $crumbs = $this->breadcrumbs();
+        $zipEnabled = class_exists(\ZipArchive::class);
     @endphp
 
     <div class="panel-stack">
@@ -34,6 +35,9 @@
                         <button type="button" wire:click="reload" class="btn btn-secondary">
                             Refresh
                         </button>
+                        <button type="button" wire:click="toggleTrash" class="btn btn-secondary">
+                            Trash @if (count($trashItems) > 0) ({{ count($trashItems) }}) @endif
+                        </button>
                     </div>
                 </div>
 
@@ -66,21 +70,28 @@
                 </p>
             </section>
 
-            <section class="panel-card panel-card--padded panel-stack--tight">
-                <div class="panel-row">
-                    <div class="fm-grow">
-                        <label class="panel-label" for="fm-new-name">Create something here</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input
-                                id="fm-new-name"
-                                type="text"
-                                wire:model="newName"
-                                wire:keydown.enter="createFile"
-                                placeholder="file.txt or new-folder"
-                                autocomplete="off"
-                            />
-                        </x-filament::input.wrapper>
+            {{-- Create + upload ------------------------------------------------ --}}
+            <div class="panel-grid-2">
+                <section class="panel-card panel-card--padded panel-stack--tight">
+                    <div>
+                        <h2 class="panel-title">Create</h2>
+                        <p class="panel-subtle">Inside <span class="panel-mono">{{ $path === '' ? '/' : $path.'/' }}</span></p>
                     </div>
+
+                    <x-filament::input.wrapper>
+                        <x-filament::input
+                            id="fm-new-name"
+                            type="text"
+                            wire:model="newName"
+                            wire:keydown.enter="createFile"
+                            placeholder="file.txt or new-folder"
+                            autocomplete="off"
+                        />
+                    </x-filament::input.wrapper>
+
+                    @error('newName')
+                        <p class="panel-text-danger">{{ $message }}</p>
+                    @enderror
 
                     <div class="panel-actions">
                         <button type="button"
@@ -96,13 +107,135 @@
                             New folder
                         </button>
                     </div>
-                </div>
+                </section>
 
-                @error('newName')
-                    <p class="panel-text-danger">{{ $message }}</p>
-                @enderror
-            </section>
+                <section class="panel-card panel-card--padded panel-stack--tight">
+                    <div>
+                        <h2 class="panel-title">Upload</h2>
+                        <p class="panel-subtle">
+                            Files go into the current folder. Maximum 12 MB per file.
+                        </p>
+                    </div>
 
+                    <input type="file"
+                           wire:model="uploads"
+                           multiple
+                           class="fm-file-input"
+                           aria-label="Files to upload">
+
+                    <div wire:loading wire:target="uploads" class="panel-subtle">
+                        Uploading… <span wire:loading.delay class="panel-dim">(large files take a moment)</span>
+                    </div>
+
+                    @if ($uploads !== [])
+                        <div class="fm-upload-list">
+                            @foreach ($uploads as $upload)
+                                @if (is_object($upload))
+                                    <span class="fm-chip">
+                                        {{ $upload->getClientOriginalName() }}
+                                        <span class="panel-dim">{{ \App\Services\FileManager::humanSize($upload->getSize()) }}</span>
+                                    </span>
+                                @endif
+                            @endforeach
+                        </div>
+                    @endif
+
+                    @error('uploads')
+                        <p class="panel-text-danger">{{ $message }}</p>
+                    @enderror
+                    @error('uploads.*')
+                        <p class="panel-text-danger">{{ $message }}</p>
+                    @enderror
+
+                    <div class="panel-actions">
+                        <button type="button"
+                                wire:click="uploadFiles"
+                                wire:loading.attr="disabled"
+                                wire:target="uploads,uploadFiles"
+                                class="btn btn-primary">
+                            Upload files
+                        </button>
+                        <label class="panel-checkbox">
+                            <input type="checkbox" wire:model="overwriteOnExtract">
+                            Overwrite when extracting
+                        </label>
+                    </div>
+                </section>
+            </div>
+
+            {{-- Trash ---------------------------------------------------------- --}}
+            @if ($trashOpen)
+                <section class="panel-card panel-card--padded panel-stack--tight">
+                    <div class="panel-row">
+                        <div>
+                            <h2 class="panel-title">Trash</h2>
+                            <p class="panel-subtle">
+                                Deleted items are kept here until you restore or remove them.
+                                @if ($trashItems !== [])
+                                    {{ count($trashItems) }} {{ \Illuminate\Support\Str::plural('item', count($trashItems)) }}.
+                                @endif
+                            </p>
+                        </div>
+
+                        <div class="panel-actions">
+                            <button type="button"
+                                    wire:click="emptyTrash"
+                                    wire:confirm="Permanently delete every item in the trash?"
+                                    wire:loading.attr="disabled"
+                                    class="btn btn-danger">
+                                Empty trash
+                            </button>
+                            <button type="button" wire:click="toggleTrash" class="btn btn-secondary">
+                                Hide
+                            </button>
+                        </div>
+                    </div>
+
+                    @if ($trashItems === [])
+                        <p class="panel-subtle">Trash is empty.</p>
+                    @else
+                        <div class="panel-list">
+                            @foreach ($trashItems as $trash)
+                                <div class="panel-list-row" wire:key="trash-{{ $trash['id'] }}">
+                                    <div class="fm-grow">
+                                        <p class="panel-mono panel-truncate">
+                                            {{ $trash['path'] }}
+                                            @if ($trash['is_directory'])
+                                                <span class="panel-dim">(folder)</span>
+                                            @endif
+                                        </p>
+                                        <p class="panel-subtle">
+                                            {{ $trash['root'] }} ·
+                                            {{ \Illuminate\Support\Carbon::parse($trash['deleted_at'])->diffForHumans() }}
+                                            @if ($trash['size'] !== null)
+                                                · {{ \App\Services\FileManager::humanSize($trash['size']) }}
+                                            @endif
+                                        </p>
+                                    </div>
+
+                                    <div class="fm-actions">
+                                        <button type="button"
+                                                wire:click="restoreTrash(@js($trash['id']))"
+                                                wire:loading.attr="disabled"
+                                                class="fm-action">
+                                            Restore
+                                        </button>
+                                        <button type="button"
+                                                wire:click="deleteTrashItem(@js($trash['id']))"
+                                                wire:confirm="Permanently delete {{ $trash['path'] }}?"
+                                                wire:loading.attr="disabled"
+                                                class="fm-action fm-action--danger">
+                                            Delete forever
+                                        </button>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+                </section>
+            @endif
+
+            {{-- Listing -------------------------------------------------------- --}}
             <section class="panel-card panel-card--clip">
                 <div class="panel-table-wrap">
                     <table class="panel-table">
@@ -118,9 +251,17 @@
                             @if ($path !== '')
                                 <tr>
                                     <td colspan="4">
-                                        <button type="button" wire:click="goUp" class="fm-link">
-                                            ← Parent directory
-                                        </button>
+                                        <div class="panel-row">
+                                            <button type="button" wire:click="goUp" class="fm-link">
+                                                ← Parent directory
+                                            </button>
+                                            <button type="button"
+                                                    wire:click="zipCurrent"
+                                                    wire:loading.attr="disabled"
+                                                    class="fm-action">
+                                                Download this folder as .zip
+                                            </button>
+                                        </div>
                                     </td>
                                 </tr>
                             @endif
@@ -130,7 +271,7 @@
                                     <td>
                                         <div class="fm-name">
                                             <x-filament::icon
-                                                :icon="$entry['is_directory'] ? 'heroicon-o-folder' : 'heroicon-o-document'"
+                                                :icon="$entry['is_directory'] ? 'heroicon-o-folder' : ($entry['protected'] ? 'heroicon-o-lock-closed' : 'heroicon-o-document')"
                                                 class="fm-icon"
                                             />
 
@@ -140,7 +281,7 @@
                                                         class="fm-link">
                                                     {{ $entry['name'] }}
                                                 </button>
-                                            @elseif ($entry['editable'])
+                                            @elseif ($entry['editable'] && ! $entry['protected'])
                                                 <button type="button"
                                                         wire:click="openEntry({{ $loop->index }})"
                                                         class="fm-link">
@@ -152,6 +293,10 @@
 
                                             @if ($entry['is_link'])
                                                 <span class="panel-dim">link</span>
+                                            @endif
+
+                                            @if ($entry['protected'])
+                                                <span class="fm-badge">protected</span>
                                             @endif
                                         </div>
                                     </td>
@@ -186,7 +331,7 @@
                                                             class="fm-action">
                                                         Open
                                                     </button>
-                                                @elseif ($entry['editable'])
+                                                @elseif ($entry['editable'] && ! $entry['protected'])
                                                     <button type="button"
                                                             wire:click="openEntry({{ $loop->index }})"
                                                             class="fm-action">
@@ -202,18 +347,41 @@
                                                     </button>
                                                 @endif
 
-                                                <button type="button"
-                                                        wire:click="startRenameEntry({{ $loop->index }})"
-                                                        class="fm-action">
-                                                    Rename
-                                                </button>
+                                                @if (! $entry['protected'] && $zipEnabled)
+                                                    @if ($entry['is_directory'] || str_ends_with(strtolower($entry['name']), '.zip'))
+                                                        <button type="button"
+                                                                wire:click="zipEntry({{ $loop->index }})"
+                                                                wire:loading.attr="disabled"
+                                                                class="fm-action">
+                                                            Zip
+                                                        </button>
+                                                    @endif
 
-                                                <button type="button"
-                                                        wire:click="deleteEntry({{ $loop->index }})"
-                                                        wire:confirm="Delete {{ $entry['name'] }}? @if ($entry['is_directory']) Everything inside it will be removed. @endif This cannot be undone."
-                                                        class="fm-action fm-action--danger">
-                                                    Delete
-                                                </button>
+                                                    @if (! $entry['is_directory'] && str_ends_with(strtolower($entry['name']), '.zip'))
+                                                        <button type="button"
+                                                                wire:click="extractEntry({{ $loop->index }})"
+                                                                wire:confirm="Extract {{ $entry['name'] }} into this folder?"
+                                                                wire:loading.attr="disabled"
+                                                                class="fm-action">
+                                                            Extract
+                                                        </button>
+                                                    @endif
+                                                @endif
+
+                                                @if (! $entry['protected'])
+                                                    <button type="button"
+                                                            wire:click="startRenameEntry({{ $loop->index }})"
+                                                            class="fm-action">
+                                                        Rename
+                                                    </button>
+
+                                                    <button type="button"
+                                                            wire:click="deleteEntry({{ $loop->index }})"
+                                                            wire:confirm="Move {{ $entry['name'] }} to the trash? You can restore it later."
+                                                            class="fm-action fm-action--danger">
+                                                        Delete
+                                                    </button>
+                                                @endif
                                             </div>
                                         @endif
                                     </td>
