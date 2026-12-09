@@ -1,0 +1,808 @@
+#!/usr/bin/env bash
+#
+# panel-install — one-command installer for the VPS Panel.
+#
+# Fresh Ubuntu/Debian server:
+#   curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
+#   sudo bash install.sh
+#
+# Unattended:
+#   sudo bash install.sh --domain panel.example.com --email me@example.com --yes
+#
+# Re-running upgrades the code in place; it never touches an existing .env,
+# admin password or the panel database.
+#
+set -Eeuo pipefail
+
+REPO_URL="${PANEL_REPO_URL:-https://github.com/kazitoha/a-free-panel-for-setup-vps.git}"
+BRANCH="${PANEL_BRANCH:-main}"
+DEFAULT_APP_DIR="/var/www/panel"
+LOG_FILE="/var/log/panel-install.log"
+
+APP_DIR=""
+DOMAIN=""
+ACME_EMAIL=""
+ADMIN_EMAIL=""
+ADMIN_PASSWORD=""
+ADMIN_NAME="Panel Admin"
+TIMEZONE="UTC"
+PHP_VER=""
+PUBLIC_IP=""
+PHP_BIN=""
+TLS=1
+ASSUME_YES=0
+NON_INTERACTIVE=0
+RESET_PASSWORD=0
+SKIP_FIREWALL=0
+UPGRADE=0
+CREATED_ADMIN=0
+SKIP_ADMIN=0
+SRC_DIR=""
+TMP_DIR=""
+
+# ---------------------------------------------------------------- output ----
+if [[ -t 1 ]]; then
+    C_RESET=$'\e[0m'; C_BOLD=$'\e[1m'
+    C_OK=$'\e[32m'; C_WARN=$'\e[33m'; C_ERR=$'\e[31m'; C_INFO=$'\e[36m'
+else
+    C_RESET=""; C_BOLD=""; C_OK=""; C_WARN=""; C_ERR=""; C_INFO=""
+fi
+
+step()  { printf '\n%s==> %s%s\n' "$C_BOLD$C_INFO" "$*" "$C_RESET"; }
+ok()    { printf '%s  ✓%s %s\n' "$C_OK" "$C_RESET" "$*"; }
+info()  { printf '%s  ·%s %s\n' "$C_INFO" "$C_RESET" "$*"; }
+warn()  { printf '%s  !%s %s\n' "$C_WARN" "$C_RESET" "$*" >&2; }
+die()   { printf '%s  ✗ %s%s\n' "$C_ERR" "$*" "$C_RESET" >&2; exit 1; }
+trap 'die "Installer failed at ${BASH_SOURCE[0]}:${LINENO} (see ${LOG_FILE})"' ERR
+
+usage() {
+    cat <<'EOF'
+Usage: bash install.sh [options]
+
+  --domain <domain>        Panel domain, e.g. panel.example.com (required when unattended)
+  --email <email>          Let's Encrypt / ACME contact email
+  --admin-email <email>    First admin login (default: admin@<domain>)
+  --admin-password <pw>    Admin password (default: random, printed once)
+  --admin-name <name>      Admin display name (default: "Panel Admin")
+  --timezone <tz>          APP_TIMEZONE (default: UTC)
+  --dir <path>             Install directory (default: /var/www/panel)
+  --php <version>          Force a PHP version, e.g. 8.4
+  --branch <branch>        Git branch to install (default: main)
+  --no-tls                 Serve plain HTTP (IP/local testing, no certificate)
+  --reset-password         Reset the password when the admin already exists
+  --skip-firewall          Do not open 80/443 in UFW
+  --yes, -y                Accept defaults, no prompts
+  --non-interactive        Never prompt; missing values must come from flags
+  --help, -h               Show this help
+
+Environment: PANEL_REPO_URL, PANEL_BRANCH.
+EOF
+}
+
+# --------------------------------------------------------------- helpers ----
+have() { command -v "$1" >/dev/null 2>&1; }
+
+on_tty() { [[ -r /dev/tty ]]; }
+
+ask() {
+    local prompt="$1" default="${2:-}" reply=""
+
+    if (( ASSUME_YES || NON_INTERACTIVE )) || ! on_tty; then
+        printf '%s' "$default"
+        return 0
+    fi
+
+    printf '%s' "$prompt" >/dev/tty
+    IFS= read -r reply < /dev/tty || true
+    printf '%s' "${reply:-$default}"
+}
+
+ask_secret() {
+    local prompt="$1" reply=""
+
+    if (( NON_INTERACTIVE )) || ! on_tty; then
+        return 0
+    fi
+
+    printf '%s' "$prompt" >/dev/tty
+    IFS= read -r -s reply < /dev/tty || true
+    printf '\n' >/dev/tty
+    printf '%s' "$reply"
+}
+
+confirm() {
+    local prompt="$1" default="${2:-Y}" reply
+
+    if (( ASSUME_YES || NON_INTERACTIVE )) || ! on_tty; then
+        [[ "$default" == [Yy]* ]]
+        return
+    fi
+
+    reply="$(ask "$prompt [${default}] " "$default")"
+    [[ "$reply" == [Yy]* ]]
+}
+
+valid_domain()  { [[ "$1" =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$ ]]; }
+valid_email()   { [[ "$1" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; }
+valid_timezone(){ [[ -f "/usr/share/zoneinfo/$1" ]]; }
+
+random_password() {
+    if have openssl; then
+        openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-20
+    else
+        head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-20
+    fi
+}
+
+run_as_www() { ( cd "$APP_DIR" && sudo -u www-data "$PHP_BIN" artisan "$@" ); }
+
+# --------------------------------------------------------------- options ----
+while (( $# )); do
+    case "$1" in
+        --domain)          DOMAIN="${2:-}"; shift 2 ;;
+        --email)           ACME_EMAIL="${2:-}"; shift 2 ;;
+        --admin-email)     ADMIN_EMAIL="${2:-}"; shift 2 ;;
+        --admin-password)  ADMIN_PASSWORD="${2:-}"; shift 2 ;;
+        --admin-name)      ADMIN_NAME="${2:-}"; shift 2 ;;
+        --timezone)        TIMEZONE="${2:-}"; shift 2 ;;
+        --dir)             APP_DIR="${2:-}"; shift 2 ;;
+        --php)             PHP_VER="${2:-}"; shift 2 ;;
+        --branch)          BRANCH="${2:-}"; shift 2 ;;
+        --no-tls)          TLS=0; shift ;;
+        --reset-password)  RESET_PASSWORD=1; shift ;;
+        --skip-firewall)   SKIP_FIREWALL=1; shift ;;
+        --yes|-y)          ASSUME_YES=1; shift ;;
+        --non-interactive) NON_INTERACTIVE=1; shift ;;
+        --help|-h)         usage; exit 0 ;;
+        *)                 die "Unknown option: $1 (try --help)" ;;
+    esac
+done
+
+# ---------------------------------------------------------------- prelude ---
+[[ $EUID -eq 0 ]] || die "Run as root: sudo bash install.sh"
+
+mkdir -p "$(dirname "$LOG_FILE")"
+touch "$LOG_FILE"
+chmod 600 "$LOG_FILE"
+exec > >(tee -a "$LOG_FILE") 2>&1
+
+if ! have curl; then
+    apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
+fi
+
+APP_DIR="${APP_DIR:-$DEFAULT_APP_DIR}"
+
+# When the script lives inside a checkout, install from it instead of Git.
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+    candidate="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    [[ -f "$candidate/artisan" && -f "$candidate/composer.json" ]] && SRC_DIR="$candidate"
+fi
+
+step "VPS Panel installer"
+info "Log: $LOG_FILE"
+info "Source: ${SRC_DIR:-$REPO_URL ($BRANCH)}"
+info "Target: $APP_DIR"
+
+# ------------------------------------------------------------ detection -----
+step "Checking the system"
+
+[[ -f /etc/os-release ]] || die "Unsupported system: /etc/os-release is missing."
+# shellcheck disable=SC1091
+. /etc/os-release
+case "${ID:-}" in
+    ubuntu|debian) ;;
+    *) die "This installer supports Ubuntu and Debian. Detected: ${ID:-unknown}" ;;
+esac
+have apt-get || die "apt-get is required."
+ok "OS: ${PRETTY_NAME:-$ID}"
+
+ARCH="$(uname -m)"
+case "$ARCH" in
+    x86_64|aarch64) ok "Architecture: $ARCH" ;;
+    *) warn "Untested architecture: $ARCH" ;;
+esac
+
+PUBLIC_IP="$(curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || true)"
+[[ -n "$PUBLIC_IP" ]] || PUBLIC_IP="$(curl -4 -fsS --max-time 8 https://ifconfig.me 2>/dev/null || true)"
+[[ -n "$PUBLIC_IP" ]] && ok "Public IP: $PUBLIC_IP"
+
+read_mem_mb="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
+read_disk_gb="$(df -Pk /var 2>/dev/null | awk 'NR==2 {print int($4/1024/1024)}' || echo 0)"
+(( read_mem_mb >= 900 )) || warn "Only ${read_mem_mb} MB RAM; the panel may be tight but can still run."
+(( read_disk_gb >= 2 )) || warn "Only ${read_disk_gb} GB free on /var."
+
+if [[ -f "$APP_DIR/.env" ]]; then
+    UPGRADE=1
+    ok "Existing installation found; upgrade mode (existing .env and database are kept)"
+fi
+
+# ---------------------------------------------------------------- inputs ----
+step "Panel settings"
+
+if (( UPGRADE )); then
+    [[ -z "$DOMAIN" ]] && DOMAIN="$(sed -n 's|^APP_URL=https\?://\([^/]*\).*|\1|p' "$APP_DIR/.env" | head -1)"
+    [[ -z "$ADMIN_EMAIL" ]] && ADMIN_EMAIL="$(sed -n 's|^PANEL_ADMIN_EMAIL=||p' "$APP_DIR/.env" | head -1)"
+fi
+
+if [[ -z "$DOMAIN" ]]; then
+    DOMAIN="$(ask 'Panel domain (e.g. panel.example.com): ' '')"
+fi
+
+if [[ -z "$DOMAIN" ]]; then
+    if (( NON_INTERACTIVE )); then
+        die "No domain given. Pass --domain panel.example.com (or --no-tls with --domain <ip>)."
+    fi
+    die "A domain is required. Point an A record at $PUBLIC_IP first, then re-run."
+fi
+
+[[ "$DOMAIN" == *" "* ]] && die "The domain must not contain spaces."
+if (( TLS )); then
+    valid_domain "$DOMAIN" || die "Invalid domain: $DOMAIN"
+fi
+
+if (( TLS )) && [[ -z "$ACME_EMAIL" ]]; then
+    ACME_EMAIL="$(ask "Email for Let's Encrypt notices [admin@${DOMAIN}]: " "admin@${DOMAIN}")"
+fi
+if [[ -n "$ACME_EMAIL" ]]; then
+    valid_email "$ACME_EMAIL" || die "Invalid email: $ACME_EMAIL"
+fi
+
+if [[ -z "$ADMIN_EMAIL" ]]; then
+    if (( UPGRADE )) && (( ! RESET_PASSWORD )); then
+        # Upgrading an existing panel: never guess a different admin account.
+        SKIP_ADMIN=1
+    else
+        ADMIN_EMAIL="$(ask "Admin login email [admin@${DOMAIN}]: " "admin@${DOMAIN}")"
+    fi
+fi
+
+if (( ! SKIP_ADMIN )); then
+    valid_email "$ADMIN_EMAIL" || die "Invalid admin email: $ADMIN_EMAIL"
+fi
+
+if [[ -z "$ADMIN_PASSWORD" ]] && { (( ! UPGRADE )) || (( RESET_PASSWORD )); }; then
+    ADMIN_PASSWORD="$(ask_secret "Admin password (blank = generate one): ")"
+fi
+
+if [[ -z "$ADMIN_PASSWORD" ]] && { (( ! UPGRADE )) || (( RESET_PASSWORD )); }; then
+    ADMIN_PASSWORD="$(random_password)"
+    info "Generated an admin password"
+fi
+
+if [[ -n "$ADMIN_PASSWORD" ]] && (( ${#ADMIN_PASSWORD} < 8 )); then
+    die "The admin password must be at least 8 characters."
+fi
+
+if (( ! UPGRADE )); then
+    ADMIN_NAME="$(ask "Admin display name [$ADMIN_NAME]: " "$ADMIN_NAME")"
+else
+    ADMIN_NAME="$(sed -n 's|^PANEL_ADMIN_NAME=||p' "$APP_DIR/.env" | head -1)"
+    ADMIN_NAME="${ADMIN_NAME:-Panel Admin}"
+fi
+
+valid_timezone "$TIMEZONE" || die "Unknown timezone: $TIMEZONE"
+ok "Domain: $DOMAIN (TLS: $([[ $TLS == 1 ]] && echo yes || echo no))"
+(( SKIP_ADMIN )) || ok "Admin:  $ADMIN_EMAIL"
+
+# DNS preflight (warning only; DNS may still be propagating).
+if (( TLS )) && [[ -n "$PUBLIC_IP" ]]; then
+    resolved="$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
+    if [[ -n "$resolved" && "$resolved" != "$PUBLIC_IP" ]]; then
+        warn "$DOMAIN resolves to $resolved, but this server looks like $PUBLIC_IP."
+        warn "TLS will fail until the A record points here."
+        confirm "Continue anyway?" "N" || die "Aborted. Fix DNS and re-run."
+    elif [[ -z "$resolved" ]]; then
+        warn "$DOMAIN does not resolve yet; TLS will wait for DNS."
+    else
+        ok "DNS: $DOMAIN → $resolved"
+    fi
+fi
+
+# ------------------------------------------------------------ web server ----
+step "Web server"
+
+if have nginx || have apache2; then
+    if have caddy; then
+        warn "nginx/apache is also installed; Caddy will use 80/443."
+    else
+        die "nginx/apache is installed and holds port 80/443. Remove it (or stop it) and re-run."
+    fi
+fi
+
+if have ss; then
+    listeners="$(ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E ':(80|443)$' || true)"
+    if [[ -n "$listeners" ]] && ! have caddy; then
+        die "Ports 80/443 are already in use: $(echo "$listeners" | tr '\n' ' ')"
+    fi
+fi
+
+# ------------------------------------------------------------- packages -----
+step "Installing base packages"
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq \
+    ca-certificates curl git unzip rsync cron procps util-linux sudo iproute2 openssl ufw \
+    gnupg apt-transport-https software-properties-common \
+    >/dev/null
+
+systemctl enable --now cron >/dev/null 2>&1 || true
+ok "Base tools ready"
+
+add_php_repository() {
+    info "Adding a PHP 8.3+ repository"
+
+    if [[ "${ID:-}" == "ubuntu" ]]; then
+        add-apt-repository -y ppa:ondrej/php >/dev/null 2>&1 || warn "Could not add ppa:ondrej/php"
+        return
+    fi
+
+    # Debian: packages.sury.org is the same maintainer as ondrej/php.
+    local codename="${VERSION_CODENAME:-}"
+    [[ -n "$codename" ]] || die "Cannot detect the Debian codename."
+    curl -fsSL https://packages.sury.org/php/apt.gpg -o /usr/share/keyrings/sury-php.gpg
+    printf 'deb [signed-by=/usr/share/keyrings/sury-php.gpg] https://packages.sury.org/php/ %s main\n' \
+        "$codename" > /etc/apt/sources.list.d/sury-php.list
+}
+
+install_php() {
+    step "Installing PHP"
+
+    if [[ -z "$PHP_VER" ]] && have php; then
+        local v
+        v="$(php -r 'echo PHP_VERSION;')"
+        if dpkg --compare-versions "$v" ge "8.3"; then
+            PHP_VER="${v%.*}"
+        fi
+    fi
+
+    if [[ -z "$PHP_VER" ]]; then
+        if apt-cache show php8.4-cli >/dev/null 2>&1; then
+            PHP_VER="8.4"
+        else
+            add_php_repository
+            apt-get update -qq
+            if apt-cache show php8.4-cli >/dev/null 2>&1; then
+                PHP_VER="8.4"
+            elif apt-cache show php8.3-cli >/dev/null 2>&1; then
+                PHP_VER="8.3"
+            else
+                die "PHP 8.3+ is not available from apt."
+            fi
+        fi
+    fi
+
+    if ! have "php${PHP_VER}"; then
+        info "Installing php${PHP_VER} and extensions"
+        apt-get install -y -qq "php${PHP_VER}-cli" "php${PHP_VER}-fpm" >/dev/null
+    fi
+
+    for ext in mbstring xml curl zip sqlite3 mysql intl bcmath gd; do
+        if ! "php${PHP_VER}" -m | grep -qi "^${ext}$"; then
+            apt-get install -y -qq "php${PHP_VER}-${ext}" >/dev/null 2>&1 || warn "Could not install php${PHP_VER}-${ext}"
+        fi
+    done
+
+    PHP_BIN="/usr/bin/php${PHP_VER}"
+    [[ -x "$PHP_BIN" ]] || die "PHP binary not found: $PHP_BIN"
+
+    for mod in mbstring xml curl pdo_sqlite pdo_mysql zip; do
+        "$PHP_BIN" -m | grep -qi "^${mod}$" || die "Required PHP module missing: ${mod}"
+    done
+
+    systemctl enable --now "php${PHP_VER}-fpm" >/dev/null 2>&1 || true
+    ok "PHP ${PHP_VER} ($PHP_BIN)"
+}
+
+install_composer() {
+    if have composer; then
+        ok "Composer already installed ($(composer --version 2>/dev/null | awk '{print $3}'))"
+        return
+    fi
+
+    step "Installing Composer"
+    local sig
+    sig="$(curl -fsS https://composer.github.io/installer.sig)"
+    curl -fsS https://getcomposer.org/installer -o "$TMP_DIR/composer-setup.php"
+    "$PHP_BIN" -r "if (hash_file('sha384', '$TMP_DIR/composer-setup.php') !== '$sig') { fwrite(STDERR, 'Composer signature mismatch'.PHP_EOL); exit(1); }"
+    "$PHP_BIN" "$TMP_DIR/composer-setup.php" --install-dir=/usr/local/bin --filename=composer --quiet
+    rm -f "$TMP_DIR/composer-setup.php"
+    ok "Composer installed"
+}
+
+install_caddy() {
+    if have caddy; then
+        ok "Caddy already installed ($(caddy version 2>/dev/null | head -1))"
+    else
+        step "Installing Caddy"
+        curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+            | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+        curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
+            > /etc/apt/sources.list.d/caddy-stable.list
+        apt-get update -qq
+        apt-get install -y -qq caddy >/dev/null
+        systemctl enable --now caddy >/dev/null 2>&1 || true
+        ok "Caddy installed"
+    fi
+
+    # Caddy must read the app and connect to the www-data FPM socket.
+    if id caddy >/dev/null 2>&1 && ! id -nG caddy | tr ' ' '\n' | grep -qx www-data; then
+        usermod -aG www-data caddy
+        ok "Added the caddy user to the www-data group"
+    fi
+}
+
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+install_php
+install_composer
+install_caddy
+
+# ---------------------------------------------------------------- source ----
+step "Fetching the panel code"
+
+if [[ -n "$SRC_DIR" ]]; then
+    if [[ "$SRC_DIR" == "$APP_DIR" ]]; then
+        info "Using the current checkout at $APP_DIR"
+    else
+        [[ -d "$APP_DIR" ]] || mkdir -p "$APP_DIR"
+        info "Copying $SRC_DIR → $APP_DIR"
+        rsync -a \
+            --exclude '.git' --exclude 'vendor' --exclude 'node_modules' \
+            --exclude '.env' --exclude 'database/*.sqlite*' \
+            --exclude 'public/build' --exclude 'storage/logs/*' \
+            "$SRC_DIR/" "$APP_DIR/"
+    fi
+elif [[ -d "$APP_DIR/.git" ]]; then
+    info "Updating $APP_DIR from origin/$BRANCH"
+    git -C "$APP_DIR" remote set-url origin "$REPO_URL"
+    git -C "$APP_DIR" fetch --depth 1 origin "$BRANCH"
+    git -C "$APP_DIR" reset --hard "origin/$BRANCH"
+elif [[ -f "$APP_DIR/.env" ]]; then
+    die "$APP_DIR has an .env but no .git checkout; refusing to overwrite it. Move it away or use --dir."
+else
+    info "Cloning $REPO_URL ($BRANCH) → $APP_DIR"
+    rm -rf "$APP_DIR"
+    git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$APP_DIR"
+fi
+
+[[ -f "$APP_DIR/artisan" ]] || die "Panel checkout is incomplete: $APP_DIR/artisan is missing."
+ok "Code ready"
+
+step "Installing PHP dependencies"
+( cd "$APP_DIR" && COMPOSER_ALLOW_SUPERUSER=1 "$PHP_BIN" /usr/local/bin/composer install \
+    --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress )
+ok "Composer dependencies installed"
+
+# ------------------------------------------------------------------ .env ----
+step "Configuring the environment"
+
+if [[ -f "$APP_DIR/.env" ]]; then
+    ok "Keeping the existing .env"
+else
+    APP_URL="https://${DOMAIN}"
+    (( TLS )) || APP_URL="http://${DOMAIN}"
+
+    secure_cookie=true
+    (( TLS )) || secure_cookie=false
+
+    mkdir -p "$APP_DIR/database"
+    touch "$APP_DIR/database/database.sqlite"
+
+    cat > "$APP_DIR/.env" <<'ENVEOF'
+APP_NAME="VPS Panel"
+APP_ENV=production
+APP_KEY=
+APP_DEBUG=false
+APP_URL=__APP_URL__
+APP_TIMEZONE=__TIMEZONE__
+APP_LOCALE=en
+APP_FALLBACK_LOCALE=en
+APP_FAKER_LOCALE=en_US
+APP_MAINTENANCE_DRIVER=file
+BCRYPT_ROUNDS=12
+LOG_CHANNEL=stack
+LOG_STACK=daily
+LOG_DEPRECATIONS_CHANNEL=null
+LOG_LEVEL=warning
+DB_CONNECTION=sqlite
+DB_DATABASE=__DB_PATH__
+SESSION_DRIVER=database
+SESSION_LIFETIME=120
+SESSION_ENCRYPT=false
+SESSION_PATH=/
+SESSION_DOMAIN=null
+SESSION_SECURE_COOKIE=__SECURE_COOKIE__
+BROADCAST_CONNECTION=log
+FILESYSTEM_DISK=local
+QUEUE_CONNECTION=database
+CACHE_STORE=database
+MAIL_MAILER=log
+MAIL_SCHEME=null
+MAIL_HOST=127.0.0.1
+MAIL_PORT=2525
+MAIL_USERNAME=null
+MAIL_PASSWORD=null
+MAIL_FROM_ADDRESS="panel@__DOMAIN__"
+MAIL_FROM_NAME="${APP_NAME}"
+VITE_APP_NAME="${APP_NAME}"
+PANEL_ADMIN_EMAIL=__ADMIN_EMAIL__
+PANEL_ADMIN_NAME="__ADMIN_NAME__"
+ENVEOF
+
+    sed -i \
+        -e "s|__APP_URL__|${APP_URL}|g" \
+        -e "s|__TIMEZONE__|${TIMEZONE}|g" \
+        -e "s|__DB_PATH__|${APP_DIR}/database/database.sqlite|g" \
+        -e "s|__SECURE_COOKIE__|${secure_cookie}|g" \
+        -e "s|__DOMAIN__|${DOMAIN}|g" \
+        -e "s|__ADMIN_EMAIL__|${ADMIN_EMAIL}|g" \
+        -e "s|__ADMIN_NAME__|${ADMIN_NAME}|g" \
+        "$APP_DIR/.env"
+
+    ( cd "$APP_DIR" && "$PHP_BIN" artisan key:generate --force --no-interaction >/dev/null )
+    ok "Created $APP_DIR/.env (SQLite)"
+fi
+
+mkdir -p "$APP_DIR/database" "$APP_DIR/storage/framework/cache" \
+    "$APP_DIR/storage/framework/sessions" "$APP_DIR/storage/framework/views" \
+    "$APP_DIR/storage/logs" "$APP_DIR/bootstrap/cache"
+[[ -f "$APP_DIR/database/database.sqlite" ]] || touch "$APP_DIR/database/database.sqlite"
+
+# --------------------------------------------------------------- assets -----
+step "Building front-end assets"
+
+ensure_node() {
+    if have node; then
+        local v
+        v="$(node -p 'process.versions.node' 2>/dev/null || echo 0)"
+        if dpkg --compare-versions "$v" ge "20.19"; then
+            return 0
+        fi
+        info "Node $v is too old for Vite 8; installing Node 22"
+    fi
+
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null 2>&1
+    apt-get install -y -qq nodejs >/dev/null
+    have node || die "Node.js installation failed."
+    ok "Node $(node -v)"
+}
+
+assets_hash() {
+    (
+        cd "$APP_DIR" || exit 1
+        cat package.json package-lock.json vite.config.js 2>/dev/null || true
+        find resources -type f -print0 2>/dev/null | sort -z | xargs -0 -r cat 2>/dev/null || true
+    ) | sha256sum | awk '{print $1}'
+}
+
+assets_stale() {
+    local current built
+    current="$(assets_hash)"
+    built="$(cat "$APP_DIR/public/build/.panel-assets-hash" 2>/dev/null || true)"
+    [[ ! -f "$APP_DIR/public/build/manifest.json" || "$current" != "$built" ]]
+}
+
+if assets_stale; then
+    ensure_node
+    ( cd "$APP_DIR" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent )
+    assets_hash > "$APP_DIR/public/build/.panel-assets-hash"
+    ok "Assets built"
+else
+    ok "Assets are up to date"
+fi
+
+# ------------------------------------------------------------- permissions --
+step "Setting permissions"
+
+chown -R root:www-data "$APP_DIR"
+chmod -R u+rwX,g+rX,o-rwx "$APP_DIR"
+chown -R www-data:www-data "$APP_DIR/storage" "$APP_DIR/bootstrap/cache" "$APP_DIR/database"
+chmod -R ug+rwX "$APP_DIR/storage" "$APP_DIR/bootstrap/cache" "$APP_DIR/database"
+chown root:www-data "$APP_DIR/.env"
+chmod 640 "$APP_DIR/.env"
+[[ -L "$APP_DIR/public/storage" ]] || run_as_www storage:link >/dev/null 2>&1 || true
+ok "Ownership: root:www-data, runtime dirs owned by www-data"
+
+# --------------------------------------------------------------- database ---
+step "Preparing the database"
+
+run_as_www migrate --force
+ok "Migrations applied"
+
+install_args=(panel:install --name="$ADMIN_NAME" --skip-migrate --email="$ADMIN_EMAIL")
+if (( RESET_PASSWORD )); then
+    install_args+=(--force)
+fi
+if [[ -n "$ADMIN_PASSWORD" ]]; then
+    install_args+=(--password="$ADMIN_PASSWORD")
+fi
+
+if (( ! UPGRADE )) || (( RESET_PASSWORD )); then
+    CREATED_ADMIN=1
+fi
+
+if (( ! SKIP_ADMIN )); then
+    if ! run_as_www "${install_args[@]}"; then
+        die "Admin creation failed. Run: cd $APP_DIR && $PHP_BIN artisan panel:install --email=$ADMIN_EMAIL"
+    fi
+else
+    info "Existing admin kept (pass --reset-password to set a new one)"
+fi
+
+# ---------------------------------------------------------------- helpers ---
+step "Installing privileged helpers"
+
+for helper in panel-upgrade panel-firewall; do
+    [[ -f "$APP_DIR/deploy/$helper" ]] || continue
+    install -o root -g root -m 0755 "$APP_DIR/deploy/$helper" "/usr/local/bin/$helper"
+    ok "Installed /usr/local/bin/$helper"
+done
+
+if [[ -f "$APP_DIR/deploy/panel-upgrade.allowlist" && ! -f /etc/panel-upgrade.allowlist ]]; then
+    install -o root -g root -m 0644 "$APP_DIR/deploy/panel-upgrade.allowlist" /etc/panel-upgrade.allowlist
+    sed -i "s/^php[0-9.]\+-\*/php${PHP_VER}-*/" /etc/panel-upgrade.allowlist
+    ok "Installed /etc/panel-upgrade.allowlist"
+fi
+
+for sudoers in panel-sudoers panel-firewall.sudoers; do
+    [[ -f "$APP_DIR/deploy/$sudoers" ]] || continue
+    if visudo -cf "$APP_DIR/deploy/$sudoers" >/dev/null 2>&1; then
+        install -o root -g root -m 0440 "$APP_DIR/deploy/$sudoers" "/etc/sudoers.d/${sudoers%.sudoers}"
+        ok "Installed /etc/sudoers.d/${sudoers%.sudoers}"
+    else
+        warn "Invalid sudoers file skipped: $sudoers"
+    fi
+done
+
+# --------------------------------------------------------------- php-fpm ----
+step "Tuning PHP-FPM"
+
+cat > "/etc/php/${PHP_VER}/fpm/conf.d/99-panel.ini" <<'INIEOF'
+memory_limit = 256M
+upload_max_filesize = 512M
+post_max_size = 512M
+max_execution_time = 120
+disable_functions = exec,shell_exec,passthru,system,proc_open,popen,pcntl_exec
+INIEOF
+
+systemctl enable --now "php${PHP_VER}-fpm" >/dev/null 2>&1 || true
+systemctl restart "php${PHP_VER}-fpm"
+ok "PHP-FPM restarted (process execution disabled in FPM; CLI keeps it for the scheduler)"
+
+# ----------------------------------------------------------------- caddy ----
+step "Configuring Caddy"
+
+[[ -f /etc/caddy/Caddyfile ]] || mkdir -p /etc/caddy && touch /etc/caddy/Caddyfile
+
+if ! grep -qE '^[[:space:]]*[^#[:space:]].*\{' /etc/caddy/Caddyfile 2>/dev/null; then
+    cat > /etc/caddy/Caddyfile <<CADDYEOF
+{
+    email ${ACME_EMAIL:-admin@${DOMAIN}}
+}
+CADDYEOF
+    ok "Created a minimal Caddyfile"
+elif grep -qE '^[[:space:]]*(:80|:443)[[:space:]]*\{' /etc/caddy/Caddyfile 2>/dev/null; then
+    die "The Caddyfile already defines a :80/:443 site. Remove or comment that block in /etc/caddy/Caddyfile, then re-run."
+fi
+
+if (( TLS )); then
+    site_addr="$DOMAIN"
+else
+    site_addr=":80"
+fi
+
+cat > /etc/caddy/panel.caddy <<CADDYEOF
+${site_addr} {
+    encode zstd gzip
+    root * ${APP_DIR}/public
+    php_fastcgi unix//run/php/php${PHP_VER}-fpm.sock
+    file_server
+}
+CADDYEOF
+
+if ! grep -q "import /etc/caddy/panel.caddy" /etc/caddy/Caddyfile; then
+    printf '\nimport /etc/caddy/panel.caddy\n' >> /etc/caddy/Caddyfile
+    ok "Added the panel site to the Caddyfile"
+fi
+
+caddy fmt --overwrite /etc/caddy/Caddyfile >/dev/null 2>&1 || true
+if ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+    caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || true
+    die "Caddyfile is invalid; fix /etc/caddy/Caddyfile"
+fi
+
+systemctl enable --now caddy >/dev/null 2>&1 || true
+systemctl restart caddy
+ok "Caddy restarted"
+
+# ---------------------------------------------------------------- scheduler -
+step "Configuring the scheduler"
+
+cron_tmp="$(mktemp)"
+crontab -u www-data -l 2>/dev/null | grep -v 'artisan schedule:run' > "$cron_tmp" || true
+printf '* * * * * cd %s && %s artisan schedule:run >> /dev/null 2>&1\n' "$APP_DIR" "$PHP_BIN" >> "$cron_tmp"
+crontab -u www-data "$cron_tmp"
+rm -f "$cron_tmp"
+ok "Cron runs the scheduler every minute as www-data"
+
+# ---------------------------------------------------------------- firewall --
+if (( ! SKIP_FIREWALL )) && have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
+    step "Opening web ports"
+    ufw allow 80/tcp >/dev/null 2>&1 || true
+    ufw allow 443/tcp >/dev/null 2>&1 || true
+    ok "UFW allows 80/tcp and 443/tcp (SSH untouched)"
+fi
+
+# ---------------------------------------------------------------- optimize --
+step "Caching configuration"
+
+run_as_www config:cache
+run_as_www route:cache
+run_as_www view:cache
+run_as_www filament:optimize >/dev/null 2>&1 || warn "filament:optimize skipped"
+ok "Configuration cached"
+
+# ------------------------------------------------------------- healthcheck --
+step "Verifying the panel"
+
+local_url="http://127.0.0.1/admin/login"
+code="$(curl -sS -o /dev/null -m 10 -w '%{http_code}' -H "Host: ${DOMAIN}" "$local_url" || true)"
+
+if [[ "$code" != "200" && "$code" != "301" && "$code" != "302" && "$code" != "308" ]]; then
+    warn "Local check returned ${code:-no response}. Check: journalctl -u caddy -n 50"
+else
+    ok "Local check: HTTP $code"
+fi
+
+if (( TLS )); then
+    public_url="https://${DOMAIN}/admin/login"
+else
+    public_url="http://${DOMAIN}/admin/login"
+fi
+
+if (( TLS )); then
+    ok "Waiting for the certificate (up to 60s)"
+    for _ in $(seq 1 20); do
+        code="$(curl -sS -o /dev/null -m 8 -w '%{http_code}' "$public_url" 2>/dev/null || true)"
+        [[ "$code" == "200" ]] && break
+        sleep 3
+    done
+    if [[ "$code" == "200" ]]; then
+        ok "HTTPS check: 200"
+    else
+        warn "HTTPS check returned ${code:-no response}; TLS may still be issuing."
+    fi
+fi
+
+# ---------------------------------------------------------------- summary ---
+if (( CREATED_ADMIN )) && [[ -n "$ADMIN_PASSWORD" ]]; then
+    creds="/root/panel-admin-credentials.txt"
+    {
+        echo "VPS Panel"
+        echo "URL:      $public_url"
+        echo "Admin:    $ADMIN_EMAIL"
+        echo "Password: $ADMIN_PASSWORD"
+        echo
+        echo "Delete this file after the first login."
+    } > "$creds"
+    chmod 600 "$creds"
+    ok "Credentials saved to $creds"
+fi
+
+echo
+printf '%s%s Panel is ready %s\n' "$C_BOLD$C_OK" "✓" "$C_RESET"
+echo "  URL:      $public_url"
+echo "  Admin:    $ADMIN_EMAIL"
+if (( CREATED_ADMIN )) && [[ -n "$ADMIN_PASSWORD" ]]; then
+    echo "  Password: $ADMIN_PASSWORD"
+fi
+echo "  App dir:  $APP_DIR"
+echo "  Log:      $LOG_FILE"
+echo
+echo "Next steps:"
+echo "  1. Log in and open Settings to add Telegram / email alerts."
+echo "  2. Add sites on the Sites page."
+echo "  3. Optional: configure Google Drive backups in .env and re-run 'php artisan optimize'."
+echo "  4. Re-run this script any time to update the panel."

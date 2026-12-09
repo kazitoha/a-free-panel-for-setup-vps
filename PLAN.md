@@ -109,6 +109,16 @@ tests/Feature/AlertingTest.php         # incidents, cooldown, quiet hours, setti
 - Sites resource page (`/admin/sites`) with status badges, SSL days, Check now action, inline Active toggle
   (turning a site off pauses checks and auto-closes its open incidents)
 
+### Phase 8.5 — One-command installer ✅
+- `deploy/install.sh` — fresh Ubuntu/Debian → running panel: PHP + FPM, Composer, Node (only
+  when assets change), Caddy + auto TLS, SQLite database, admin user, cron, sudoers helpers,
+  UFW 80/443, FPM hardening, health check, credentials file
+- Interactive prompts with unattended flags (`--domain`, `--email`, `--admin-email`,
+  `--no-tls`, `--yes`, …) and DNS/port/OS preflight checks
+- Idempotent: re-running upgrades the code and keeps `.env`, DB and admin password
+- `php artisan panel:install` creates the SQLite file, migrates and makes the first admin
+  (covered by `tests/Feature/PanelInstallCommandTest.php`)
+
 ### VPS ops done earlier (outside this repo)
 - Mailu 2.0.38 installed (`mail.smaitbd.com`), DKIM/DMARC/SPF, Let's Encrypt
 - PowerDNS schema fixed, DKIM record published

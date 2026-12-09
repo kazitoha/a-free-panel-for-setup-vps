@@ -1,7 +1,54 @@
 # Panel agent installation (VPS: 103.159.2.229)
 
+## Fresh VPS — one command
+
+Brand-new Ubuntu 24.04/22.04 (or Debian) server, root shell:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
+sudo bash install.sh
+```
+
+It asks for the panel domain (point its A record at the server first), the ACME
+email and the admin login, then installs and starts everything:
+
+- PHP 8.4 (or 8.3+) + FPM with the panel's extensions
+- Composer, Node.js (only when assets must be built) and Caddy with automatic HTTPS
+- The app in `/var/www/panel`, `.env` with **SQLite** (`database/database.sqlite`)
+- Migrations and the first admin user (`php artisan panel:install`)
+- A Caddy site file (`/etc/caddy/panel.caddy`) and PHP-FPM hardening
+  (process execution disabled in FPM, kept for the CLI scheduler)
+- `www-data` cron entry for `schedule:run`
+- The restricted `panel-upgrade` / `panel-firewall` helpers and their sudoers rules
+- UFW rules for 80/443 when UFW is already active (SSH is never touched)
+
+Fully unattended:
+
+```bash
+sudo bash install.sh --domain panel.example.com --email me@example.com --yes
+```
+
+Useful flags: `--admin-email`, `--admin-password`, `--timezone Asia/Dhaka`,
+`--dir`, `--php 8.4`, `--no-tls` (plain HTTP for IP/local testing),
+`--reset-password`, `--skip-firewall`. See `bash install.sh --help`.
+
+The generated admin password is printed once and saved to
+`/root/panel-admin-credentials.txt` (mode 600). Everything is logged to
+`/var/log/panel-install.log`.
+
+Re-running the same command updates the code in place: an existing `.env`,
+database and admin password are kept; the admin is only reset with
+`--reset-password`.
+
+> The live panel on 103.159.2.229 is deployed with `panel-deploy`; this
+> installer is for fresh servers. It detects an existing `.env` and upgrades
+> instead of overwriting, but it also reclaims file ownership as `root:www-data`.
+
+## Installing the helpers by hand
+
 This repo's package and firewall features use narrow, root-owned helpers, not a
 general root shell. `panel-upgrade` handles only allowlisted package updates.
+
 `panel-firewall` can only report UFW/listening-port status and apply validated
 UFW rules; it protects the active SSH port and refuses to manage Fail2Ban entries.
 
