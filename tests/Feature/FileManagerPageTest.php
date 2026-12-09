@@ -44,7 +44,11 @@ class FileManagerPageTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->get('/admin/files')->assertOk();
+        $uploadMaxMb = (int) floor(((int) config('panel.file_manager_upload_max_kb')) / 1024);
+
+        $this->actingAs($user)->get('/admin/files')
+            ->assertOk()
+            ->assertSee("Maximum {$uploadMaxMb} MB per file");
     }
 
     public function test_it_creates_edits_renames_and_deletes_items_through_the_page(): void
@@ -152,6 +156,47 @@ class FileManagerPageTest extends TestCase
         $this->assertSame([], $component->get('trashItems'));
     }
 
+    public function test_it_accepts_an_upload_larger_than_the_livewire_default_of_12_mb(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        // 20 MB: over Livewire's default temporary-upload rule (12 MB) but under
+        // the File Manager limit, so both stages must agree.
+        Livewire::test(FileManager::class)
+            ->set('uploads', [UploadedFile::fake()->create('bundle.zip', 20 * 1024)])
+            ->call('uploadFiles')
+            ->assertHasNoErrors();
+
+        $this->assertFileExists($this->root.'/bundle.zip');
+    }
+
+    public function test_it_does_not_save_an_upload_above_the_configured_limit(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $overLimitKb = (int) config('panel.file_manager_upload_max_kb') + 1024;
+
+        // Livewire drops the file before it reaches the component, which is why
+        // the page now warns about the size in the browser instead of only
+        // reporting "The uploads field is required".
+        Livewire::test(FileManager::class)
+            ->set('uploads', [UploadedFile::fake()->create('huge.zip', $overLimitKb)])
+            ->call('uploadFiles')
+            ->assertHasErrors();
+
+        $this->assertFileDoesNotExist($this->root.'/huge.zip');
+    }
+
+    public function test_the_livewire_temporary_upload_rule_matches_the_file_manager_limit(): void
+    {
+        $limitKb = (int) config('panel.file_manager_upload_max_kb');
+
+        $this->assertGreaterThan(12288, $limitKb);
+        $this->assertContains('max:'.$limitKb, config('livewire.temporary_file_upload.rules'));
+    }
+
     public function test_protected_files_are_flagged_and_cannot_be_deleted_from_the_page(): void
     {
         $user = User::factory()->create();
@@ -200,6 +245,88 @@ class FileManagerPageTest extends TestCase
         $this->assertSame('other.zip', $response->effects['download']['name'] ?? null);
 
         $component->call('emptyTrash')->assertHasNoErrors();
+    }
+
+    public function test_it_bulk_selects_zips_and_deletes_items(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        file_put_contents($this->root.'/a.txt', 'a');
+        file_put_contents($this->root.'/b.txt', 'b');
+        file_put_contents($this->root.'/.env', 'SECRET=1');
+        mkdir($this->root.'/folder');
+        file_put_contents($this->root.'/folder/c.txt', 'c');
+
+        $component = Livewire::test(FileManager::class)->set('showHidden', true);
+
+        $component->call('selectAll')->assertCount('selected', 3);
+
+        $download = $component->call('bulkZip');
+        $this->assertNotNull($download->effects['download'] ?? null);
+
+        $component->call('bulkTrash')->assertHasNoErrors();
+
+        $this->assertFileDoesNotExist($this->root.'/a.txt');
+        $this->assertFileDoesNotExist($this->root.'/b.txt');
+        $this->assertDirectoryDoesNotExist($this->root.'/folder');
+        $this->assertFileExists($this->root.'/.env');
+        $this->assertCount(3, $component->get('trashItems'));
+        $this->assertSame([], $component->get('selected'));
+    }
+
+    public function test_it_moves_and_copies_selected_items_into_a_destination_folder(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        file_put_contents($this->root.'/one.txt', 'one');
+        file_put_contents($this->root.'/two.txt', 'two');
+        mkdir($this->root.'/archive');
+        mkdir($this->root.'/inbox');
+
+        $component = Livewire::test(FileManager::class)
+            ->set('selected', ['one.txt', 'two.txt'])
+            ->call('beginTransfer', 'copy')
+            ->assertSet('transferAction', 'copy')
+            ->call('browseDestination', 'archive')
+            ->call('confirmTransfer')
+            ->assertHasNoErrors();
+
+        $this->assertSame('one', file_get_contents($this->root.'/archive/one.txt'));
+        $this->assertSame('two', file_get_contents($this->root.'/archive/two.txt'));
+        $this->assertFileExists($this->root.'/one.txt');
+
+        $component
+            ->set('selected', ['one.txt'])
+            ->call('beginTransfer', 'move')
+            ->call('browseDestination', 'inbox')
+            ->call('confirmTransfer')
+            ->assertHasNoErrors();
+
+        $this->assertFileDoesNotExist($this->root.'/one.txt');
+        $this->assertSame('one', file_get_contents($this->root.'/inbox/one.txt'));
+        $this->assertNull($component->get('transferAction'));
+    }
+
+    public function test_bulk_operations_report_errors_for_conflicting_names(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        file_put_contents($this->root.'/one.txt', 'new');
+        mkdir($this->root.'/archive');
+        file_put_contents($this->root.'/archive/one.txt', 'old');
+
+        Livewire::test(FileManager::class)
+            ->set('selected', ['one.txt'])
+            ->call('beginTransfer', 'move')
+            ->call('browseDestination', 'archive')
+            ->call('confirmTransfer')
+            ->assertNotified();
+
+        $this->assertSame('new', file_get_contents($this->root.'/one.txt'));
+        $this->assertSame('old', file_get_contents($this->root.'/archive/one.txt'));
     }
 
     private function indexOf($component, string $name): int

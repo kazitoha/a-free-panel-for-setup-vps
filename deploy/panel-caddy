@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# panel-caddy — restricted Caddy configuration applier for the VPS panel.
+#
+# Installed at /usr/local/bin/panel-caddy (root-owned) and invoked by www-data:
+#   sudo -n /usr/local/bin/panel-caddy apply <draft-file> <target-file>
+# It only accepts targets inside /etc/caddy that are the Caddyfile or a *.caddy
+# fragment, backs the target up, validates the full config, reloads Caddy and
+# restores the backup if validation or reload fails. Every call is logged to
+# syslog under the "panel-caddy" tag.
+set -u
+
+CADDY_DIR="/etc/caddy"
+BACKUP_DIR="$CADDY_DIR/backups"
+CADDY_CONFIG="$CADDY_DIR/Caddyfile"
+CADDY_BIN="${CADDY_BIN:-/usr/bin/caddy}"
+MAX_BYTES=524288
+RETENTION_DAYS=30
+
+json_escape() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' '
+}
+
+ok() {
+    printf '{"ok":true,"message":"%s","output":"%s"}\n' \
+        "$(json_escape "${1:-}")" "$(json_escape "${2:-}")"
+}
+
+fail() {
+    printf '{"ok":false,"error":"%s","output":"%s"}\n' \
+        "$(json_escape "$1")" "$(json_escape "${2:-}")"
+    exit "${3:-1}"
+}
+
+usage() {
+    fail "usage: panel-caddy apply <draft-file> <target-file>" 2
+}
+
+[ "${1:-}" = "apply" ] || usage
+[ -n "${2:-}" ] && [ -n "${3:-}" ] || usage
+
+draft="$2"
+target="$3"
+
+[ -f "$draft" ] || fail "draft file does not exist"
+[ -r "$draft" ] || fail "draft file is not readable"
+
+draft_size=$(stat -c %s "$draft" 2>/dev/null || echo 0)
+[ "$draft_size" -gt 0 ] || fail "draft file is empty"
+[ "$draft_size" -le "$MAX_BYTES" ] || fail "draft file is larger than $MAX_BYTES bytes"
+
+[ -f "$target" ] || fail "target config file does not exist"
+[ -x "$CADDY_BIN" ] || fail "caddy binary not found at $CADDY_BIN"
+[ -f "$CADDY_CONFIG" ] || fail "main Caddyfile not found"
+
+real_target=$(readlink -f "$target") || fail "could not resolve target path"
+real_dir=$(readlink -f "$CADDY_DIR") || fail "could not resolve $CADDY_DIR"
+
+case "$real_target" in
+    "$real_dir/Caddyfile" | \
+    "$real_dir"/*.caddy | \
+    "$real_dir"/conf.d/*.caddy | \
+    "$real_dir"/sites.d/*.caddy | \
+    "$real_dir"/sites-enabled/*.caddy)
+        ;;
+    *)
+        fail "target is not an allowed Caddy configuration file"
+        ;;
+esac
+
+logger -t panel-caddy "apply requested for $real_target by ${SUDO_USER:-unknown}"
+
+timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+backup="$BACKUP_DIR/$timestamp"
+mkdir -p "$backup" || fail "could not create the backup directory"
+cp -a "$real_target" "$backup/$(basename "$real_target")" || fail "could not back up $real_target"
+
+install -m 0644 -o root -g root "$draft" "$real_target" || {
+    cp -a "$backup/$(basename "$real_target")" "$real_target"
+    fail "could not write $real_target"
+}
+
+output=$("$CADDY_BIN" validate --config "$CADDY_CONFIG" --adapter caddyfile 2>&1)
+status=$?
+
+if [ "$status" -ne 0 ]; then
+    cp -a "$backup/$(basename "$real_target")" "$real_target"
+    logger -t panel-caddy "REJECTED $real_target (validation failed)"
+    fail "Caddy validation failed; the previous file was restored." "$output" 3
+fi
+
+reload_output=$(systemctl reload caddy 2>&1)
+reload_status=$?
+
+if [ "$reload_status" -ne 0 ]; then
+    cp -a "$backup/$(basename "$real_target")" "$real_target"
+    systemctl reload caddy >/dev/null 2>&1
+    logger -t panel-caddy "REJECTED $real_target (reload failed)"
+    fail "Caddy reload failed; the previous file was restored." "$reload_output" 4
+fi
+
+find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -mtime +"$RETENTION_DAYS" -exec rm -rf {} + 2>/dev/null || true
+
+logger -t panel-caddy "APPLIED $real_target (backup $backup)"
+ok "Applied and reloaded $real_target" "$output"

@@ -293,6 +293,101 @@ class FileManager
     }
 
     /**
+     * Copies a file or folder into a directory inside the root.
+     *
+     * @return string The relative path of the copy.
+     */
+    public function copy(string $root, string $source, string $destinationDirectory): string
+    {
+        $root = $this->normalizeRoot($root);
+        $source = $this->normalizeRelative($source);
+        $destinationDirectory = $this->normalizeRelative($destinationDirectory);
+
+        if ($source === '') {
+            throw new RuntimeException('The root directory cannot be copied.');
+        }
+
+        $this->assertEditable($source);
+
+        $sourcePath = $this->resolve($root, $source);
+        $destinationPath = $this->resolve($root, $destinationDirectory);
+
+        if (! is_dir($destinationPath)) {
+            throw new RuntimeException('The destination is not a folder.');
+        }
+
+        if (is_link($sourcePath)) {
+            throw new RuntimeException('Symlinks cannot be copied.');
+        }
+
+        if (is_dir($sourcePath) && $this->isWithin($destinationPath, $sourcePath)) {
+            throw new RuntimeException('A folder cannot be copied into itself.');
+        }
+
+        $name = basename($source);
+        $target = $this->uniqueCopyTarget($destinationPath, $name, is_dir($sourcePath));
+        $targetRelative = $this->join($destinationDirectory, basename($target));
+
+        $this->assertEditable($targetRelative);
+
+        if (! $this->copyAbsolute($sourcePath, $target)) {
+            throw new RuntimeException('Could not copy '.$source.'. Check the permissions.');
+        }
+
+        return $targetRelative;
+    }
+
+    /**
+     * Moves a file or folder into a directory inside the root.
+     */
+    public function move(string $root, string $source, string $destinationDirectory): string
+    {
+        $root = $this->normalizeRoot($root);
+        $source = $this->normalizeRelative($source);
+        $destinationDirectory = $this->normalizeRelative($destinationDirectory);
+
+        if ($source === '') {
+            throw new RuntimeException('The root directory cannot be moved.');
+        }
+
+        $this->assertEditable($source);
+
+        $sourcePath = $this->resolve($root, $source);
+        $destinationPath = $this->resolve($root, $destinationDirectory);
+
+        if (! is_dir($destinationPath)) {
+            throw new RuntimeException('The destination is not a folder.');
+        }
+
+        if (is_link($sourcePath)) {
+            throw new RuntimeException('Symlinks cannot be moved.');
+        }
+
+        if (is_dir($sourcePath) && $this->isWithin($destinationPath, $sourcePath)) {
+            throw new RuntimeException('A folder cannot be moved into itself.');
+        }
+
+        if (dirname($sourcePath) === $destinationPath) {
+            throw new RuntimeException(basename($source).' is already in that folder.');
+        }
+
+        $target = $destinationPath.DIRECTORY_SEPARATOR.basename($source);
+        $targetRelative = $this->join($destinationDirectory, basename($source));
+
+        $this->assertEditable($targetRelative);
+
+        if (file_exists($target) || is_link($target)) {
+            throw new RuntimeException(basename($source).' already exists in the destination.');
+        }
+
+        if (! $this->moveAbsolute($sourcePath, $target)) {
+            throw new RuntimeException('Could not move '.$source.'. Check the permissions.');
+        }
+
+        return $targetRelative;
+    }
+
+    /**
      * Moves an item into the trash directory and records how to restore it.
      */
     public function trash(string $root, string $relative): string
@@ -312,7 +407,7 @@ class FileManager
 
         $this->ensureDirectory(dirname($payload));
 
-        if (! $this->move($source, $payload)) {
+        if (! $this->moveAbsolute($source, $payload)) {
             throw new RuntimeException('Could not move the item to the trash. Check its permissions.');
         }
 
@@ -404,7 +499,7 @@ class FileManager
             throw new RuntimeException('Something already exists at '.$targetRelative.'. Rename or remove it first.');
         }
 
-        if (! $this->move($payload, $target)) {
+        if (! $this->moveAbsolute($payload, $target)) {
             throw new RuntimeException('Could not restore the item. Check the folder permissions.');
         }
 
@@ -896,6 +991,57 @@ class FileManager
         }
     }
 
+    private function uniqueCopyTarget(string $directory, string $name, bool $isDirectory): string
+    {
+        $target = $directory.DIRECTORY_SEPARATOR.$name;
+
+        if (! file_exists($target) && ! is_link($target)) {
+            return $target;
+        }
+
+        $extension = $isDirectory ? '' : (string) pathinfo($name, PATHINFO_EXTENSION);
+        $base = $isDirectory ? $name : pathinfo($name, PATHINFO_FILENAME);
+        $suffix = $isDirectory ? ' copy' : ' (copy)';
+
+        for ($attempt = 1; $attempt <= 100; $attempt++) {
+            $candidateName = $base.$suffix.($attempt > 1 ? ' '.$attempt : '').($extension !== '' ? '.'.$extension : '');
+            $candidate = $directory.DIRECTORY_SEPARATOR.$candidateName;
+
+            if (! file_exists($candidate) && ! is_link($candidate)) {
+                return $candidate;
+            }
+        }
+
+        throw new RuntimeException('Could not find a free name for the copy.');
+    }
+
+    private function copyAbsolute(string $source, string $target): bool
+    {
+        if (is_file($source)) {
+            return @copy($source, $target);
+        }
+
+        if (! is_dir($source)) {
+            return false;
+        }
+
+        if (! @mkdir($target, 0755) && ! is_dir($target)) {
+            return false;
+        }
+
+        foreach (scandir($source) ?: [] as $name) {
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+
+            if (! $this->copyAbsolute($source.DIRECTORY_SEPARATOR.$name, $target.DIRECTORY_SEPARATOR.$name)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private function deleteAbsolute(string $path): void
     {
         if (is_link($path) || is_file($path)) {
@@ -910,7 +1056,7 @@ class FileManager
     /**
      * Moves a file or folder, falling back to copy + delete across filesystems.
      */
-    private function move(string $source, string $target): bool
+    private function moveAbsolute(string $source, string $target): bool
     {
         if (@rename($source, $target)) {
             return true;
@@ -935,7 +1081,7 @@ class FileManager
                 continue;
             }
 
-            if (! $this->move($source.DIRECTORY_SEPARATOR.$name, $target.DIRECTORY_SEPARATOR.$name)) {
+            if (! $this->moveAbsolute($source.DIRECTORY_SEPARATOR.$name, $target.DIRECTORY_SEPARATOR.$name)) {
                 return false;
             }
         }

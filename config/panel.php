@@ -51,6 +51,52 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Log Viewer Directories
+    |--------------------------------------------------------------------------
+    |
+    | Directories whose *.log files are listed in the Log viewer page. Every
+    | file is served only when it resolves inside one of these directories.
+    |
+    */
+
+    'log_viewer_paths' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('LOG_VIEWER_PATHS', '')),
+    ))),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Caddy Configuration Editor
+    |--------------------------------------------------------------------------
+    |
+    | The directory browsed by the Caddy config page and where drafts wait for
+    | the root-owned panel-caddy helper. The panel never writes /etc directly;
+    | it queues changes and the caddy:apply scheduler command installs them.
+    |
+    */
+
+    'caddy_config_path' => (string) env('CADDY_CONFIG_PATH', '/etc/caddy'),
+
+    'caddy_drafts_path' => (string) env('CADDY_DRAFTS_PATH', storage_path('app/caddy-drafts')),
+
+    /*
+    |--------------------------------------------------------------------------
+    | File Manager Upload Limit
+    |--------------------------------------------------------------------------
+    |
+    | Largest single file the File Manager accepts, in kilobytes. This value is
+    | also used for Livewire's temporary upload rule (config/livewire.php) so
+    | both stages agree; a mismatch makes the browser drop the file silently
+    | and the page then reports "The uploads field is required".
+    |
+    | PHP's upload_max_filesize and post_max_size must be at least this large.
+    |
+    */
+
+    'file_manager_upload_max_kb' => (int) env('FILE_MANAGER_MAX_UPLOAD_KB', 51200),
+
+    /*
+    |--------------------------------------------------------------------------
     | File Manager Trash
     |--------------------------------------------------------------------------
     |

@@ -264,6 +264,60 @@ class FileManagerTest extends TestCase
         $this->files->extract($this->root, 'evil.zip');
     }
 
+    public function test_it_copies_files_and_folders_with_a_unique_name_in_the_same_folder(): void
+    {
+        $this->files->createDirectory($this->root, 'docs');
+        file_put_contents($this->root.'/docs/a.txt', 'one');
+        $this->files->createDirectory($this->root, 'backup');
+
+        $this->assertSame('backup/docs', $this->files->copy($this->root, 'docs', 'backup'));
+        $this->assertSame('one', file_get_contents($this->root.'/backup/docs/a.txt'));
+
+        $this->assertSame('docs copy', $this->files->copy($this->root, 'docs', ''));
+        $this->assertSame('docs copy 2', $this->files->copy($this->root, 'docs', ''));
+        $this->assertFileExists($this->root.'/docs copy/a.txt');
+
+        file_put_contents($this->root.'/doc.txt', 'hello');
+        $this->assertSame('doc (copy).txt', $this->files->copy($this->root, 'doc.txt', ''));
+    }
+
+    public function test_it_moves_items_between_folders_and_refuses_invalid_targets(): void
+    {
+        $this->files->createDirectory($this->root, 'source');
+        $this->files->createDirectory($this->root, 'target');
+        file_put_contents($this->root.'/source/notes.txt', 'move me');
+
+        $this->assertSame('target/notes.txt', $this->files->move($this->root, 'source/notes.txt', 'target'));
+        $this->assertFileExists($this->root.'/target/notes.txt');
+        $this->assertFileDoesNotExist($this->root.'/source/notes.txt');
+
+        foreach ([
+            fn () => $this->files->move($this->root, 'target/notes.txt', 'target'),
+            fn () => $this->files->move($this->root, 'target', 'target'),
+            fn () => $this->files->move($this->root, 'target', ''),
+            fn () => $this->files->copy($this->root, 'target', 'target'),
+        ] as $operation) {
+            try {
+                $operation();
+                $this->fail('The invalid transfer should have been rejected.');
+            } catch (RuntimeException $exception) {
+                $this->assertNotSame('', $exception->getMessage());
+            }
+        }
+
+        $this->assertFileExists($this->root.'/target/notes.txt');
+    }
+
+    public function test_protected_paths_cannot_be_copied(): void
+    {
+        file_put_contents($this->root.'/.env', 'SECRET=1');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('protected');
+
+        $this->files->copy($this->root, '.env', '');
+    }
+
     public function test_it_uploads_a_file_into_the_current_folder(): void
     {
         $this->files->createDirectory($this->root, 'uploads');

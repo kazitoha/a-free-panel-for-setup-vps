@@ -70,6 +70,107 @@
                 </p>
             </section>
 
+            {{-- Selection toolbar ---------------------------------------------- --}}
+            <section class="panel-card panel-card--padded panel-stack--tight">
+                <div class="panel-row">
+                    <div class="fm-grow">
+                        <p class="panel-label">
+                            Selection
+                            <span class="panel-dim" wire:loading.remove wire:target="selectAll,clearSelection">
+                                — {{ count($selected) }} selected
+                            </span>
+                        </p>
+                        <p class="panel-subtle">
+                            Tick items in the list, then zip, move, copy or delete them together.
+                            Protected items cannot be selected.
+                        </p>
+                    </div>
+
+                    <div class="panel-actions">
+                        <button type="button" wire:click="selectAll" class="btn btn-secondary">
+                            Select all
+                        </button>
+                    </div>
+                </div>
+
+                @if ($selected !== [])
+                    <div class="panel-actions">
+                        <button type="button"
+                                wire:click="bulkZip"
+                                wire:loading.attr="disabled"
+                                class="btn btn-secondary">
+                            Zip selection
+                        </button>
+                        <button type="button"
+                                wire:click="beginTransfer('copy')"
+                                class="btn btn-secondary">
+                            Copy to…
+                        </button>
+                        <button type="button"
+                                wire:click="beginTransfer('move')"
+                                class="btn btn-secondary">
+                            Move to…
+                        </button>
+                        <button type="button"
+                                wire:click="bulkTrash"
+                                wire:confirm="Move {{ count($selected) }} selected item(s) to the trash?"
+                                wire:loading.attr="disabled"
+                                class="btn btn-danger">
+                            Delete
+                        </button>
+                        <button type="button" wire:click="clearSelection" class="btn btn-secondary">
+                            Clear
+                        </button>
+                    </div>
+                @endif
+
+                @if ($transferAction !== null)
+                    <div class="fm-transfer">
+                        <div class="panel-row">
+                            <div class="fm-grow">
+                                <p class="panel-label">
+                                    {{ $transferAction === 'move' ? 'Move' : 'Copy' }}
+                                    {{ count($selected) }} item(s) into
+                                </p>
+                                <p class="panel-mono">
+                                    {{ $destinationPath === '' ? '/' : $destinationPath.'/' }}
+                                </p>
+                            </div>
+
+                            <div class="panel-actions">
+                                <button type="button"
+                                        wire:click="confirmTransfer"
+                                        wire:loading.attr="disabled"
+                                        class="btn btn-primary">
+                                    {{ $transferAction === 'move' ? 'Move here' : 'Copy here' }}
+                                </button>
+                                <button type="button" wire:click="cancelTransfer" class="btn btn-secondary">
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="fm-actions">
+                            @if ($destinationPath !== '')
+                                <button type="button" wire:click="destinationUp" class="fm-chip fm-chip--button">
+                                    ← Up
+                                </button>
+                            @endif
+
+                            @forelse ($destinationFolders as $folder)
+                                <button type="button"
+                                        wire:click="browseDestination(@js($folder['path']))"
+                                        class="fm-chip fm-chip--button">
+                                    {{ $folder['name'] }}/
+                                </button>
+                            @empty
+                                <span class="panel-subtle">No subfolders here — use this folder or go up.</span>
+                            @endforelse
+                        </div>
+                    </div>
+                @endif
+            </section>
+
             {{-- Create + upload ------------------------------------------------ --}}
             <div class="panel-grid-2">
                 <section class="panel-card panel-card--padded panel-stack--tight">
@@ -109,19 +210,43 @@
                     </div>
                 </section>
 
-                <section class="panel-card panel-card--padded panel-stack--tight">
+                @php($uploadMaxKb = (int) config('panel.file_manager_upload_max_kb'))
+                @php($uploadMaxMb = (int) floor($uploadMaxKb / 1024))
+
+                <section class="panel-card panel-card--padded panel-stack--tight"
+                         x-data="{
+                             maxKb: {{ $uploadMaxKb }},
+                             sizeError: '',
+                             checkSizes(event) {
+                                 this.sizeError = '';
+
+                                 const limit = this.maxKb * 1024;
+                                 const tooBig = Array.from(event.target.files).filter((file) => file.size > limit);
+
+                                 if (tooBig.length > 0) {
+                                     this.sizeError = tooBig
+                                         .map((file) => file.name + ' is ' + (file.size / 1048576).toFixed(1) + ' MB')
+                                         .join(', ') + ' — the limit is {{ $uploadMaxMb }} MB per file.';
+                                     event.target.value = '';
+                                 }
+                             }
+                         }">
                     <div>
                         <h2 class="panel-title">Upload</h2>
                         <p class="panel-subtle">
-                            Files go into the current folder. Maximum 12 MB per file.
+                            Files go into the current folder. Maximum {{ $uploadMaxMb }} MB per file.
                         </p>
                     </div>
 
                     <input type="file"
                            wire:model="uploads"
                            multiple
+                           x-on:change="checkSizes($event)"
+                           x-on:livewire-upload-error="sizeError = 'The upload failed on the server. Check the PHP upload limits (upload_max_filesize / post_max_size).'"
                            class="fm-file-input"
                            aria-label="Files to upload">
+
+                    <p class="panel-text-danger" x-show="sizeError" x-cloak x-text="sizeError"></p>
 
                     <div wire:loading wire:target="uploads" class="panel-subtle">
                         Uploading… <span wire:loading.delay class="panel-dim">(large files take a moment)</span>
@@ -241,6 +366,7 @@
                     <table class="panel-table">
                         <thead>
                             <tr>
+                                <th class="fm-check-col"><span class="sr-only">Select</span></th>
                                 <th>Name</th>
                                 <th>Size</th>
                                 <th>Modified</th>
@@ -250,7 +376,7 @@
                         <tbody>
                             @if ($path !== '')
                                 <tr>
-                                    <td colspan="4">
+                                    <td colspan="5">
                                         <div class="panel-row">
                                             <button type="button" wire:click="goUp" class="fm-link">
                                                 ← Parent directory
@@ -268,6 +394,15 @@
 
                             @forelse ($entries as $entry)
                                 <tr wire:key="fm-{{ md5($entry['path']) }}">
+                                    <td class="fm-check-col">
+                                        @unless ($entry['protected'])
+                                            <input type="checkbox"
+                                                   class="fm-checkbox"
+                                                   value="{{ $entry['path'] }}"
+                                                   wire:model.live="selected"
+                                                   aria-label="Select {{ $entry['name'] }}">
+                                        @endunless
+                                    </td>
                                     <td>
                                         <div class="fm-name">
                                             <x-filament::icon
@@ -388,7 +523,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="4" class="panel-table-empty">
+                                    <td colspan="5" class="panel-table-empty">
                                         This folder is empty.
                                     </td>
                                 </tr>
@@ -429,12 +564,18 @@
                         <p class="panel-text-danger">{{ $message }}</p>
                     @enderror
 
-                    <textarea class="fm-editor"
-                              rows="24"
-                              spellcheck="false"
-                              autocomplete="off"
-                              wire:model="editorContents"
-                              aria-label="Contents of {{ $editorPath }}"></textarea>
+                    <div class="fm-editor-shell"
+                         wire:ignore
+                         x-data="fileEditor({ property: 'editorContents', language: @js($this->editorLanguage()), saveEvent: 'saveFile' })">
+                        <div x-ref="mount" class="fm-codemirror"></div>
+                        <textarea x-ref="textarea"
+                                  class="fm-editor"
+                                  rows="24"
+                                  spellcheck="false"
+                                  autocomplete="off"
+                                  wire:model="editorContents"
+                                  aria-label="Contents of {{ $editorPath }}">{{ $editorContents }}</textarea>
+                    </div>
                 </section>
             @endif
         @endif

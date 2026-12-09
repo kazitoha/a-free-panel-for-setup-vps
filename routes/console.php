@@ -13,6 +13,7 @@ Schedule::command('ports:check')->everyMinute()->withoutOverlapping(10);
 Schedule::command('updates:check')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('updates:run')->everyMinute()->withoutOverlapping();
 Schedule::command('backups:run')->everyMinute()->withoutOverlapping(1800);
+Schedule::command('caddy:apply')->everyMinute()->withoutOverlapping();
 Schedule::command('backups:run --scheduled')
     ->dailyAt('02:00')
     ->timezone(config('app.timezone'))

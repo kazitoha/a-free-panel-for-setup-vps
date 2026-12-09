@@ -1,0 +1,3 @@
+# The panel may call only the restricted Caddy config applier. The helper
+# validates both arguments (draft and target) before touching /etc/caddy.
+www-data ALL=(root) NOPASSWD: /usr/local/bin/panel-caddy apply *

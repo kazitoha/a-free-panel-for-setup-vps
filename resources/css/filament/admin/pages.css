@@ -293,6 +293,22 @@
     @apply whitespace-nowrap;
 }
 
+.fm-check-col {
+    @apply w-10;
+}
+
+.fm-checkbox {
+    @apply size-4 cursor-pointer rounded border-gray-300 text-primary-600 shadow-sm focus:ring-primary-500;
+}
+
+.fm-transfer {
+    @apply space-y-3 rounded-lg border border-primary-500/20 bg-primary-500/5 p-3;
+}
+
+.fm-chip--button {
+    @apply cursor-pointer hover:bg-gray-200 dark:hover:bg-white/20;
+}
+
 .fm-badge {
     @apply rounded-full bg-warning-500/10 px-2 py-0.5 text-[0.65rem] font-semibold tracking-wide text-warning-700 uppercase dark:text-warning-400;
 }
@@ -311,4 +327,70 @@
 
 .fm-editor {
     @apply w-full rounded-lg border border-gray-300 bg-white p-3 font-mono text-xs leading-relaxed text-gray-900 shadow-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 dark:border-white/10 dark:bg-gray-950 dark:text-gray-100;
+}
+
+/* Log viewer ------------------------------------------------------------ */
+.fm-log-controls {
+    @apply grid gap-3 sm:grid-cols-2 xl:grid-cols-4;
+}
+
+.fm-log-list {
+    @apply divide-y divide-gray-950/5 dark:divide-white/10;
+}
+
+.fm-log-entry {
+    @apply px-4 py-3;
+}
+
+.fm-log-entry-head {
+    @apply flex items-center gap-2;
+}
+
+.fm-log-message {
+    @apply mt-1 overflow-x-auto font-mono text-xs break-words whitespace-pre-wrap text-gray-700 dark:text-gray-300;
+}
+
+.fm-log-empty {
+    @apply px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400;
+}
+
+.fm-level {
+    @apply rounded px-1.5 py-0.5 text-[0.65rem] font-semibold tracking-wide;
+}
+
+.fm-level--danger {
+    @apply bg-danger-500/10 text-danger-600 dark:text-danger-400;
+}
+
+.fm-level--warning {
+    @apply bg-warning-500/10 text-warning-600 dark:text-warning-400;
+}
+
+.fm-level--info {
+    @apply bg-info-500/10 text-info-600 dark:text-info-400;
+}
+
+.fm-level--gray {
+    @apply bg-gray-500/10 text-gray-600 dark:text-gray-300;
+}
+
+/* CodeMirror shell ------------------------------------------------------ */
+.fm-editor-shell {
+    @apply overflow-hidden rounded-lg border border-gray-300 bg-white shadow-sm dark:border-white/10 dark:bg-gray-950;
+}
+
+.fm-editor-shell .fm-editor {
+    @apply min-h-[24rem] w-full border-0 shadow-none focus:ring-0;
+}
+
+.fm-codemirror {
+    @apply min-h-[24rem] max-h-[70vh] overflow-auto text-gray-900 dark:text-gray-100;
+}
+
+.fm-codemirror .cm-editor {
+    @apply max-h-[70vh];
+}
+
+.fm-codemirror .cm-scroller {
+    @apply overflow-auto;
 }

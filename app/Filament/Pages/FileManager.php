@@ -74,6 +74,20 @@ class FileManager extends Page
      */
     public array $trashItems = [];
 
+    /**
+     * @var list<string>
+     */
+    public array $selected = [];
+
+    public ?string $transferAction = null;
+
+    public string $destinationPath = '';
+
+    /**
+     * @var list<array{name: string, path: string}>
+     */
+    public array $destinationFolders = [];
+
     public function mount(FileManagerService $files): void
     {
         $this->roots = $files->roots();
@@ -87,6 +101,7 @@ class FileManager extends Page
     {
         $this->path = '';
         $this->closeEditor();
+        $this->resetSelection();
         $this->refreshEntries($files);
     }
 
@@ -99,6 +114,7 @@ class FileManager extends Page
     {
         $this->path = $path;
         $this->cancelRename();
+        $this->resetSelection();
         $this->refreshEntries($files);
     }
 
@@ -183,7 +199,7 @@ class FileManager extends Page
     {
         $this->validate([
             'uploads' => ['required', 'array', 'min:1'],
-            'uploads.*' => ['file', 'max:12800'],
+            'uploads.*' => ['file', 'max:'.(int) config('panel.file_manager_upload_max_kb')],
         ]);
 
         $saved = [];
@@ -357,6 +373,158 @@ class FileManager extends Page
         $this->deleteItem($entry['path'], $files);
     }
 
+    public function selectAll(FileManagerService $files): void
+    {
+        $this->refreshEntries($files);
+
+        $this->selected = array_values(array_map(
+            fn (array $entry): string => $entry['path'],
+            array_filter($this->entries, fn (array $entry): bool => ! $entry['protected']),
+        ));
+    }
+
+    public function clearSelection(): void
+    {
+        $this->resetSelection();
+    }
+
+    public function beginTransfer(string $action, FileManagerService $files): void
+    {
+        if ($this->selected === []) {
+            Notification::make()
+                ->title('Select at least one item first')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        if (! in_array($action, ['move', 'copy'], true)) {
+            return;
+        }
+
+        $this->transferAction = $action;
+        $this->destinationPath = $this->path;
+        $this->refreshDestinationFolders($files);
+    }
+
+    public function cancelTransfer(): void
+    {
+        $this->transferAction = null;
+        $this->destinationPath = '';
+        $this->destinationFolders = [];
+    }
+
+    public function browseDestination(string $path, FileManagerService $files): void
+    {
+        $this->destinationPath = $path;
+        $this->refreshDestinationFolders($files);
+    }
+
+    public function destinationUp(FileManagerService $files): void
+    {
+        $this->destinationPath = $files->parentDirectory($this->destinationPath);
+        $this->refreshDestinationFolders($files);
+    }
+
+    public function confirmTransfer(FileManagerService $files): void
+    {
+        $action = $this->transferAction;
+
+        if ($action === null) {
+            return;
+        }
+
+        $done = 0;
+        $errors = [];
+
+        foreach ($this->selected as $path) {
+            try {
+                $action === 'move'
+                    ? $files->move($this->root, $path, $this->destinationPath)
+                    : $files->copy($this->root, $path, $this->destinationPath);
+
+                $done++;
+            } catch (Throwable $exception) {
+                $errors[] = basename($path).': '.$exception->getMessage();
+            }
+        }
+
+        $this->refreshEntries($files);
+        $this->resetSelection();
+
+        if ($errors !== []) {
+            Notification::make()
+                ->title($done === 0 ? 'Transfer failed' : $done.' moved or copied, some failed')
+                ->body(implode("\n", $errors))
+                ->danger()
+                ->send();
+        }
+
+        if ($done > 0) {
+            Notification::make()
+                ->title($done.' '.Str::plural('item', $done).($action === 'move' ? ' moved' : ' copied'))
+                ->body('Destination: '.($this->destinationPath === '' ? '/' : $this->destinationPath))
+                ->success()
+                ->send();
+        }
+
+        $this->cancelTransfer();
+    }
+
+    public function bulkTrash(FileManagerService $files): void
+    {
+        if ($this->selected === []) {
+            return;
+        }
+
+        $done = 0;
+        $errors = [];
+
+        foreach ($this->selected as $path) {
+            try {
+                $files->trash($this->root, $path);
+                $done++;
+            } catch (Throwable $exception) {
+                $errors[] = basename($path).': '.$exception->getMessage();
+            }
+        }
+
+        if ($this->editorPath !== '' && in_array($this->editorPath, $this->selected, true)) {
+            $this->closeEditor();
+        }
+
+        $this->refreshEntries($files);
+        $this->refreshTrash($files);
+        $this->resetSelection();
+
+        if ($errors !== []) {
+            Notification::make()
+                ->title($done === 0 ? 'Nothing was deleted' : $done.' moved to trash, some failed')
+                ->body(implode("\n", $errors))
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title($done.' '.Str::plural('item', $done).' moved to trash')
+            ->success()
+            ->send();
+    }
+
+    public function bulkZip(FileManagerService $files): ?BinaryFileResponse
+    {
+        if ($this->selected === []) {
+            return null;
+        }
+
+        $name = basename($this->path) ?: basename($this->root);
+
+        return $this->zipPaths($files, $this->selected, $name.'-selection');
+    }
+
     public function download(string $path, FileManagerService $files): BinaryFileResponse
     {
         $absolutePath = $files->resolve($this->root, $path);
@@ -509,6 +677,19 @@ class FileManager extends Page
         return implode('/', array_slice($this->breadcrumbs(), 0, $index + 1));
     }
 
+    public function editorLanguage(): string
+    {
+        return match (strtolower(pathinfo($this->editorPath, PATHINFO_EXTENSION))) {
+            'php', 'phtml' => 'php',
+            'js', 'mjs', 'cjs', 'ts' => 'javascript',
+            'css' => 'css',
+            'html', 'htm' => 'html',
+            'json' => 'json',
+            'md', 'markdown' => 'markdown',
+            default => 'text',
+        };
+    }
+
     public function directorySize(): string
     {
         $files = array_filter($this->entries, fn (array $entry): bool => ! $entry['is_directory']);
@@ -534,6 +715,28 @@ class FileManager extends Page
         return response()
             ->download($archive, trim($downloadName, '-').'.zip')
             ->deleteFileAfterSend(true);
+    }
+
+    private function resetSelection(): void
+    {
+        $this->selected = [];
+        $this->cancelTransfer();
+    }
+
+    private function refreshDestinationFolders(FileManagerService $files): void
+    {
+        try {
+            $this->destinationFolders = array_values(array_map(
+                fn (array $entry): array => ['name' => $entry['name'], 'path' => $entry['path']],
+                array_filter(
+                    $files->entries($this->root, $this->destinationPath, false),
+                    fn (array $entry): bool => $entry['is_directory'],
+                ),
+            ));
+        } catch (Throwable $exception) {
+            $this->destinationFolders = [];
+            $this->notifyError($exception);
+        }
     }
 
     private function refreshEntries(FileManagerService $files): void

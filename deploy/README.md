@@ -155,3 +155,24 @@ sudo -u www-data sudo -n /usr/local/bin/panel-firewall status       # → JSON U
 Audit trail: `journalctl -t panel-upgrade` and the `package_updates` table for
 upgrades; `journalctl -t panel-firewall` and `firewall_rule_changes` for port
 changes (Server → Ports in the panel).
+
+## Install the Caddy config helper
+
+Server → Caddy config (read, queue changes) needs a root-owned helper; the panel
+never writes `/etc/caddy` itself. The `caddy:apply` scheduler command validates,
+backs up, installs and reloads every queued change.
+
+```bash
+scp deploy/panel-caddy deploy/panel-caddy.sudoers root@103.159.2.229:/tmp/
+ssh root@103.159.2.229 '
+    install -o root -g root -m 0755 /tmp/panel-caddy /usr/local/bin/panel-caddy
+    visudo -cf /tmp/panel-caddy.sudoers
+    install -o root -g root -m 0440 /tmp/panel-caddy.sudoers /etc/sudoers.d/panel-caddy
+    visudo -cf /etc/sudoers.d/panel-caddy
+'
+sudo -u www-data sudo -n /usr/local/bin/panel-caddy apply /tmp/draft.caddy /etc/caddy/Caddyfile  # → JSON
+```
+
+Backups land in `/etc/caddy/backups/<UTC timestamp>/` and are pruned after 30
+days. Failures restore the previous file, and validation output is shown in
+Server → Caddy config.

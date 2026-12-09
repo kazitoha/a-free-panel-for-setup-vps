@@ -765,7 +765,7 @@ fi
 # ---------------------------------------------------------------- helpers ---
 step "Installing privileged helpers"
 
-for helper in panel-upgrade panel-firewall; do
+for helper in panel-upgrade panel-firewall panel-caddy; do
     [[ -f "$APP_DIR/deploy/$helper" ]] || continue
     install -o root -g root -m 0755 "$APP_DIR/deploy/$helper" "/usr/local/bin/$helper"
     ok "Installed /usr/local/bin/$helper"
@@ -777,7 +777,7 @@ if [[ -f "$APP_DIR/deploy/panel-upgrade.allowlist" && ! -f /etc/panel-upgrade.al
     ok "Installed /etc/panel-upgrade.allowlist"
 fi
 
-for sudoers in panel-sudoers panel-firewall.sudoers; do
+for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers; do
     [[ -f "$APP_DIR/deploy/$sudoers" ]] || continue
     if visudo -cf "$APP_DIR/deploy/$sudoers" >/dev/null 2>&1; then
         install -o root -g root -m 0440 "$APP_DIR/deploy/$sudoers" "/etc/sudoers.d/${sudoers%.sudoers}"
@@ -1106,7 +1106,9 @@ ${site_addr} {
     handle {
         root * ${APP_DIR}/public
         php_fastcgi unix//run/php/php${PHP_VER}-fpm.sock
-        file_server
+        file_server {
+            hide .*
+        }
     }
 }
 CADDYEOF
@@ -1116,7 +1118,9 @@ ${site_addr} {
     encode zstd gzip
     root * ${APP_DIR}/public
     php_fastcgi unix//run/php/php${PHP_VER}-fpm.sock
-    file_server
+    file_server {
+        hide .*
+    }
 }
 CADDYEOF
 fi
