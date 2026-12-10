@@ -11,6 +11,8 @@
 #   - `phpmyadmin-check`: print the installed and the latest release version
 #   - `phpmyadmin <version>`: download that official release, verify its
 #     SHA-256 checksum, keep config.inc.php and swap the install directory
+#   - `php-versions`: list installed PHP series (e.g. 8.4)
+#   - `php-install <8.x>`: install a PHP series with common extensions
 # Every call is logged to syslog under the "panel-upgrade" tag.
 set -u
 
@@ -19,7 +21,7 @@ PMA_DIR="/var/www/phpmyadmin"
 PMA_VERSION_URL="https://www.phpmyadmin.net/home_page/version.json"
 
 usage() {
-    echo "usage: panel-upgrade refresh | upgrade <package> | phpmyadmin-check | phpmyadmin <version>" >&2
+    echo "usage: panel-upgrade refresh | upgrade <package> | phpmyadmin-check | phpmyadmin <version> | php-versions | php-install <8.x>" >&2
     exit 2
 }
 
@@ -42,6 +44,62 @@ pma_reload_fpm() {
         systemctl reload "php${version}-fpm" >/dev/null 2>&1 && return 0
     done
     return 1
+}
+
+php_versions() {
+    local dir version
+    for dir in /etc/php/*/; do
+        [ -d "$dir" ] || continue
+        version="$(basename "$dir")"
+        if printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+$'; then
+            echo "$version"
+        fi
+    done | sort -V
+}
+
+php_install() {
+    local version="${1:-}"
+    case "$version" in
+        8.[0-9]|8.[0-9][0-9]) ;;
+        *)
+            echo "invalid PHP version (expected like 8.4 or 8.6)" >&2
+            exit 2
+            ;;
+    esac
+
+    logger -t panel-upgrade "php-install ${version} requested by ${SUDO_USER:-unknown}"
+
+    local packages=(
+        "php${version}-bcmath"
+        "php${version}-cli"
+        "php${version}-common"
+        "php${version}-curl"
+        "php${version}-fpm"
+        "php${version}-gd"
+        "php${version}-intl"
+        "php${version}-mbstring"
+        "php${version}-mysql"
+        "php${version}-opcache"
+        "php${version}-readline"
+        "php${version}-sqlite3"
+        "php${version}-xml"
+        "php${version}-zip"
+    )
+
+    DEBIAN_FRONTEND=noninteractive apt-get update -q
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "${packages[@]}"
+
+    systemctl enable --now "php${version}-fpm" >/dev/null 2>&1 || true
+    systemctl start "php${version}-fpm" >/dev/null 2>&1 || true
+
+    if systemctl is-active --quiet "php${version}-fpm"; then
+        echo "php${version}-fpm is active"
+    else
+        echo "php${version}-fpm installed but not active; check: systemctl status php${version}-fpm" >&2
+        exit 5
+    fi
+
+    echo "PHP ${version} installed"
 }
 
 pma_update() {
@@ -180,6 +238,12 @@ case "${1:-}" in
         ;;
     phpmyadmin)
         pma_update "${2:-}"
+        ;;
+    php-versions)
+        php_versions
+        ;;
+    php-install)
+        php_install "${2:-}"
         ;;
     *)
         usage

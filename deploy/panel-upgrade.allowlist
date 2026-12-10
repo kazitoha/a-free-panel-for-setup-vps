@@ -1,7 +1,8 @@
 # Packages the panel may upgrade, one name or shell-glob pattern per line.
 # Edit this file on the server (/etc/panel-upgrade.allowlist); root only.
 caddy
-php8.4-*
+php8.[0-9]-*
+php8.[0-9][0-9]-*
 php-common
 mysql-server
 mysql-server-*

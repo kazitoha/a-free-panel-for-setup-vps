@@ -116,6 +116,23 @@ class PackageUpdatesTest extends TestCase
         $this->assertStringContainsString('cannot be upgraded from the panel', $result['output']);
     }
 
+    public function test_php_series_install_uses_the_agent(): void
+    {
+        $this->writeAgent();
+
+        $this->assertTrue($this->service()->isAllowedPhpSeries('8.6'));
+        $this->assertFalse($this->service()->isAllowedPhpSeries('8.6.1'));
+        $this->assertFalse($this->service()->isAllowedPhpSeries('7.4'));
+        $this->assertSame(['php-install', '8.6'], $this->service()->agentArguments('php8.6'));
+    }
+
+    public function test_it_parses_installed_php_versions(): void
+    {
+        $versions = $this->service()->parsePhpVersions("8.3\n8.4\nnot-a-version\n8.2\n");
+
+        $this->assertSame(['8.2', '8.3', '8.4'], $versions);
+    }
+
     private function service(): PackageUpdates
     {
         return app(PackageUpdates::class);

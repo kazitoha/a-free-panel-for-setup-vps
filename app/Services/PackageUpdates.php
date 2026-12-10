@@ -120,6 +120,10 @@ class PackageUpdates
             return $latest === null ? null : ['phpmyadmin', $latest];
         }
 
+        if (preg_match('/^php(8\.(?:[0-9]|[1-9][0-9]))$/', $package, $matches)) {
+            return ['php-install', $matches[1]];
+        }
+
         if (! preg_match('/^[a-z0-9][a-z0-9+.-]*$/', $package)) {
             return null;
         }
@@ -134,6 +138,35 @@ class PackageUpdates
     public function canUpgrade(string $package): bool
     {
         return $this->agentAvailable() && $this->agentArguments($package) !== null;
+    }
+
+    /**
+     * Queue a PHP series install as a package-updates job (runs via CLI).
+     */
+    public function queuePhpInstall(string $version, string $requestedBy): string
+    {
+        if (! $this->isAllowedPhpSeries($version)) {
+            return 'invalid';
+        }
+
+        $package = 'php'.$version;
+
+        $pending = PackageUpdate::query()
+            ->whereIn('status', ['requested', 'running'])
+            ->where('package', $package)
+            ->exists();
+
+        if ($pending) {
+            return 'pending';
+        }
+
+        PackageUpdate::create([
+            'package' => $package,
+            'requested_by' => $requestedBy,
+            'status' => 'requested',
+        ]);
+
+        return 'queued';
     }
 
     /**
@@ -252,6 +285,100 @@ class PackageUpdates
             'current' => $current,
             'new' => $latest,
         ]];
+    }
+
+    /**
+     * Installed PHP series (e.g. ["8.3", "8.4"]) reported by the agent.
+     * Falls back to scanning /etc/php on the local CLI when the agent is absent.
+     *
+     * @return list<string>
+     */
+    public function phpVersions(): array
+    {
+        $versions = [];
+
+        if ($this->agentAvailable()) {
+            $result = $this->runAgent('php-versions');
+
+            if ($result['ok']) {
+                $versions = $this->parsePhpVersions($result['output']);
+            }
+        }
+
+        if ($versions === [] && is_dir('/etc/php')) {
+            $versions = $this->parsePhpVersions(implode('
+', scandir('/etc/php') ?: []));
+        }
+
+        $current = $this->currentPhpSeries();
+
+        if ($current !== null && ! in_array($current, $versions, true)) {
+            $versions[] = $current;
+            sort($versions, SORT_NATURAL);
+        }
+
+        return array_values($versions);
+    }
+
+    /**
+     * Install a PHP series (8.x) with common extensions via the agent.
+     *
+     * @return array{ok: bool, exit_code: ?int, output: string}
+     */
+    public function installPhp(string $version): array
+    {
+        if (! $this->isAllowedPhpSeries($version)) {
+            return ['ok' => false, 'exit_code' => null, 'output' => "Invalid PHP version: {$version}"];
+        }
+
+        if (! $this->agentAvailable()) {
+            return [
+                'ok' => false,
+                'exit_code' => null,
+                'output' => 'The '.$this->agent().' agent is not installed on this server (see deploy/panel-upgrade in the repo).',
+            ];
+        }
+
+        $result = $this->runAgent('php-install '.escapeshellarg($version));
+
+        if ($result['ok']) {
+            $this->checkIndex();
+        }
+
+        return $result;
+    }
+
+    public function isAllowedPhpSeries(string $version): bool
+    {
+        return (bool) preg_match('/^8\.(?:[0-9]|[1-9][0-9])$/', $version);
+    }
+
+    public function currentPhpSeries(): ?string
+    {
+        $version = PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION;
+
+        return $this->isAllowedPhpSeries($version) ? $version : null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function parsePhpVersions(string $raw): array
+    {
+        $versions = [];
+
+        foreach (preg_split('/\r?\n/', $raw) ?: [] as $line) {
+            $line = trim((string) $line);
+
+            if ($this->isAllowedPhpSeries($line)) {
+                $versions[] = $line;
+            }
+        }
+
+        $versions = array_values(array_unique($versions));
+        sort($versions, SORT_NATURAL);
+
+        return $versions;
     }
 
     /**

@@ -233,6 +233,10 @@ class ManageUpdates extends Page implements HasTable
                 .'config.inc.php is kept, php-fpm is reloaded and the previous install stays as a backup.';
         }
 
+        if (preg_match('/^php(8\.(?:[0-9]|[1-9][0-9]))$/', (string) $record['name'], $m)) {
+            return "PHP {$m[1]} will be installed with common extensions and php{$m[1]}-fpm will be enabled. Existing sites keep their current PHP config until you switch them.";
+        }
+
         return "{$record['name']} will be upgraded to {$record['new']}. The related service may restart.";
     }
 
