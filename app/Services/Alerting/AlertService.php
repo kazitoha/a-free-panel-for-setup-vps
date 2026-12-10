@@ -163,7 +163,11 @@ class AlertService
         string $title,
         string $body,
         ?Site $site = null,
-    ): Incident {
+    ): ?Incident {
+        if ($site && $site->notifications_enabled === false) {
+            return Incident::query()->open()->where('key', $key)->first();
+        }
+
         $incident = Incident::query()->open()->where('key', $key)->first();
 
         $created = false;
@@ -219,13 +223,17 @@ class AlertService
      */
     public function resolve(string $key, string $title, string $body): void
     {
-        $incident = Incident::query()->open()->where('key', $key)->first();
+        $incident = Incident::query()->open()->with('site')->where('key', $key)->first();
 
         if (! $incident) {
             return;
         }
 
         $incident->update(['resolved_at' => now()]);
+
+        if ($incident->site && $incident->site->notifications_enabled === false) {
+            return;
+        }
 
         $this->dispatch('info', $title, $body);
     }

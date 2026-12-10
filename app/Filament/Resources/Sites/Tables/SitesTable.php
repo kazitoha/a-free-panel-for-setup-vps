@@ -74,6 +74,14 @@ class SitesTable
                         ? 'Monitoring on — click to pause'
                         : 'Monitoring paused — click to resume'),
 
+                ToggleColumn::make('notifications_enabled')
+                    ->label('Notify')
+                    ->onColor('success')
+                    ->offColor('gray')
+                    ->tooltip(fn (Site $record): string => $record->notifications_enabled
+                        ? 'Alerts on — click to mute this site'
+                        : 'Alerts muted — click to re-enable'),
+
                 TextColumn::make('last_checked_at')
                     ->label('Checked')
                     ->since()

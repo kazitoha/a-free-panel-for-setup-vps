@@ -9,12 +9,13 @@ class Site extends Model
 {
     protected $fillable = [
         'name', 'url', 'type', 'document_root', 'php_version', 'server',
-        'is_active', 'sort_order', 'last_status_code', 'last_response_ms',
+        'is_active', 'notifications_enabled', 'sort_order', 'last_status_code', 'last_response_ms',
         'last_checked_at', 'ssl_expires_at', 'last_error', 'notes',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'notifications_enabled' => 'boolean',
         'last_checked_at' => 'datetime',
         'ssl_expires_at' => 'datetime',
     ];
@@ -22,20 +23,27 @@ class Site extends Model
     protected static function booted(): void
     {
         static::updated(function (Site $site): void {
-            if (! $site->wasChanged('is_active') || $site->is_active) {
-                return;
+            if ($site->wasChanged('is_active') && ! $site->is_active) {
+                $site->resolveOpenIncidents('Closed automatically: site monitoring was disabled.');
             }
 
-            $site->incidents()
-                ->whereNull('resolved_at')
-                ->get()
-                ->each(function (Incident $incident): void {
-                    $incident->update([
-                        'resolved_at' => now(),
-                        'body' => trim(($incident->body ?? '')."\n\nClosed automatically: site monitoring was disabled."),
-                    ]);
-                });
+            if ($site->wasChanged('notifications_enabled') && ! $site->notifications_enabled) {
+                $site->resolveOpenIncidents('Closed automatically: notifications were disabled for this site.');
+            }
         });
+    }
+
+    public function resolveOpenIncidents(string $note): void
+    {
+        $this->incidents()
+            ->whereNull('resolved_at')
+            ->get()
+            ->each(function (Incident $incident) use ($note): void {
+                $incident->update([
+                    'resolved_at' => now(),
+                    'body' => trim(($incident->body ?? '')."\n\n{$note}"),
+                ]);
+            });
     }
 
     public function incidents(): HasMany
