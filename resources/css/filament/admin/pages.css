@@ -241,8 +241,36 @@
     @apply mt-1 max-w-2xl;
 }
 
+.fm-hero {
+    @apply space-y-4 rounded-xl border border-gray-950/5 bg-gradient-to-br from-gray-50 via-white to-primary-50/40 p-4 shadow-sm ring-1 ring-gray-950/5 dark:border-white/10 dark:from-gray-900 dark:via-gray-900 dark:to-primary-500/10 dark:ring-white/10;
+}
+
+.fm-hero-head {
+    @apply flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between;
+}
+
+.fm-hero-path {
+    @apply mt-1 font-mono text-sm break-all text-gray-700 dark:text-gray-200;
+}
+
+.fm-stat-grid {
+    @apply grid gap-3 sm:grid-cols-2 xl:grid-cols-4;
+}
+
+.fm-stat {
+    @apply rounded-lg border border-gray-950/5 bg-white/80 px-3 py-2 dark:border-white/10 dark:bg-white/5;
+}
+
+.fm-stat-label {
+    @apply text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400;
+}
+
+.fm-stat-value {
+    @apply mt-1 truncate text-sm font-semibold text-gray-950 dark:text-white;
+}
+
 .fm-breadcrumbs {
-    @apply flex flex-wrap items-center gap-1 text-sm;
+    @apply flex flex-wrap items-center gap-1 rounded-lg border border-gray-950/5 bg-white/70 px-3 py-2 text-sm dark:border-white/10 dark:bg-white/5;
 }
 
 .fm-crumb {
@@ -257,8 +285,40 @@
     @apply text-gray-400;
 }
 
+.fm-section-title {
+    @apply flex items-center gap-2 text-sm font-semibold text-gray-950 dark:text-white;
+}
+
+.fm-section-icon {
+    @apply h-4 w-4 text-gray-500 dark:text-gray-400;
+}
+
+.fm-badge-count {
+    @apply inline-flex items-center rounded-full bg-primary-500/10 px-2 py-0.5 text-[11px] font-semibold text-primary-700 dark:text-primary-300;
+}
+
+.fm-toolbar {
+    @apply flex flex-col gap-3 border-b border-gray-950/5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between dark:border-white/10;
+}
+
+.fm-toolbar-left {
+    @apply flex flex-wrap items-center gap-2;
+}
+
+.fm-toolbar-right {
+    @apply flex flex-wrap items-center gap-2;
+}
+
+.fm-pill {
+    @apply inline-flex items-center rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700 dark:bg-white/10 dark:text-gray-200;
+}
+
+.fm-pill--active {
+    @apply bg-primary-500/10 text-primary-700 dark:text-primary-300;
+}
+
 .fm-name {
-    @apply flex items-center gap-2;
+    @apply flex min-w-0 items-center gap-2;
 }
 
 .fm-icon {
@@ -266,7 +326,7 @@
 }
 
 .fm-link {
-    @apply cursor-pointer text-left font-medium text-gray-950 hover:text-primary-600 dark:text-white dark:hover:text-primary-400;
+    @apply cursor-pointer truncate text-left font-medium text-gray-950 hover:text-primary-600 dark:text-white dark:hover:text-primary-400;
 }
 
 .fm-actions {
@@ -274,15 +334,15 @@
 }
 
 .fm-actions-col {
-    @apply w-64;
+    @apply min-w-[16rem];
 }
 
 .fm-action {
-    @apply cursor-pointer text-xs font-medium text-primary-600 hover:underline dark:text-primary-400;
+    @apply cursor-pointer rounded-md px-1.5 py-0.5 text-xs font-medium text-primary-600 hover:bg-primary-50 hover:no-underline dark:text-primary-400 dark:hover:bg-white/5;
 }
 
 .fm-action--danger {
-    @apply text-danger-600 dark:text-danger-400;
+    @apply text-danger-600 hover:bg-danger-50 dark:text-danger-400 dark:hover:bg-danger-500/10;
 }
 
 .fm-inline-input {
@@ -310,11 +370,11 @@
 }
 
 .fm-badge {
-    @apply rounded-full bg-warning-500/10 px-2 py-0.5 text-[0.65rem] font-semibold tracking-wide text-warning-700 uppercase dark:text-warning-400;
+    @apply shrink-0 rounded-full bg-warning-500/10 px-2 py-0.5 text-[0.65rem] font-semibold tracking-wide text-warning-700 uppercase dark:text-warning-400;
 }
 
 .fm-file-input {
-    @apply block w-full cursor-pointer rounded-lg border border-gray-300 bg-white text-sm text-gray-700 file:mr-3 file:cursor-pointer file:rounded-l-lg file:border-0 file:bg-gray-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-gray-700 hover:file:bg-gray-200 dark:border-white/10 dark:bg-white/5 dark:text-gray-200 dark:file:bg-white/10 dark:file:text-gray-200 dark:hover:file:bg-white/20;
+    @apply block w-full cursor-pointer rounded-lg border border-dashed border-gray-300 bg-gray-50/70 text-sm text-gray-700 file:mr-3 file:cursor-pointer file:rounded-l-lg file:border-0 file:border-r file:border-gray-200 file:bg-white file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-gray-700 hover:border-primary-300 hover:file:bg-gray-50 dark:border-white/15 dark:bg-white/5 dark:text-gray-200 dark:file:border-white/10 dark:file:bg-gray-900 dark:file:text-gray-200 dark:hover:file:bg-white/5;
 }
 
 .fm-upload-list {
@@ -323,6 +383,18 @@
 
 .fm-chip {
     @apply inline-flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-700 dark:bg-white/10 dark:text-gray-200;
+}
+
+.fm-row-selected td {
+    @apply bg-primary-50/60 dark:bg-primary-500/10;
+}
+
+.fm-empty {
+    @apply space-y-1 px-4 py-10 text-center;
+}
+
+.fm-empty-title {
+    @apply text-sm font-medium text-gray-800 dark:text-gray-100;
 }
 
 .fm-editor {
