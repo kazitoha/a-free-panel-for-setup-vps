@@ -146,7 +146,7 @@ class ManagePhpVersions extends Page implements HasTable
     {
         $updates = PackageUpdate::query()
             ->where('package', 'like', 'php8.%')
-            ->whereRaw("package not like 'php8.%-%%'") // only php8.6 style jobs, not php8.4-cli
+            ->where('package', 'not like', 'php8.%-%')
             ->latest()
             ->limit(10)
             ->get()

@@ -297,7 +297,7 @@ class PackageUpdates
     {
         $versions = [];
 
-        if ($this->agentAvailable()) {
+        if ($this->agentAvailable() && $this->canRunCommands()) {
             $result = $this->runAgent('php-versions');
 
             if ($result['ok']) {
@@ -306,8 +306,7 @@ class PackageUpdates
         }
 
         if ($versions === [] && is_dir('/etc/php')) {
-            $versions = $this->parsePhpVersions(implode('
-', scandir('/etc/php') ?: []));
+            $versions = $this->parsePhpVersions(implode("\n", scandir('/etc/php') ?: []));
         }
 
         $current = $this->currentPhpSeries();
@@ -389,6 +388,15 @@ class PackageUpdates
         return is_executable($this->agent());
     }
 
+    /**
+     * exec()/shell_exec() are disabled under PHP-FPM on purpose; only the CLI
+     * scheduler may run the agent.
+     */
+    public function canRunCommands(): bool
+    {
+        return function_exists('exec');
+    }
+
     private function agent(): string
     {
         return $this->setting('panel.upgrade_agent', self::AGENT);
@@ -464,6 +472,14 @@ class PackageUpdates
      */
     private function runAgent(string $arguments): array
     {
+        if (! $this->canRunCommands()) {
+            return [
+                'ok' => false,
+                'exit_code' => null,
+                'output' => 'Command execution is disabled in this PHP process (web request). Run updates:check/updates:run on the CLI instead.',
+            ];
+        }
+
         $lines = [];
         $code = 0;
 
