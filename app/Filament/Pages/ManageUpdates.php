@@ -58,13 +58,18 @@ class ManageUpdates extends Page implements HasTable
 
                         return $record['name'] === 'phpmyadmin'
                             ? 'Update agent cannot reach the phpMyAdmin release feed'
-                            : 'Not in the allowlist — add it to /etc/panel-upgrade.allowlist';
+                            : 'System package (not managed by panel) — upgrade via SSH / unattended-upgrades';
                     }),
                 TextColumn::make('version')
                     ->label('Version')
                     ->state(fn (array $record): string => "{$record['current']} → {$record['new']}"),
+                TextColumn::make('managed')
+                    ->label('Type')
+                    ->badge()
+                    ->state(fn (array $record): string => $this->isUpdatable($record['name']) ? 'Managed' : 'System')
+                    ->color(fn (array $record): string => $this->isUpdatable($record['name']) ? 'success' : 'gray'),
                 TextColumn::make('source')
-                    ->label('Repository')
+                    ->label('Source')
                     ->badge()
                     ->color(fn (array $record): string => $record['name'] === 'phpmyadmin' ? 'info' : 'gray'),
             ])
@@ -90,8 +95,8 @@ class ManageUpdates extends Page implements HasTable
                     ->action(fn () => $this->requestAllUpgrades()),
             ])
             ->paginated(false)
-            ->emptyStateHeading('Nothing to upgrade')
-            ->emptyStateDescription('All managed packages are up to date.')
+            ->emptyStateHeading('No updates available')
+            ->emptyStateDescription('All system and managed packages are up to date.')
             ->emptyStateIcon(Heroicon::OutlinedCheckCircle);
     }
 
@@ -239,11 +244,22 @@ class ManageUpdates extends Page implements HasTable
     private function indexDescription(): string
     {
         $checkedAt = app(PackageUpdates::class)->lastCheckedAt();
-        $managed = 'Security and minor updates for the packages this panel manages: Caddy, PHP, MySQL and the phpMyAdmin tarball.';
+        $count = count($this->records());
+        $managed = $this->updatableCount();
 
-        return $checkedAt
-            ? $managed." Apt index checked at {$checkedAt->format('H:i')}, refreshes every 15 minutes."
-            : $managed.' The apt index has not been checked yet — the scheduler refreshes it every 15 minutes.';
+        $summary = $count === 0
+            ? 'No apt or phpMyAdmin updates found.'
+            : "{$count} update(s) available ({$managed} can be upgraded from this panel).";
+
+        $detail = 'Shows all available apt package updates on this server, including Linux system packages. '
+            .'Only allowlisted/managed packages (Caddy, PHP, MySQL, phpMyAdmin) can be upgraded here; '
+            .'other system packages are shown for visibility and should be upgraded from SSH.';
+
+        $checked = $checkedAt
+            ? "Apt index checked at {$checkedAt->format('H:i')}, refreshes every 15 minutes."
+            : 'The apt index has not been checked yet — the scheduler refreshes it every 15 minutes.';
+
+        return "{$summary} {$detail} {$checked}";
     }
 
     /**

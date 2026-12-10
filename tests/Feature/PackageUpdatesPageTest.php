@@ -31,7 +31,7 @@ class PackageUpdatesPageTest extends TestCase
             ->assertSee('caddy')
             ->assertSee('mysql-server-8.0')
             ->assertSee('phpmyadmin')
-            ->assertSee('Not in the allowlist');
+            ->assertSee('System package (not managed by panel)');
     }
 
     public function test_it_queues_one_package_and_refuses_duplicates(): void
@@ -81,7 +81,7 @@ class PackageUpdatesPageTest extends TestCase
             }
         });
 
-        Livewire::test(ManageUpdates::class)->assertOk()->assertSee('Nothing to upgrade');
+        Livewire::test(ManageUpdates::class)->assertOk()->assertSee('No updates available');
     }
 
     /**
