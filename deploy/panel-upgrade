@@ -81,25 +81,46 @@ php_install() {
 
     logger -t panel-upgrade "php-install ${version} requested by ${SUDO_USER:-unknown}"
 
-    local packages=(
-        "php${version}-bcmath"
-        "php${version}-cli"
-        "php${version}-common"
-        "php${version}-curl"
-        "php${version}-fpm"
-        "php${version}-gd"
-        "php${version}-intl"
-        "php${version}-mbstring"
-        "php${version}-mysql"
-        "php${version}-opcache"
-        "php${version}-readline"
-        "php${version}-sqlite3"
-        "php${version}-xml"
-        "php${version}-zip"
-    )
+    # Installing a new series makes update-alternatives repoint /usr/bin/php,
+    # which would move cron jobs and composer to a PHP the panel never tested.
+    local previous_php
+    previous_php="$(readlink -f /usr/bin/php 2>/dev/null || true)"
 
     DEBIAN_FRONTEND=noninteractive apt-get update -q
+
+    # Build the list from what the repositories actually carry: from PHP 8.5 on,
+    # opcache ships inside php-common instead of its own php8.x-opcache package,
+    # and a single missing name would make apt install nothing at all.
+    local candidates=(bcmath cli common curl fpm gd intl mbstring mysql opcache readline sqlite3 xml zip)
+    local packages=() skipped=() pkg
+    for pkg in "${candidates[@]}"; do
+        if apt-cache show "php${version}-${pkg}" >/dev/null 2>&1; then
+            packages+=("php${version}-${pkg}")
+        else
+            skipped+=("${pkg}")
+        fi
+    done
+
+    if [ "${#packages[@]}" -eq 0 ]; then
+        echo "PHP ${version} packages are not available in the apt repositories" >&2
+        exit 3
+    fi
+
+    if ! printf '%s\n' "${packages[@]}" | grep -qx "php${version}-fpm"; then
+        echo "php${version}-fpm is not available in the apt repositories" >&2
+        exit 3
+    fi
+
+    if [ "${#skipped[@]}" -gt 0 ]; then
+        echo "not published for ${version}, skipped: ${skipped[*]}" >&2
+    fi
+
     DEBIAN_FRONTEND=noninteractive apt-get install -y "${packages[@]}"
+
+    if [ -n "${previous_php}" ] && [ "$(readlink -f /usr/bin/php 2>/dev/null)" != "${previous_php}" ]; then
+        update-alternatives --set php "${previous_php}" >/dev/null 2>&1 || true
+        echo "kept /usr/bin/php at $(basename "${previous_php}")"
+    fi
 
     systemctl enable --now "php${version}-fpm" >/dev/null 2>&1 || true
     systemctl start "php${version}-fpm" >/dev/null 2>&1 || true

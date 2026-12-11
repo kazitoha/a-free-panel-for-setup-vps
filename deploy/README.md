@@ -159,6 +159,12 @@ the apt repositories do not carry yet instead of failing inside apt. The list of
 installable series is cached by `updates:check`, so run it (or "Update all" on
 the updates page) after the repositories gain a new PHP version.
 
+The agent installs only the extension packages that exist in the repository
+(from PHP 8.5 on, `opcache` ships inside `php-common` instead of its own
+`php8.x-opcache` package) and keeps `/usr/bin/php` pointing at the version it
+was before the install, so cron and composer do not silently move to the new
+series. New series are enabled through `php8.x-fpm` only; no site switches.
+
 ## Install the firewall helper
 
 Install the root helper and its exact-command sudoers entries from a trusted
