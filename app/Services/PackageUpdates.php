@@ -436,8 +436,10 @@ class PackageUpdates
         $packages = [];
 
         foreach (preg_split('/\r?\n/', $raw) as $line) {
-            // e.g. base-files/noble-updates,noble-security,now 12ubuntu4.6 amd64 [upgradable from: 12ubuntu4.5]
-            if (! preg_match('/^([^\/\s]+)\/(\S+),now\s+(\S+)\s+\S+\s+\[upgradable from: ([^\]]+)\]/', $line, $m)) {
+            // apt changed its output between versions:
+            //   base-files/noble-updates,noble-security,now 12ubuntu4.6 amd64 [upgradable from: 12ubuntu4.5]
+            //   clamav-base/noble-security 1.5.5+dfsg-0ubuntu0.24.04.1 all [upgradable from: 1.5.4+dfsg-0ubuntu0.24.04.1]
+            if (! preg_match('/^([^\/\s]+)\/(\S+)\s+(?:now\s+)?(\S+)\s+\S+\s+\[upgradable from: ([^\]]+)\]/', $line, $m)) {
                 continue;
             }
 

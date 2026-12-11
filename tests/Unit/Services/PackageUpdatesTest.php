@@ -33,6 +33,25 @@ class PackageUpdatesTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_it_parses_both_apt_upgradable_output_formats(): void
+    {
+        $service = $this->service();
+
+        $packages = $service->parseUpgradable(<<<'TXT'
+        Listing...
+        base-files/noble-updates,noble-security,now 12ubuntu4.6 amd64 [upgradable from: 12ubuntu4.5]
+        clamav-base/noble-security 1.5.5+dfsg-0ubuntu0.24.04.1 all [upgradable from: 1.5.4+dfsg-0ubuntu0.24.04.1]
+        caddy/noble 2.9.0 amd64 [upgradable from: 2.8.4]
+        some-package/noble 1.0 amd64 [installed,automatic]
+        TXT);
+
+        $this->assertSame([
+            ['name' => 'base-files', 'source' => 'noble-updates', 'new' => '12ubuntu4.6', 'current' => '12ubuntu4.5'],
+            ['name' => 'clamav-base', 'source' => 'noble-security', 'new' => '1.5.5+dfsg-0ubuntu0.24.04.1', 'current' => '1.5.4+dfsg-0ubuntu0.24.04.1'],
+            ['name' => 'caddy', 'source' => 'noble', 'new' => '2.9.0', 'current' => '2.8.4'],
+        ], $packages);
+    }
+
     public function test_the_allowlist_ignores_comments_and_blank_lines(): void
     {
         $this->writeAllowlist(<<<'TXT'
