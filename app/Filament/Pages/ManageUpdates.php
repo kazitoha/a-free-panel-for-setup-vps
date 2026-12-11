@@ -236,26 +236,10 @@ class ManageUpdates extends Page implements HasTable
      */
     private function queue(string $package): string
     {
-        if (! preg_match('/^[a-z0-9][a-z0-9+.-]*$/', $package)) {
-            return 'invalid';
-        }
-
-        $pending = PackageUpdate::query()
-            ->whereIn('status', ['requested', 'running'])
-            ->where('package', $package)
-            ->exists();
-
-        if ($pending) {
-            return 'pending';
-        }
-
-        PackageUpdate::create([
-            'package' => $package,
-            'requested_by' => auth()->user()?->email ?? 'unknown',
-            'status' => 'requested',
-        ]);
-
-        return 'queued';
+        return app(PackageUpdates::class)->queueUpgrade(
+            $package,
+            auth()->user()?->email ?? 'unknown',
+        );
     }
 
     private function confirmationText(array $record): string

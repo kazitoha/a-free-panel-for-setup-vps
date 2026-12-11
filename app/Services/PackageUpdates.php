@@ -200,7 +200,51 @@ class PackageUpdates
             return 'unavailable';
         }
 
-        $package = 'php'.$series;
+        return $this->queueUpgrade('php'.$series, $requestedBy, pendingResult: 'pending');
+    }
+
+    /**
+     * Patch upgrades the panel may run for an installed PHP series (8.4-fpm,
+     * 8.4-cli, 8.4-common ...), from the cached apt list.
+     *
+     * @return list<array{name: string, source: string, new: string, current: string}>
+     */
+    public function phpSeriesUpdates(string $series): array
+    {
+        $pattern = '/^php'.preg_quote($series, '/').'(?:-|$)/';
+
+        return array_values(array_filter(
+            $this->upgradable(),
+            fn (array $package): bool => preg_match($pattern, $package['name']) === 1
+                && $this->canUpgrade($package['name']),
+        ));
+    }
+
+    /**
+     * Queue every allowlisted patch upgrade of one PHP series.
+     *
+     * @return array{queued: int, pending: int}
+     */
+    public function queuePhpSeriesUpgrades(string $series, string $requestedBy): array
+    {
+        $result = ['queued' => 0, 'pending' => 0];
+
+        foreach ($this->phpSeriesUpdates($series) as $package) {
+            $status = $this->queueUpgrade($package['name'], $requestedBy);
+            $result[$status] = ($result[$status] ?? 0) + 1;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Queue one package upgrade for the CLI scheduler, ignoring duplicates.
+     */
+    public function queueUpgrade(string $package, string $requestedBy, string $pendingResult = 'pending'): string
+    {
+        if (! preg_match('/^[a-z0-9][a-z0-9+.-]*$/', $package)) {
+            return 'invalid';
+        }
 
         $pending = PackageUpdate::query()
             ->whereIn('status', ['requested', 'running'])
@@ -208,7 +252,7 @@ class PackageUpdates
             ->exists();
 
         if ($pending) {
-            return 'pending';
+            return $pendingResult;
         }
 
         PackageUpdate::create([

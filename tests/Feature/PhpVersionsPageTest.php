@@ -104,4 +104,88 @@ class PhpVersionsPageTest extends TestCase
             }
         });
     }
+
+    private function fakeServiceWithUpdates(): void
+    {
+        $this->instance(PackageUpdates::class, new class extends PackageUpdates
+        {
+            public function canRunCommands(): bool
+            {
+                return false;
+            }
+
+            public function agentAvailable(): bool
+            {
+                return true;
+            }
+
+            public function phpVersions(): array
+            {
+                return ['8.2', '8.4'];
+            }
+
+            public function upgradable(): array
+            {
+                return [
+                    ['name' => 'php8.2-cli', 'source' => 'noble', 'current' => '8.2.1', 'new' => '8.2.2'],
+                    ['name' => 'php8.2-fpm', 'source' => 'noble', 'current' => '8.2.1', 'new' => '8.2.2'],
+                    ['name' => 'php8.4-fpm', 'source' => 'noble', 'current' => '8.4.1', 'new' => '8.4.1'],
+                    ['name' => 'nginx', 'source' => 'noble', 'current' => '1.24', 'new' => '1.25'],
+                ];
+            }
+
+            public function canUpgrade(string $package): bool
+            {
+                return str_starts_with($package, 'php8.2-');
+            }
+        });
+    }
+
+    public function test_it_counts_patch_updates_per_installed_series(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->fakeServiceWithUpdates();
+
+        Livewire::test(ManagePhpVersions::class)
+            ->assertSee('2 available')
+            ->assertSee('Up to date')
+            ->assertSee('Update 2');
+    }
+
+    public function test_it_queues_every_patch_upgrade_of_a_series(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->fakeServiceWithUpdates();
+
+        Livewire::test(ManagePhpVersions::class)
+            ->call('updateSeries', '8.2')
+            ->assertHasNoErrors();
+
+        $this->assertEqualsCanonicalizing(
+            ['php8.2-cli', 'php8.2-fpm'],
+            PackageUpdate::query()->pluck('package')->all(),
+        );
+    }
+
+    public function test_an_already_queued_series_is_not_queued_twice(): void
+    {
+        PackageUpdate::query()->create([
+            'package' => 'php8.2-cli',
+            'requested_by' => 'admin@example.com',
+            'status' => 'requested',
+        ]);
+
+        $this->actingAs(User::factory()->create());
+        $this->fakeServiceWithUpdates();
+
+        Livewire::test(ManagePhpVersions::class)
+            ->assertSee('Queued');
+
+        Livewire::test(ManagePhpVersions::class)
+            ->call('updateSeries', '8.2')
+            ->assertNotified('1 PHP 8.2 upgrade queued');
+
+        $this->assertSame(1, PackageUpdate::query()->where('package', 'php8.2-cli')->count());
+        $this->assertSame(1, PackageUpdate::query()->where('package', 'php8.2-fpm')->count());
+    }
 }

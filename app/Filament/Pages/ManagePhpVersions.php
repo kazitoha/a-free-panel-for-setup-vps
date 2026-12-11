@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Models\PackageUpdate;
 use App\Services\PackageUpdates;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Callout;
@@ -59,6 +60,36 @@ class ManagePhpVersions extends Page implements HasTable
                     ->badge()
                     ->state(fn (array $record): string => $record['current'] ? 'Current' : 'Installed')
                     ->color(fn (array $record): string => $record['current'] ? 'success' : 'gray'),
+                TextColumn::make('updates')
+                    ->label('Patch updates')
+                    ->badge()
+                    ->state(fn (array $record): string => match (true) {
+                        $record['updates'] === [] => 'Up to date',
+                        $record['pending'] > 0 => 'Queued',
+                        default => count($record['updates']).' available',
+                    })
+                    ->color(fn (array $record): string => match (true) {
+                        $record['updates'] === [] => 'gray',
+                        $record['pending'] > 0 => 'warning',
+                        default => 'info',
+                    })
+                    ->tooltip(fn (array $record): ?string => $record['updates'] === []
+                        ? null
+                        : implode(', ', array_column($record['updates'], 'name'))),
+            ])
+            ->actions([
+                Action::make('updateSeries')
+                    ->label(fn (array $record): string => 'Update '.count($record['updates']))
+                    ->icon(Heroicon::OutlinedArrowPath)
+                    ->button()
+                    ->requiresConfirmation()
+                    ->modalHeading(fn (array $record): string => "Update PHP {$record['version']}?")
+                    ->modalDescription(fn (array $record): string => 'Queues these patch upgrades: '
+                        .implode(', ', array_column($record['updates'], 'name'))
+                        .'. The scheduler runs them through the restricted agent within a minute, and php-fpm reloads when it is done. Sites keep the same PHP series.')
+                    ->visible(fn (array $record): bool => $record['updates'] !== [] && $this->agentAvailable())
+                    ->disabled(fn (array $record): bool => $record['pending'] > 0)
+                    ->action(fn (array $record) => $this->updateSeries($record['version'])),
             ])
             ->paginated(false)
             ->emptyStateHeading('No PHP versions detected')
@@ -67,20 +98,69 @@ class ManagePhpVersions extends Page implements HasTable
     }
 
     /**
-     * @return list<array{version: string, current: bool}>
+     * @return list<array{version: string, current: bool, updates: list<array<string, string>>, pending: int}>
      */
     public function records(): array
     {
         $service = app(PackageUpdates::class);
         $current = $service->currentPhpSeries();
+        $pending = $this->queuedPackages();
 
-        return array_map(
-            fn (string $version): array => [
+        return array_map(function (string $version) use ($service, $current, $pending): array {
+            $updates = $service->phpSeriesUpdates($version);
+
+            return [
                 'version' => $version,
                 'current' => $version === $current,
-            ],
-            $service->phpVersions(),
+                'updates' => $updates,
+                'pending' => count(array_intersect(array_column($updates, 'name'), $pending)),
+            ];
+        }, $service->phpVersions());
+    }
+
+    /**
+     * Packages that already wait for the scheduler, so a row can show "Queued"
+     * instead of offering the same upgrade twice.
+     *
+     * @return list<string>
+     */
+    private function queuedPackages(): array
+    {
+        return PackageUpdate::query()
+            ->whereIn('status', ['requested', 'running'])
+            ->pluck('package')
+            ->all();
+    }
+
+    public function agentAvailable(): bool
+    {
+        return app(PackageUpdates::class)->agentAvailable();
+    }
+
+    public function updateSeries(string $version): void
+    {
+        $result = app(PackageUpdates::class)->queuePhpSeriesUpgrades(
+            $version,
+            auth()->user()?->email ?? 'unknown',
         );
+
+        if ($result['queued'] === 0) {
+            Notification::make()
+                ->title("No new PHP {$version} upgrades to queue")
+                ->body('The listed packages are already queued or running. Check the background jobs menu for progress.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title($result['queued'] === 1
+                ? "1 PHP {$version} upgrade queued"
+                : "{$result['queued']} PHP {$version} upgrades queued")
+            ->body('The scheduler runs them within a minute. Progress shows in the topbar background jobs menu.')
+            ->success()
+            ->send();
     }
 
     /**
