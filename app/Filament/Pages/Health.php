@@ -3,40 +3,63 @@
 namespace App\Filament\Pages;
 
 use App\Services\DiskUsage;
+use App\Services\ServerStats;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Artisan;
+use Livewire\Attributes\Url;
 use UnitEnum;
 
-class ManageDisk extends Page
+class Health extends Page
 {
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedServerStack;
+    /**
+     * @var list<string>
+     */
+    private const TABS = ['overview', 'disk', 'services'];
 
-    protected static string|UnitEnum|null $navigationGroup = 'Server';
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedHeart;
 
-    protected static ?string $navigationLabel = 'Disk';
+    protected static string|UnitEnum|null $navigationGroup = 'Monitoring';
 
-    protected static ?string $title = 'Disk usage';
+    protected static ?string $navigationLabel = 'Health';
 
-    protected static ?string $slug = 'disk';
+    protected static ?string $title = 'Server health';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?string $slug = 'health';
 
-    protected string $view = 'filament.pages.manage-disk';
+    protected static ?int $navigationSort = 1;
+
+    protected string $view = 'filament.pages.health';
+
+    #[Url(as: 'tab')]
+    public string $tab = 'overview';
 
     /**
      * @var array<string, mixed>
      */
     public array $snapshot = [];
 
+    /**
+     * @var array<string, mixed>
+     */
+    public array $stats = [];
+
     public int $logBytes = 0;
 
-    public function mount(DiskUsage $disk): void
+    public function mount(DiskUsage $disk, ServerStats $stats): void
     {
         $this->snapshot = $disk->snapshot();
+        $this->stats = $stats->snapshot();
         $this->logBytes = $this->laravelLogSize();
+    }
+
+    public function setTab(string $tab): void
+    {
+        if (in_array($tab, self::TABS, true)) {
+            $this->tab = $tab;
+        }
     }
 
     public function requestScan(DiskUsage $disk): void
@@ -50,9 +73,10 @@ class ManageDisk extends Page
             ->send();
     }
 
-    public function refreshSnapshot(DiskUsage $disk): void
+    public function refreshSnapshot(DiskUsage $disk, ServerStats $stats): void
     {
         $this->snapshot = $disk->snapshot();
+        $this->stats = $stats->snapshot();
     }
 
     public function clearLog(): void

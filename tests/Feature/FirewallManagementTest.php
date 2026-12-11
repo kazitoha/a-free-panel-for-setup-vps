@@ -30,7 +30,7 @@ class FirewallManagementTest extends TestCase
         $this->actingAs($user)
             ->get('/admin/ports')
             ->assertOk()
-            ->assertSee('Port management')
+            ->assertSee('Firewall & ports')
             ->assertSee('UFW firewall')
             ->assertSee('Firewall helper is not ready');
     }

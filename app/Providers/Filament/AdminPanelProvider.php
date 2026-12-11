@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Widgets\NeedsAttention;
 use App\Filament\Widgets\ServerStats;
 use App\Filament\Widgets\SitesOverview;
 use Filament\Http\Middleware\Authenticate;
@@ -38,6 +39,8 @@ class AdminPanelProvider extends PanelProvider
             ->navigationGroups([
                 NavigationGroup::make('Sites')
                     ->collapsible(),
+                NavigationGroup::make('Monitoring')
+                    ->collapsible(),
                 NavigationGroup::make('Maintenance')
                     ->collapsible()
                     ->collapsed(),
@@ -55,6 +58,7 @@ class AdminPanelProvider extends PanelProvider
                 Dashboard::class,
             ])
             ->widgets([
+                NeedsAttention::class,
                 ServerStats::class,
                 SitesOverview::class,
             ])

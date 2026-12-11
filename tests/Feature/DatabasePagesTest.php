@@ -2,19 +2,40 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\ManageDatabase;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class DatabasePagesTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_database_pages_load(): void
+    public function test_database_health_tab_loads(): void
     {
-        $user = User::factory()->create();
+        $this->actingAs(User::factory()->create())
+            ->get('/admin/database')
+            ->assertOk()
+            ->assertSee('Read-only database access is not configured');
+    }
 
-        $this->actingAs($user)->get('/admin/database')->assertOk();
-        $this->actingAs($user)->get('/admin/database/browse')->assertOk();
+    public function test_database_browse_tab_loads(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->get('/admin/database?tab=browse')
+            ->assertOk();
+    }
+
+    public function test_database_tabs_switch_and_reject_unknown_tabs(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(ManageDatabase::class)
+            ->assertSet('tab', 'health')
+            ->call('setTab', 'browse')
+            ->assertSet('tab', 'browse')
+            ->call('setTab', 'nope')
+            ->assertSet('tab', 'browse');
     }
 }

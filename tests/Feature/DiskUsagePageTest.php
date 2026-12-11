@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\ManageDisk;
+use App\Filament\Pages\Health;
 use App\Models\User;
 use App\Services\DiskUsage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -48,7 +48,7 @@ class DiskUsagePageTest extends TestCase
         Cache::put(DiskUsage::CACHE_KEY, $this->snapshot(), now()->addHour());
 
         $this->actingAs(User::factory()->create())
-            ->get('/admin/disk')
+            ->get('/admin/health?tab=disk')
             ->assertOk()
             ->assertSee('Disk analysis')
             ->assertSee('/var/www')
@@ -58,7 +58,7 @@ class DiskUsagePageTest extends TestCase
     public function test_disk_page_renders_basic_totals_without_a_scan(): void
     {
         $this->actingAs(User::factory()->create())
-            ->get('/admin/disk')
+            ->get('/admin/health?tab=disk')
             ->assertOk()
             ->assertSee('No detailed scan yet');
     }
@@ -67,11 +67,28 @@ class DiskUsagePageTest extends TestCase
     {
         $this->actingAs(User::factory()->create());
 
-        Livewire::test(ManageDisk::class)
+        Livewire::test(Health::class)
+            ->set('tab', 'disk')
             ->call('requestScan')
             ->assertHasNoErrors();
 
         $this->assertTrue(Cache::has(DiskUsage::REQUEST_KEY));
+    }
+
+    public function test_health_tabs_switch_between_overview_disk_and_services(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(Health::class)
+            ->assertSet('tab', 'overview')
+            ->call('setTab', 'disk')
+            ->assertSet('tab', 'disk')
+            ->assertSee('Disk analysis')
+            ->call('setTab', 'services')
+            ->assertSet('tab', 'services')
+            ->assertSee('Read from the scheduler')
+            ->call('setTab', 'nope')
+            ->assertSet('tab', 'services');
     }
 
     public function test_needs_scan_is_false_for_a_fresh_snapshot(): void

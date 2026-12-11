@@ -2,13 +2,12 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\BrowseDatabase;
 use App\Filament\Pages\FileManager;
+use App\Filament\Pages\Health;
 use App\Filament\Pages\LogViewer;
 use App\Filament\Pages\ManageBackups;
 use App\Filament\Pages\ManageConfig;
-use App\Filament\Pages\ManageDatabaseHealth;
-use App\Filament\Pages\ManageDisk;
+use App\Filament\Pages\ManageDatabase;
 use App\Filament\Pages\ManagePhpVersions;
 use App\Filament\Pages\ManagePorts;
 use App\Filament\Pages\ManageSettings;
@@ -31,14 +30,15 @@ class AdminNavigationTest extends TestCase
         $groups = Filament::getPanel('admin')->getNavigationGroups();
 
         $this->assertSame(
-            ['Sites', 'Maintenance', 'Server', 'Settings'],
+            ['Sites', 'Monitoring', 'Maintenance', 'Server', 'Settings'],
             array_map(fn ($group): string => $group->getLabel(), array_values($groups)),
         );
 
         $this->assertFalse($groups[0]->isCollapsed());
-        $this->assertTrue($groups[1]->isCollapsed());
+        $this->assertFalse($groups[1]->isCollapsed());
         $this->assertTrue($groups[2]->isCollapsed());
         $this->assertTrue($groups[3]->isCollapsed());
+        $this->assertTrue($groups[4]->isCollapsed());
     }
 
     public function test_every_navigation_item_has_a_group_and_a_sort_order(): void
@@ -46,21 +46,20 @@ class AdminNavigationTest extends TestCase
         $items = [
             SiteResource::class => ['Sites', 1],
             IncidentResource::class => ['Sites', 2],
+            Health::class => ['Monitoring', 1],
+            LogViewer::class => ['Monitoring', 2],
             ManageUpdates::class => ['Maintenance', 1],
             ManagePhpVersions::class => ['Maintenance', 2],
             ManageBackups::class => ['Maintenance', 3],
             ScheduledTaskResource::class => ['Maintenance', 4],
-            FileManager::class => ['Server', 1],
-            LogViewer::class => ['Server', 2],
-            ManageDatabaseHealth::class => ['Server', 3],
-            BrowseDatabase::class => ['Server', 4],
-            ManageDisk::class => ['Server', 5],
-            ManagePorts::class => ['Server', 6],
-            ManageConfig::class => ['Server', 7],
+            ManageDatabase::class => ['Server', 1],
+            FileManager::class => ['Server', 2],
+            ManagePorts::class => ['Server', 3],
+            ManageConfig::class => ['Server', 4],
             ManageSettings::class => ['Settings', 1],
         ];
 
-        $allowedGroups = ['Sites', 'Maintenance', 'Server', 'Settings'];
+        $allowedGroups = ['Sites', 'Monitoring', 'Maintenance', 'Server', 'Settings'];
 
         foreach ($items as $item => [$group, $sort]) {
             $this->assertContains($item::getNavigationGroup(), $allowedGroups);
@@ -70,8 +69,9 @@ class AdminNavigationTest extends TestCase
 
     public function test_navigation_labels_use_the_clearer_names(): void
     {
-        $this->assertSame('Database health', ManageDatabaseHealth::getNavigationLabel());
-        $this->assertSame('SQL browser', BrowseDatabase::getNavigationLabel());
+        $this->assertSame('Health', Health::getNavigationLabel());
+        $this->assertSame('Database', ManageDatabase::getNavigationLabel());
+        $this->assertSame('Firewall', ManagePorts::getNavigationLabel());
         $this->assertSame('Web server config', ManageConfig::getNavigationLabel());
     }
 

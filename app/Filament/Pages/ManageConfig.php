@@ -24,7 +24,7 @@ class ManageConfig extends Page
 
     protected static ?string $slug = 'caddy';
 
-    protected static ?int $navigationSort = 7;
+    protected static ?int $navigationSort = 4;
 
     protected string $view = 'filament.pages.manage-config';
 

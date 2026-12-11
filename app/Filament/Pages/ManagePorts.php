@@ -38,13 +38,13 @@ class ManagePorts extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Server';
 
-    protected static ?string $navigationLabel = 'Ports';
+    protected static ?string $navigationLabel = 'Firewall';
 
-    protected static ?string $title = 'Port management';
+    protected static ?string $title = 'Firewall & ports';
 
     protected static ?string $slug = 'ports';
 
-    protected static ?int $navigationSort = 6;
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.manage-ports';
 

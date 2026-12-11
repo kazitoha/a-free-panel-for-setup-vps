@@ -214,6 +214,85 @@
     @apply mt-1 text-xs text-gray-500 dark:text-gray-400;
 }
 
+/* Tabs ------------------------------------------------------------------ */
+.panel-tabs {
+    @apply flex flex-wrap gap-1 border-b border-gray-950/5 dark:border-white/10;
+}
+
+.panel-tab {
+    @apply -mb-px cursor-pointer border-b-2 border-transparent px-3 py-2 text-sm font-medium text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200;
+}
+
+.panel-tab--active {
+    @apply border-primary-500 text-primary-600 dark:text-primary-400;
+}
+
+/* Badges ---------------------------------------------------------------- */
+.panel-badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap;
+}
+
+.panel-badge--ok {
+    @apply bg-success-500/10 text-success-600 dark:text-success-400;
+}
+
+.panel-badge--warn {
+    @apply bg-warning-500/10 text-warning-600 dark:text-warning-400;
+}
+
+.panel-badge--bad {
+    @apply bg-danger-500/10 text-danger-600 dark:text-danger-400;
+}
+
+.panel-badge--gray {
+    @apply bg-gray-500/10 text-gray-600 dark:text-gray-300;
+}
+
+/* Attention list (dashboard widget) ------------------------------------- */
+.attention-list {
+    @apply divide-y divide-gray-950/5 dark:divide-white/10;
+}
+
+.attention-row {
+    @apply flex items-center gap-3 px-1 py-3 text-sm transition hover:bg-gray-50 dark:hover:bg-white/5;
+}
+
+.attention-icon {
+    @apply flex size-8 shrink-0 items-center justify-center rounded-lg;
+}
+
+.attention-icon--danger {
+    @apply bg-danger-500/10 text-danger-600 dark:text-danger-400;
+}
+
+.attention-icon--warning {
+    @apply bg-warning-500/10 text-warning-600 dark:text-warning-400;
+}
+
+.attention-icon--success {
+    @apply bg-success-500/10 text-success-600 dark:text-success-400;
+}
+
+.attention-text {
+    @apply min-w-0 flex-1;
+}
+
+.attention-title {
+    @apply block truncate font-semibold text-gray-950 dark:text-white;
+}
+
+.attention-sub {
+    @apply block truncate text-xs text-gray-500 dark:text-gray-400;
+}
+
+.attention-go {
+    @apply shrink-0 text-xs font-semibold whitespace-nowrap text-primary-600 dark:text-primary-400;
+}
+
+.attention-empty {
+    @apply flex items-center gap-3 px-1 py-4 text-sm text-gray-500 dark:text-gray-400;
+}
+
 /* Progress -------------------------------------------------------------- */
 .panel-progress {
     @apply mt-1 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10;
@@ -221,6 +300,14 @@
 
 .panel-progress-bar {
     @apply h-full rounded-full bg-primary-500;
+}
+
+.panel-progress-bar--warning {
+    @apply bg-warning-500;
+}
+
+.panel-progress-bar--danger {
+    @apply bg-danger-500;
 }
 
 /* Lists ----------------------------------------------------------------- */

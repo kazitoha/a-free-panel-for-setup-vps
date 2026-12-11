@@ -6,39 +6,51 @@ use App\Services\DatabaseInspector;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
-use Filament\Schemas\Components\Callout;
-use Filament\Schemas\Components\EmbeddedTable;
-use Filament\Schemas\Components\Section;
-use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use Livewire\Attributes\Url;
 use UnitEnum;
 
-class BrowseDatabase extends Page implements HasTable
+class ManageDatabase extends Page implements HasTable
 {
     use InteractsWithTable;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTableCells;
+    /**
+     * @var list<string>
+     */
+    private const TABS = ['health', 'browse'];
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCircleStack;
 
     protected static string|UnitEnum|null $navigationGroup = 'Server';
 
-    protected static ?string $navigationLabel = 'SQL browser';
+    protected static ?string $navigationLabel = 'Database';
 
-    protected static ?string $title = 'SQL browser';
+    protected static ?string $title = 'Database';
 
-    protected static ?string $slug = 'database/browse';
+    protected static ?string $slug = 'database';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 1;
 
-    protected string $view = 'filament.pages.browse-database';
+    protected string $view = 'filament.pages.manage-database';
+
+    #[Url(as: 'tab')]
+    public string $tab = 'health';
 
     public ?string $database = null;
 
     public ?string $tableName = null;
+
+    public function setTab(string $tab): void
+    {
+        if (in_array($tab, self::TABS, true)) {
+            $this->tab = $tab;
+        }
+    }
 
     public function table(Table $table): Table
     {
@@ -53,27 +65,6 @@ class BrowseDatabase extends Page implements HasTable
             $this->database !== null => $this->tablesTable($table, $inspector),
             default => $this->databasesTable($table, $inspector),
         };
-    }
-
-    public function content(Schema $schema): Schema
-    {
-        $inspector = app(DatabaseInspector::class);
-
-        if (! $inspector->supported()) {
-            return $schema->components([
-                Callout::make('Read-only database access is not configured')
-                    ->description('Add DB_READONLY_USERNAME and DB_READONLY_PASSWORD to .env on the server (a MySQL user with SELECT, SHOW VIEW and PROCESS). Without them the panel cannot browse MySQL.')
-                    ->warning(),
-            ]);
-        }
-
-        return $schema->components([
-            Section::make($this->sectionTitle())
-                ->description($this->sectionDescription())
-                ->schema([
-                    EmbeddedTable::make(),
-                ]),
-        ]);
     }
 
     public function openDatabase(string $database): void
@@ -120,7 +111,7 @@ class BrowseDatabase extends Page implements HasTable
                 ->label(fn (): string => $this->tableName !== null ? 'Back to tables' : 'Back to databases')
                 ->icon(Heroicon::OutlinedArrowLeft)
                 ->color('gray')
-                ->visible(fn (): bool => $this->database !== null)
+                ->visible(fn (): bool => $this->tab === 'browse' && $this->database !== null)
                 ->action('back'),
         ];
     }
@@ -128,6 +119,8 @@ class BrowseDatabase extends Page implements HasTable
     private function databasesTable(Table $table, DatabaseInspector $inspector): Table
     {
         return $table
+            ->heading($this->sectionTitle())
+            ->description($this->sectionDescription())
             ->records(fn (): array => $inspector->databases())
             ->columns([
                 TextColumn::make('name')
@@ -158,6 +151,8 @@ class BrowseDatabase extends Page implements HasTable
     private function tablesTable(Table $table, DatabaseInspector $inspector): Table
     {
         return $table
+            ->heading($this->sectionTitle())
+            ->description($this->sectionDescription())
             ->records(fn (): array => $inspector->tables((string) $this->database))
             ->columns([
                 TextColumn::make('name')
@@ -200,6 +195,8 @@ class BrowseDatabase extends Page implements HasTable
             ->all();
 
         return $table
+            ->heading($this->sectionTitle())
+            ->description($this->sectionDescription())
             ->records(fn (): array => $inspector->rows((string) $this->database, (string) $this->tableName))
             ->columns($columns)
             ->paginated(false)
