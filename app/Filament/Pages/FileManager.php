@@ -28,7 +28,7 @@ class FileManager extends Page
 
     protected static ?string $slug = 'files';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 1;
 
     protected string $view = 'filament.pages.file-manager';
 

@@ -48,7 +48,7 @@ class ManageConfigPageTest extends TestCase
         $this->actingAs($user)
             ->get('/admin/caddy')
             ->assertOk()
-            ->assertSee('Caddy configuration');
+            ->assertSee('Web server configuration');
     }
 
     public function test_saving_queues_a_change_and_cancelling_removes_it(): void

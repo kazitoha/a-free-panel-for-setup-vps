@@ -51,6 +51,17 @@ class PackageUpdates
     }
 
     /**
+     * Number of packages in the last cached apt check. Used for the sidebar
+     * badge, so it only reads the cache and never shells out.
+     */
+    public function pendingCount(): int
+    {
+        $cached = Cache::get(self::CACHE_KEY);
+
+        return is_array($cached) ? count($cached) : 0;
+    }
+
+    /**
      * Refresh the apt index through the agent, list upgradable packages and
      * cache the result. Must run on the CLI (scheduler or tests).
      *

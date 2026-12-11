@@ -14,15 +14,17 @@ use UnitEnum;
 
 class ManageBackups extends Page
 {
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCircleStack;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Server';
+    protected static string|UnitEnum|null $navigationGroup = 'Maintenance';
 
     protected static ?string $navigationLabel = 'Backups';
 
     protected static ?string $title = 'Database backups';
 
     protected static ?string $slug = 'backups';
+
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.manage-backups';
 

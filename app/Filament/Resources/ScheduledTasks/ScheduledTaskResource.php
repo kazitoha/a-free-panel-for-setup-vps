@@ -21,13 +21,27 @@ class ScheduledTaskResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClock;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Server';
+    protected static string|UnitEnum|null $navigationGroup = 'Maintenance';
 
     protected static ?string $navigationLabel = 'Scheduler';
 
     protected static ?string $slug = 'scheduler';
 
+    protected static ?int $navigationSort = 4;
+
     protected static ?string $recordTitleAttribute = 'name';
+
+    public static function getNavigationBadge(): ?string
+    {
+        $failed = ScheduledTask::query()->where('last_status', 'failed')->count();
+
+        return $failed > 0 ? (string) $failed : null;
+    }
+
+    public static function getNavigationBadgeColor(): string|array|null
+    {
+        return 'danger';
+    }
 
     public static function form(Schema $schema): Schema
     {

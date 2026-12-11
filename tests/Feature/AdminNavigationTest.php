@@ -1,0 +1,116 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Pages\BrowseDatabase;
+use App\Filament\Pages\FileManager;
+use App\Filament\Pages\LogViewer;
+use App\Filament\Pages\ManageBackups;
+use App\Filament\Pages\ManageConfig;
+use App\Filament\Pages\ManageDatabaseHealth;
+use App\Filament\Pages\ManageDisk;
+use App\Filament\Pages\ManagePhpVersions;
+use App\Filament\Pages\ManagePorts;
+use App\Filament\Pages\ManageSettings;
+use App\Filament\Pages\ManageUpdates;
+use App\Filament\Resources\Incidents\IncidentResource;
+use App\Filament\Resources\ScheduledTasks\ScheduledTaskResource;
+use App\Filament\Resources\Sites\SiteResource;
+use App\Models\ScheduledTask;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Tests\TestCase;
+
+class AdminNavigationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_navigation_groups_are_ordered_and_collapsed_by_default(): void
+    {
+        $groups = Filament::getPanel('admin')->getNavigationGroups();
+
+        $this->assertSame(
+            ['Sites', 'Maintenance', 'Server', 'Settings'],
+            array_map(fn ($group): string => $group->getLabel(), array_values($groups)),
+        );
+
+        $this->assertFalse($groups[0]->isCollapsed());
+        $this->assertTrue($groups[1]->isCollapsed());
+        $this->assertTrue($groups[2]->isCollapsed());
+        $this->assertTrue($groups[3]->isCollapsed());
+    }
+
+    public function test_every_navigation_item_has_a_group_and_a_sort_order(): void
+    {
+        $items = [
+            SiteResource::class => ['Sites', 1],
+            IncidentResource::class => ['Sites', 2],
+            ManageUpdates::class => ['Maintenance', 1],
+            ManagePhpVersions::class => ['Maintenance', 2],
+            ManageBackups::class => ['Maintenance', 3],
+            ScheduledTaskResource::class => ['Maintenance', 4],
+            FileManager::class => ['Server', 1],
+            LogViewer::class => ['Server', 2],
+            ManageDatabaseHealth::class => ['Server', 3],
+            BrowseDatabase::class => ['Server', 4],
+            ManageDisk::class => ['Server', 5],
+            ManagePorts::class => ['Server', 6],
+            ManageConfig::class => ['Server', 7],
+            ManageSettings::class => ['Settings', 1],
+        ];
+
+        $allowedGroups = ['Sites', 'Maintenance', 'Server', 'Settings'];
+
+        foreach ($items as $item => [$group, $sort]) {
+            $this->assertContains($item::getNavigationGroup(), $allowedGroups);
+            $this->assertSame($sort, $item::getNavigationSort(), $item);
+        }
+    }
+
+    public function test_navigation_labels_use_the_clearer_names(): void
+    {
+        $this->assertSame('Database health', ManageDatabaseHealth::getNavigationLabel());
+        $this->assertSame('SQL browser', BrowseDatabase::getNavigationLabel());
+        $this->assertSame('Web server config', ManageConfig::getNavigationLabel());
+    }
+
+    public function test_package_updates_badge_reads_the_cached_count_only(): void
+    {
+        Cache::flush();
+
+        $this->assertNull(ManageUpdates::getNavigationBadge());
+
+        Cache::put('package.upgradable', [
+            ['name' => 'caddy', 'source' => 'apt', 'current' => '2.8.0', 'new' => '2.9.0'],
+            ['name' => 'php8.4-fpm', 'source' => 'apt', 'current' => '8.4.1', 'new' => '8.4.2'],
+        ], now()->addMinutes(20));
+
+        $this->assertSame('2', ManageUpdates::getNavigationBadge());
+        $this->assertSame('warning', ManageUpdates::getNavigationBadgeColor());
+    }
+
+    public function test_scheduler_badge_counts_failed_tasks(): void
+    {
+        $this->assertNull(ScheduledTaskResource::getNavigationBadge());
+
+        ScheduledTask::query()->create([
+            'name' => 'Broken task',
+            'command' => 'false',
+            'cron_expression' => '* * * * *',
+            'is_active' => true,
+            'last_status' => 'failed',
+        ]);
+
+        ScheduledTask::query()->create([
+            'name' => 'Healthy task',
+            'command' => 'true',
+            'cron_expression' => '* * * * *',
+            'is_active' => true,
+            'last_status' => 'success',
+        ]);
+
+        $this->assertSame('1', ScheduledTaskResource::getNavigationBadge());
+        $this->assertSame('danger', ScheduledTaskResource::getNavigationBadgeColor());
+    }
+}

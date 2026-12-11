@@ -32,6 +32,8 @@ class ManageSettings extends Page
 
     protected static ?string $slug = 'settings';
 
+    protected static ?int $navigationSort = 1;
+
     protected string $view = 'filament.pages.manage-settings';
 
     /**

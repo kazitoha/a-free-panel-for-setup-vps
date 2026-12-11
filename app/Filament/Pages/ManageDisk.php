@@ -22,6 +22,8 @@ class ManageDisk extends Page
 
     protected static ?string $slug = 'disk';
 
+    protected static ?int $navigationSort = 5;
+
     protected string $view = 'filament.pages.manage-disk';
 
     /**

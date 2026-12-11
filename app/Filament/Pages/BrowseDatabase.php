@@ -26,11 +26,13 @@ class BrowseDatabase extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Server';
 
-    protected static ?string $navigationLabel = 'Database browser';
+    protected static ?string $navigationLabel = 'SQL browser';
 
-    protected static ?string $title = 'Database browser';
+    protected static ?string $title = 'SQL browser';
 
     protected static ?string $slug = 'database/browse';
+
+    protected static ?int $navigationSort = 4;
 
     protected string $view = 'filament.pages.browse-database';
 

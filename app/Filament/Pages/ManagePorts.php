@@ -44,6 +44,8 @@ class ManagePorts extends Page implements HasTable
 
     protected static ?string $slug = 'ports';
 
+    protected static ?int $navigationSort = 6;
+
     protected string $view = 'filament.pages.manage-ports';
 
     /**

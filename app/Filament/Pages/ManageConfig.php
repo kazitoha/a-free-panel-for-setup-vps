@@ -18,13 +18,13 @@ class ManageConfig extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Server';
 
-    protected static ?string $navigationLabel = 'Caddy config';
+    protected static ?string $navigationLabel = 'Web server config';
 
-    protected static ?string $title = 'Caddy configuration';
+    protected static ?string $title = 'Web server configuration';
 
     protected static ?string $slug = 'caddy';
 
-    protected static ?int $navigationSort = 6;
+    protected static ?int $navigationSort = 7;
 
     protected string $view = 'filament.pages.manage-config';
 

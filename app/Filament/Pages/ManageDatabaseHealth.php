@@ -26,11 +26,13 @@ class ManageDatabaseHealth extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Server';
 
-    protected static ?string $navigationLabel = 'Database';
+    protected static ?string $navigationLabel = 'Database health';
 
-    protected static ?string $title = 'Database';
+    protected static ?string $title = 'Database health';
 
     protected static ?string $slug = 'database';
+
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.manage-database-health';
 

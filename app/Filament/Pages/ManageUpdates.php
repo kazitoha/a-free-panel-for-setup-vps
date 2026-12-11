@@ -29,7 +29,7 @@ class ManageUpdates extends Page implements HasTable
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowPath;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Server';
+    protected static string|UnitEnum|null $navigationGroup = 'Maintenance';
 
     protected static ?string $navigationLabel = 'Package updates';
 
@@ -37,7 +37,21 @@ class ManageUpdates extends Page implements HasTable
 
     protected static ?string $slug = 'updates';
 
+    protected static ?int $navigationSort = 1;
+
     protected string $view = 'filament.pages.manage-updates';
+
+    public static function getNavigationBadge(): ?string
+    {
+        $pending = app(PackageUpdates::class)->pendingCount();
+
+        return $pending > 0 ? (string) $pending : null;
+    }
+
+    public static function getNavigationBadgeColor(): string|array|null
+    {
+        return 'warning';
+    }
 
     public function table(Table $table): Table
     {
