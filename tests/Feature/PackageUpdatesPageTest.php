@@ -31,7 +31,8 @@ class PackageUpdatesPageTest extends TestCase
             ->assertSee('caddy')
             ->assertSee('mysql-server-8.0')
             ->assertSee('phpmyadmin')
-            ->assertSee('System package (not managed by panel)');
+            ->assertSee('System package (no one-click row action)')
+            ->assertSee('Update all');
     }
 
     public function test_it_queues_one_package_and_refuses_duplicates(): void
@@ -50,7 +51,7 @@ class PackageUpdatesPageTest extends TestCase
         $this->assertSame('requested', PackageUpdate::query()->first()?->status);
     }
 
-    public function test_update_everything_queues_only_what_the_panel_may_upgrade(): void
+    public function test_update_all_queues_one_system_upgrade_and_phpmyadmin(): void
     {
         $this->actingAs(User::factory()->create());
         $this->fakeUpdates();
@@ -60,9 +61,42 @@ class PackageUpdatesPageTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertEqualsCanonicalizing(
-            ['caddy', 'mysql-server-8.0', 'phpmyadmin'],
+            ['system-packages', 'phpmyadmin'],
             PackageUpdate::query()->pluck('package')->all(),
         );
+    }
+
+    public function test_the_scheduler_routes_the_system_package_row_to_the_system_upgrade(): void
+    {
+        PackageUpdate::query()->create([
+            'package' => 'system-packages',
+            'requested_by' => 'admin@example.com',
+            'status' => 'requested',
+        ]);
+
+        $service = new class extends PackageUpdates
+        {
+            /** @var list<string> */
+            public array $calls = [];
+
+            public function systemUpgrade(): array
+            {
+                $this->calls[] = 'system-upgrade';
+
+                return ['ok' => true, 'exit_code' => 0, 'output' => 'done'];
+            }
+
+            public function upgrade(string $package): array
+            {
+                $this->calls[] = $package;
+
+                return ['ok' => true, 'exit_code' => 0, 'output' => 'done'];
+            }
+        };
+
+        $this->assertSame(1, $service->runRequested());
+        $this->assertSame(['system-upgrade'], $service->calls);
+        $this->assertSame('success', PackageUpdate::query()->first()?->status);
     }
 
     public function test_the_table_renders_no_updates(): void

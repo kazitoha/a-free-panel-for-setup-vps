@@ -118,9 +118,13 @@ What the panel can upgrade from `/admin/updates`:
   the published SHA-256, keeps `config.inc.php`, swaps the directory, reloads
   php-fpm and leaves the previous install as `/var/www/phpmyadmin.bak.<stamp>`.
 
-The page has a per-package **Update** button and an **Update everything** button;
-both only queue rows in the database. The `updates:run` scheduler command (cron,
-once a minute) executes them through the agent and records the output.
+The page has a per-package **Update** button and an **Update all** button. The
+per-row button only queues allowlisted packages; **Update all** queues one
+`system-packages` row that runs `apt-get update && apt-get upgrade` for every
+package on the server, plus the phpMyAdmin tarball update when one is available.
+Both only queue rows in the database. The `updates:run` scheduler command (cron,
+once a minute) executes them through the agent and records the output. Service
+restarts and long run times are expected for a full system upgrade.
 
 ```bash
 # from the repo checkout

@@ -8,6 +8,8 @@
 #   - `refresh`: apt-get update
 #   - `upgrade <package>`: apt-get install --only-upgrade, but only for
 #     packages listed in /etc/panel-upgrade.allowlist (root-owned).
+#   - `system-upgrade`: apt-get update + apt-get upgrade for every package on
+#     the server (panel "Update all" button)
 #   - `phpmyadmin-check`: print the installed and the latest release version
 #   - `phpmyadmin <version>`: download that official release, verify its
 #     SHA-256 checksum, keep config.inc.php and swap the install directory
@@ -21,7 +23,7 @@ PMA_DIR="/var/www/phpmyadmin"
 PMA_VERSION_URL="https://www.phpmyadmin.net/home_page/version.json"
 
 usage() {
-    echo "usage: panel-upgrade refresh | upgrade <package> | phpmyadmin-check | phpmyadmin <version> | php-versions | php-install <8.x>" >&2
+    echo "usage: panel-upgrade refresh | upgrade <package> | system-upgrade | phpmyadmin-check | phpmyadmin <version> | php-versions | php-install <8.x>" >&2
     exit 2
 }
 
@@ -192,6 +194,14 @@ case "${1:-}" in
     refresh)
         logger -t panel-upgrade "apt index refresh requested by ${SUDO_USER:-unknown}"
         DEBIAN_FRONTEND=noninteractive apt-get update -q
+        ;;
+    system-upgrade)
+        logger -t panel-upgrade "full system upgrade requested by ${SUDO_USER:-unknown}"
+        DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get update -q
+        DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y \
+            -o Dpkg::Options::="--force-confdef" \
+            -o Dpkg::Options::="--force-confold" \
+            upgrade
         ;;
     upgrade)
         package="${2:-}"

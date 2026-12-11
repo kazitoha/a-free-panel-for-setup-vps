@@ -72,7 +72,7 @@ class ManageUpdates extends Page implements HasTable
 
                         return $record['name'] === 'phpmyadmin'
                             ? 'Update agent cannot reach the phpMyAdmin release feed'
-                            : 'System package (not managed by panel) — upgrade via SSH / unattended-upgrades';
+                            : 'System package (no one-click row action) — use Update all, or upgrade via SSH';
                     }),
                 TextColumn::make('version')
                     ->label('Version')
@@ -100,12 +100,14 @@ class ManageUpdates extends Page implements HasTable
             ])
             ->headerActions([
                 Action::make('updateAll')
-                    ->label('Update everything')
+                    ->label('Update all')
                     ->icon(Heroicon::OutlinedBolt)
                     ->requiresConfirmation()
-                    ->modalHeading('Upgrade every listed package?')
-                    ->modalDescription('Each allowlisted package above is queued and upgraded one by one. MySQL, PHP-FPM and Caddy restart their services when they do.')
-                    ->visible(fn (): bool => $this->agentAvailable() && $this->updatableCount() > 1)
+                    ->modalHeading(fn (): string => 'Upgrade all '.count($this->records()).' packages?')
+                    ->modalDescription(fn (): string => 'The scheduler runs apt-get upgrade for every package on the server'
+                        .(collect($this->records())->contains('name', 'phpmyadmin') ? ', then updates phpMyAdmin separately' : '')
+                        .'. MySQL, PHP-FPM, Caddy and other services may restart. This can take several minutes.')
+                    ->visible(fn (): bool => $this->agentAvailable() && count($this->records()) > 0)
                     ->action(fn () => $this->requestAllUpgrades()),
             ])
             ->paginated(false)
@@ -129,23 +131,39 @@ class ManageUpdates extends Page implements HasTable
     }
 
     /**
-     * Queue every package on the page that the panel is allowed to upgrade.
+     * Queue one system-wide apt upgrade plus the phpMyAdmin tarball update
+     * when a new release is available.
      */
     public function requestAllUpgrades(): void
     {
+        $records = $this->records();
         $queued = 0;
 
-        foreach ($this->records() as $record) {
-            if (! $this->isUpdatable($record['name'])) {
-                continue;
-            }
+        $hasAptPackages = collect($records)->contains(
+            fn (array $record): bool => $record['name'] !== 'phpmyadmin',
+        );
 
-            $queued += $this->queue($record['name']) ? 1 : 0;
+        if ($hasAptPackages) {
+            $queued += $this->queue(PackageUpdates::SYSTEM_PACKAGE) === 'queued' ? 1 : 0;
+        }
+
+        if (collect($records)->contains('name', 'phpmyadmin') && $this->isUpdatable('phpmyadmin')) {
+            $queued += $this->queue('phpmyadmin') === 'queued' ? 1 : 0;
+        }
+
+        if ($queued === 0) {
+            Notification::make()
+                ->title('Upgrades are already queued')
+                ->body('Wait for the scheduler to finish the current run, then check the upgrade history.')
+                ->warning()
+                ->send();
+
+            return;
         }
 
         Notification::make()
-            ->title($queued === 1 ? '1 upgrade queued' : "{$queued} upgrades queued")
-            ->body('The server scheduler runs them within a minute. Check the upgrade history for the results.')
+            ->title('Upgrade of all packages queued')
+            ->body('The server scheduler runs apt-get upgrade within a minute. Check the upgrade history for the result.')
             ->success()
             ->send();
     }
@@ -267,11 +285,11 @@ class ManageUpdates extends Page implements HasTable
 
         $summary = $count === 0
             ? 'No apt or phpMyAdmin updates found.'
-            : "{$count} update(s) available ({$managed} can be upgraded from this panel).";
+            : "{$count} update(s) available ({$managed} have a one-click row action).";
 
-        $detail = 'Shows all available apt package updates on this server, including Linux system packages. '
-            .'Only allowlisted/managed packages (Caddy, PHP, MySQL, phpMyAdmin) can be upgraded here; '
-            .'other system packages are shown for visibility and should be upgraded from SSH.';
+        $detail = 'Shows every available apt package update on this server, including Linux system packages. '
+            .'"Update all" runs apt-get upgrade for the whole server and updates phpMyAdmin separately; '
+            .'the per-row buttons upgrade allowlisted packages (Caddy, PHP, MySQL) and phpMyAdmin on their own.';
 
         $checked = $checkedAt
             ? "Apt index checked at {$checkedAt->format('H:i')}, refreshes every 15 minutes."

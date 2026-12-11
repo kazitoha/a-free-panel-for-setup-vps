@@ -15,6 +15,12 @@ class PackageUpdates
 {
     private const AGENT = '/usr/local/bin/panel-upgrade';
 
+    /**
+     * Pseudo package name used in the upgrade history for the "Update all"
+     * action, which runs one apt-get upgrade for the whole server.
+     */
+    public const SYSTEM_PACKAGE = 'system-packages';
+
     private const CACHE_KEY = 'package.upgradable';
 
     private const PHPMYADMIN_CACHE_KEY = 'package.phpmyadmin.latest';
@@ -114,6 +120,25 @@ class PackageUpdates
         }
 
         return $this->runAgent(implode(' ', array_map('escapeshellarg', $arguments)));
+    }
+
+    /**
+     * Upgrade every apt package on the server through the agent. This is the
+     * backend of the panel's "Update all" action and must run on the CLI.
+     *
+     * @return array{ok: bool, exit_code: ?int, output: string}
+     */
+    public function systemUpgrade(): array
+    {
+        if (! $this->agentAvailable()) {
+            return [
+                'ok' => false,
+                'exit_code' => null,
+                'output' => 'The '.$this->agent().' agent is not installed on this server (see deploy/panel-upgrade in the repo).',
+            ];
+        }
+
+        return $this->runAgent('system-upgrade');
     }
 
     /**
@@ -468,7 +493,9 @@ class PackageUpdates
         foreach ($pending as $update) {
             $update->update(['status' => 'running']);
 
-            $result = $this->upgrade($update->package);
+            $result = $update->package === self::SYSTEM_PACKAGE
+                ? $this->systemUpgrade()
+                : $this->upgrade($update->package);
 
             $update->update([
                 'status' => $result['ok'] ? 'success' : 'failed',
