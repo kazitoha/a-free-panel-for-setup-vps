@@ -1,0 +1,1 @@
+@livewire('background-queue-indicator')
