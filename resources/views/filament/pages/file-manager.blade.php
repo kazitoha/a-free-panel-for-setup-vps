@@ -1,4 +1,7 @@
 <x-filament-panels::page>
+    {{-- CodeMirror is only needed here, so it is not part of the global admin bundle. --}}
+    @vite('resources/js/file-editor.js')
+
     @php
         $crumbs = $this->breadcrumbs();
         $zipEnabled = class_exists(\ZipArchive::class);

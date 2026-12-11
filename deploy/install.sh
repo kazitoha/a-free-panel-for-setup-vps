@@ -1101,7 +1101,13 @@ fi
 if [[ -n "$pma_handle" ]]; then
     cat > /etc/caddy/panel.caddy <<CADDYEOF
 ${site_addr} {
-    encode zstd gzip${pma_handle}
+    encode zstd gzip
+
+    # Vite bundles and Filament assets carry a version/hash in the URL, so the
+    # browser keeps them instead of revalidating every file on each navigation.
+    @versionedAssets path /build/* /js/filament/* /css/filament/* /fonts/* /livewire-*/*
+    header @versionedAssets Cache-Control "public, max-age=31536000, immutable"
+${pma_handle}
 
     handle {
         root * ${APP_DIR}/public
@@ -1116,6 +1122,12 @@ else
     cat > /etc/caddy/panel.caddy <<CADDYEOF
 ${site_addr} {
     encode zstd gzip
+
+    # Vite bundles and Filament assets carry a version/hash in the URL, so the
+    # browser keeps them instead of revalidating every file on each navigation.
+    @versionedAssets path /build/* /js/filament/* /css/filament/* /fonts/* /livewire-*/*
+    header @versionedAssets Cache-Control "public, max-age=31536000, immutable"
+
     root * ${APP_DIR}/public
     php_fastcgi unix//run/php/php${PHP_VER}-fpm.sock
     file_server {
