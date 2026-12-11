@@ -146,10 +146,18 @@ Check it before clicking anything in the panel:
 ```bash
 ssh root@103.159.2.229 '
     panel-upgrade phpmyadmin-check                 # installed + latest version
+    panel-upgrade php-versions                     # installed PHP series
+    panel-upgrade php-available                    # series apt can still install
     sudo -u www-data sudo -n /usr/local/bin/panel-upgrade phpmyadmin-check
     sudo -u www-data sudo -n /usr/local/bin/panel-upgrade upgrade nginx   # → denied
 '
 ```
+
+PHP series installs (`/admin/php-versions`) are normalised first, so `8.6`,
+`PHP 8.6` and `8.6.1` all mean the 8.6 series, and the panel refuses a series
+the apt repositories do not carry yet instead of failing inside apt. The list of
+installable series is cached by `updates:check`, so run it (or "Update all" on
+the updates page) after the repositories gain a new PHP version.
 
 ## Install the firewall helper
 

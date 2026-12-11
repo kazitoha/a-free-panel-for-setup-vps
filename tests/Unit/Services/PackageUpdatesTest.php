@@ -152,6 +152,38 @@ class PackageUpdatesTest extends TestCase
         $this->assertSame(['8.2', '8.3', '8.4'], $versions);
     }
 
+    public function test_php_input_is_normalized_to_a_series(): void
+    {
+        $service = $this->service();
+
+        $this->assertSame('8.6', $service->normalizePhpSeries('8.6'));
+        $this->assertSame('8.6', $service->normalizePhpSeries(' 8.6 '));
+        $this->assertSame('8.6', $service->normalizePhpSeries('PHP 8.6'));
+        $this->assertSame('8.6', $service->normalizePhpSeries('php8.6'));
+        $this->assertSame('8.6', $service->normalizePhpSeries('8.6.1'));
+        $this->assertSame('8.10', $service->normalizePhpSeries('8.10'));
+
+        $this->assertNull($service->normalizePhpSeries(''));
+        $this->assertNull($service->normalizePhpSeries('7.4'));
+        $this->assertNull($service->normalizePhpSeries('9.0'));
+        $this->assertNull($service->normalizePhpSeries('latest'));
+    }
+
+    public function test_php_availability_comes_from_the_cached_agent_output(): void
+    {
+        $this->writeAgent();
+
+        Cache::flush();
+        $this->assertNull($this->service()->availablePhpSeries());
+        $this->assertNull($this->service()->phpSeriesAvailable('8.9'), 'Unknown availability must not block a valid request.');
+
+        Cache::put('package.php.available', ['8.4', '8.5', '8.6']);
+
+        $this->assertSame(['8.4', '8.5', '8.6'], $this->service()->availablePhpSeries());
+        $this->assertTrue($this->service()->phpSeriesAvailable('8.6'));
+        $this->assertFalse($this->service()->phpSeriesAvailable('8.9'));
+    }
+
     private function service(): PackageUpdates
     {
         return app(PackageUpdates::class);

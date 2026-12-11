@@ -26,6 +26,12 @@ class PackageUpdates
     private const PHPMYADMIN_CACHE_KEY = 'package.phpmyadmin.latest';
 
     /**
+     * PHP series the apt repositories can install, cached by the CLI check so
+     * the web app can validate an install without running apt itself.
+     */
+    private const PHP_AVAILABLE_CACHE_KEY = 'package.php.available';
+
+    /**
      * Packages with a pending upgrade, from the cache the scheduler (CLI)
      * fills. PHP-FPM disables shell_exec, so the web app never runs apt.
      *
@@ -178,14 +184,23 @@ class PackageUpdates
 
     /**
      * Queue a PHP series install as a package-updates job (runs via CLI).
+     *
+     * Returns `queued`, `pending`, `invalid` (not a PHP 8.x series) or
+     * `unavailable` (valid series, but the apt repositories do not carry it).
      */
     public function queuePhpInstall(string $version, string $requestedBy): string
     {
-        if (! $this->isAllowedPhpSeries($version)) {
+        $series = $this->normalizePhpSeries($version);
+
+        if ($series === null) {
             return 'invalid';
         }
 
-        $package = 'php'.$version;
+        if ($this->phpSeriesAvailable($series) === false) {
+            return 'unavailable';
+        }
+
+        $package = 'php'.$series;
 
         $pending = PackageUpdate::query()
             ->whereIn('status', ['requested', 'running'])
@@ -362,7 +377,9 @@ class PackageUpdates
      */
     public function installPhp(string $version): array
     {
-        if (! $this->isAllowedPhpSeries($version)) {
+        $series = $this->normalizePhpSeries($version);
+
+        if ($series === null) {
             return ['ok' => false, 'exit_code' => null, 'output' => "Invalid PHP version: {$version}"];
         }
 
@@ -374,10 +391,11 @@ class PackageUpdates
             ];
         }
 
-        $result = $this->runAgent('php-install '.escapeshellarg($version));
+        $result = $this->runAgent('php-install '.escapeshellarg($series));
 
         if ($result['ok']) {
             $this->checkIndex();
+            $this->checkPhpAvailability();
         }
 
         return $result;
@@ -386,6 +404,73 @@ class PackageUpdates
     public function isAllowedPhpSeries(string $version): bool
     {
         return (bool) preg_match('/^8\.(?:[0-9]|[1-9][0-9])$/', $version);
+    }
+
+    /**
+     * Turn user input like "8.6", "php8.6", "PHP 8.6" or "8.6.1" into the
+     * series "8.6", or null when it is not a PHP 8.x series.
+     */
+    public function normalizePhpSeries(string $version): ?string
+    {
+        $value = strtolower(trim($version));
+
+        if (preg_match('/^(?:php\s*-?\s*)?(8\.[0-9]{1,2})(?:\.[0-9]+)*$/', $value, $matches)
+            && $this->isAllowedPhpSeries($matches[1])) {
+            return $matches[1];
+        }
+
+        return null;
+    }
+
+    /**
+     * PHP series the apt repositories currently carry. Null when the CLI check
+     * has not cached a list yet, so the panel does not reject valid input.
+     *
+     * @return list<string>|null
+     */
+    public function availablePhpSeries(): ?array
+    {
+        $cached = Cache::get(self::PHP_AVAILABLE_CACHE_KEY);
+
+        return is_array($cached) ? array_values($cached) : null;
+    }
+
+    /**
+     * Whether the apt repositories can install that PHP series. Null means the
+     * availability list is not cached yet (unknown, so allow the attempt).
+     */
+    public function phpSeriesAvailable(string $version): ?bool
+    {
+        $available = $this->availablePhpSeries();
+
+        return $available === null ? null : in_array($version, $available, true);
+    }
+
+    /**
+     * Ask the agent which PHP series apt can install and cache the answer.
+     * Must run on the CLI (scheduler or tests).
+     *
+     * @return list<string>
+     */
+    public function checkPhpAvailability(): array
+    {
+        if (! $this->agentAvailable()) {
+            return $this->availablePhpSeries() ?? [];
+        }
+
+        $result = $this->runAgent('php-available');
+
+        if (! $result['ok']) {
+            return $this->availablePhpSeries() ?? [];
+        }
+
+        $series = array_values(array_filter(
+            $this->parsePhpVersions($result['output']),
+        ));
+
+        Cache::put(self::PHP_AVAILABLE_CACHE_KEY, $series, now()->addMinutes(20));
+
+        return $series;
     }
 
     public function currentPhpSeries(): ?string

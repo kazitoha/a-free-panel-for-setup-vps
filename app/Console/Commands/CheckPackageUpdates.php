@@ -15,6 +15,8 @@ class CheckPackageUpdates extends Command
     {
         $packages = $updates->checkIndex();
 
+        $updates->checkPhpAvailability();
+
         $checked = $updates->lastCheckedAt()?->format('H:i') ?? '-';
 
         if ($packages === []) {

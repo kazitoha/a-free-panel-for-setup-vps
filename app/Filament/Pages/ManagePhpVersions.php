@@ -83,6 +83,28 @@ class ManagePhpVersions extends Page implements HasTable
         );
     }
 
+    /**
+     * PHP series the apt repositories carry that are not installed yet.
+     *
+     * @return list<string>
+     */
+    public function installableSeries(): array
+    {
+        $service = app(PackageUpdates::class);
+        $available = $service->availablePhpSeries();
+
+        if ($available === null) {
+            return [];
+        }
+
+        return array_values(array_diff($available, $service->phpVersions()));
+    }
+
+    public function useVersion(string $version): void
+    {
+        $this->installVersion = $version;
+    }
+
     public function content(Schema $schema): Schema
     {
         $service = app(PackageUpdates::class);
@@ -112,8 +134,19 @@ class ManagePhpVersions extends Page implements HasTable
 
     public function queueInstall(): void
     {
-        $version = trim($this->installVersion);
+        $input = trim($this->installVersion);
         $service = app(PackageUpdates::class);
+        $version = $service->normalizePhpSeries($input);
+
+        if ($version === null) {
+            Notification::make()
+                ->title($input === '' ? 'Enter a PHP version' : "Not a PHP 8.x version: {$input}")
+                ->body('Use the series only, for example 8.5 or 8.6.')
+                ->danger()
+                ->send();
+
+            return;
+        }
 
         $result = $service->queuePhpInstall($version, auth()->user()?->email ?? 'unknown');
 
@@ -127,9 +160,15 @@ class ManagePhpVersions extends Page implements HasTable
                 ->title("PHP {$version} is already queued/running")
                 ->warning()
                 ->send(),
+            'unavailable' => Notification::make()
+                ->title("PHP {$version} is not in the apt repositories yet")
+                ->body('The server cannot install this series until its packages are published. '
+                    .'Run "Update all" on Package updates (or apt-get update) to refresh the package index, then try again.')
+                ->danger()
+                ->send(),
             default => Notification::make()
-                ->title("Invalid PHP version: {$version}")
-                ->body('Use a version like 8.6 (format: 8.x).')
+                ->title("PHP {$version} cannot be installed")
+                ->body('The panel did not queue this version.')
                 ->danger()
                 ->send(),
         };
