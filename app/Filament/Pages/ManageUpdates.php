@@ -283,9 +283,11 @@ class ManageUpdates extends Page implements HasTable
         $count = count($this->records());
         $managed = $this->updatableCount();
 
-        $summary = $count === 0
-            ? 'No apt or phpMyAdmin updates found.'
-            : "{$count} update(s) available ({$managed} have a one-click row action).";
+        $summary = $checkedAt === null
+            ? 'Waiting for the first apt check — the scheduler refreshes it every 15 minutes.'
+            : ($count === 0
+                ? 'No apt or phpMyAdmin updates found.'
+                : "{$count} update(s) available ({$managed} have a one-click row action).");
 
         $detail = 'Shows every available apt package update on this server, including Linux system packages. '
             .'"Update all" runs apt-get upgrade for the whole server and updates phpMyAdmin separately; '
