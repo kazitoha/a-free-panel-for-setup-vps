@@ -1,5 +1,30 @@
 <script>
     (() => {
+        const collapsedGroupsKey = 'filament:sidebar:collapsed_groups';
+        const preferencesMigrationKey = 'panel:sidebar:group-preferences:v2';
+        const defaultCollapsedGroups = ['Maintenance', 'Server', 'Settings'];
+
+        /**
+         * Existing browsers already stored an empty collapsed list for the old
+         * flat sidebar, which would override the new collapsed defaults. Apply
+         * the defaults once, then leave the user's own toggles alone.
+         */
+        if (! localStorage.getItem(preferencesMigrationKey)) {
+            const storedGroups = JSON.parse(localStorage.getItem(collapsedGroupsKey) ?? 'null');
+
+            if (Array.isArray(storedGroups) && storedGroups.length === 0) {
+                localStorage.setItem(collapsedGroupsKey, JSON.stringify(defaultCollapsedGroups));
+
+                const sidebar = window.Alpine?.store('sidebar');
+
+                if (sidebar) {
+                    sidebar.collapsedGroups = [...defaultCollapsedGroups];
+                }
+            }
+
+            localStorage.setItem(preferencesMigrationKey, '1');
+        }
+
         /**
          * A group that is collapsed by default must never hide the page the
          * user is currently on, so expand the group that contains the active
