@@ -229,7 +229,15 @@ case "${1:-}" in
     system-upgrade)
         logger -t panel-upgrade "full system upgrade requested by ${SUDO_USER:-unknown}"
         DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get update -q
+        # Ubuntu phases updates in gradually. apt-get upgrade silently defers
+        # "phased" packages, which made the panel's Update all look successful
+        # while packages stayed on the old version. The user explicitly asked
+        # for every update, so include phased ones.
+        # --with-new-pkgs lets the upgrade pull in new dependencies that some
+        # updates need; it still refuses to remove installed packages.
         DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y \
+            --with-new-pkgs \
+            -o APT::Get::Always-Include-Phased-Updates=true \
             -o Dpkg::Options::="--force-confdef" \
             -o Dpkg::Options::="--force-confold" \
             upgrade
@@ -269,7 +277,8 @@ case "${1:-}" in
         fi
 
         logger -t panel-upgrade "upgrade of '$package' requested by ${SUDO_USER:-unknown}"
-        DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y "$package"
+        DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y \
+            -o APT::Get::Always-Include-Phased-Updates=true "$package"
         ;;
     phpmyadmin-check)
         current="$(pma_current_version || echo unknown)"

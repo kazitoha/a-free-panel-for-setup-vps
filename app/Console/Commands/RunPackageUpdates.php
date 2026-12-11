@@ -15,6 +15,13 @@ class RunPackageUpdates extends Command
     {
         $count = $updates->runRequested();
 
+        if ($count > 0) {
+            // apt already refreshed its index inside the agent, so re-reading
+            // the list is enough. Without this the cached list and the sidebar
+            // badge keep showing packages the upgrade just installed.
+            $updates->refreshCachedList();
+        }
+
         $this->line($count === 0 ? 'No requested updates.' : "Processed {$count} requested update(s).");
 
         return self::SUCCESS;

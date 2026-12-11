@@ -85,6 +85,25 @@ class PackageUpdates
             $this->runAgent('refresh');
         }
 
+        return $this->refreshCachedList();
+    }
+
+    /**
+     * Re-read `apt list --upgradable` without refreshing the apt index and
+     * cache the result. Called after the scheduler ran upgrades so the page
+     * and the sidebar badge clear immediately instead of waiting for the next
+     * 15-minute check.
+     *
+     * @return list<array{name: string, source: string, new: string, current: string}>
+     */
+    public function refreshCachedList(): array
+    {
+        if (! $this->canRunCommands()) {
+            $cached = Cache::get(self::CACHE_KEY);
+
+            return is_array($cached) ? $cached : [];
+        }
+
         $raw = @shell_exec('LC_ALL=C apt list --upgradable 2>/dev/null');
         $packages = is_string($raw) ? $this->parseUpgradable($raw) : [];
 
