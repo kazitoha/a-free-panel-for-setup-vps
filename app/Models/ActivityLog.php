@@ -36,6 +36,7 @@ class ActivityLog extends Model
         'backup.schedule' => 'Backup schedule changed',
         'backup.run' => 'Backup run',
         'backup.prune' => 'Old backups pruned',
+        'backup.verify' => 'Backup verified',
         'caddy.request' => 'Web server config queued',
         'caddy.cancel' => 'Web server config cancelled',
         'caddy.apply' => 'Web server config applied',

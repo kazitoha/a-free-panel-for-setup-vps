@@ -14,6 +14,10 @@ class GoogleDriveBackup extends Model
         'drive_file_id',
         'size_bytes',
         'message',
+        'verify_status',
+        'verify_message',
+        'verify_tables',
+        'verified_at',
         'completed_at',
     ];
 
@@ -21,6 +25,8 @@ class GoogleDriveBackup extends Model
     {
         return [
             'size_bytes' => 'integer',
+            'verify_tables' => 'integer',
+            'verified_at' => 'datetime',
             'completed_at' => 'datetime',
         ];
     }

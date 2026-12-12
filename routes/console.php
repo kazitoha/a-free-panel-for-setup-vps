@@ -29,6 +29,24 @@ Schedule::command('activity:prune')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping(30);
 
+Schedule::command('checks:prune')
+    ->dailyAt('03:30')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping(30);
+
+Schedule::command('panel:heartbeat')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(5);
+
+Schedule::command('alerts:retry')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+Schedule::command('backups:verify')
+    ->weeklyOn(0, '04:00')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping(180);
+
 try {
     if (Schema::hasTable('scheduled_tasks')) {
         Schedule::call(fn () => app(ScheduledTaskRunner::class)->runRequested())

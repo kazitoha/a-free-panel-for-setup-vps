@@ -3,6 +3,7 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Auth\Login;
+use App\Filament\Widgets\HeartbeatStatus;
 use App\Filament\Widgets\NeedsAttention;
 use App\Filament\Widgets\ServerStats;
 use App\Filament\Widgets\SitesOverview;
@@ -66,6 +67,7 @@ class AdminPanelProvider extends PanelProvider
                 NeedsAttention::class,
                 ServerStats::class,
                 SitesOverview::class,
+                HeartbeatStatus::class,
             ])
             ->middleware([
                 EncryptCookies::class,

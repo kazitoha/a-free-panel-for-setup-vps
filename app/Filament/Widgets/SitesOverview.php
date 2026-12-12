@@ -3,10 +3,12 @@
 namespace App\Filament\Widgets;
 
 use App\Models\Site;
+use App\Models\SiteCheck;
 use Filament\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Artisan;
 
 class SitesOverview extends TableWidget
@@ -20,7 +22,16 @@ class SitesOverview extends TableWidget
     public function table(Table $table): Table
     {
         return $table
-            ->query(Site::query()->where('is_active', true)->orderBy('sort_order'))
+            ->query(fn (): Builder => Site::query()
+                ->where('is_active', true)
+                ->orderBy('sort_order')
+                ->select('sites.*')
+                ->addSelect([
+                    'uptime_24h' => SiteCheck::query()
+                        ->selectRaw('round(avg(is_up) * 100, 1)')
+                        ->whereColumn('site_id', 'sites.id')
+                        ->where('checked_at', '>=', now()->subDay()),
+                ]))
             ->heading('Sites')
             ->columns([
                 TextColumn::make('name')
@@ -55,6 +66,18 @@ class SitesOverview extends TableWidget
                     ->label('Response')
                     ->suffix(' ms')
                     ->placeholder('-'),
+
+                TextColumn::make('uptime_24h')
+                    ->label('Uptime 24h')
+                    ->suffix('%')
+                    ->placeholder('—')
+                    ->badge()
+                    ->color(fn ($state): string => match (true) {
+                        $state === null => 'gray',
+                        (float) $state >= 99.5 => 'success',
+                        (float) $state >= 95 => 'warning',
+                        default => 'danger',
+                    }),
 
                 TextColumn::make('ssl_expires_at')
                     ->label('SSL')

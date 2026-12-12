@@ -204,6 +204,14 @@ enable the channel, then press **Save & send test**.
 - [ ] DB + file backups to S3/Backblaze, retention, restore
 - [ ] Git deploy pipeline (`pull → composer → migrate → cache → reload`) + rollback
 
+### Phase 7.5 — Reliability ✅
+- [x] Scheduler heartbeat (`panel:heartbeat`, every 5 min): detects monitoring gaps, opens `panel:scheduler` incident and notifies when it resumes
+- [x] Daily "panel is alive" summary (Telegram/email) at a configurable time; manual send from Alert settings; dashboard widget
+- [x] Alert delivery history + retry (`alert_deliveries`, `alerts:retry` every minute, 3 attempts with 1/5/15 min backoff, muted deliveries recorded)
+- [x] Maintenance window (`/admin/settings`): silences Telegram/email while incidents keep being recorded
+- [x] Site uptime history (`site_checks`): per-check rows, 24h/7d uptime %, avg response, flapping count, history modal with sparkline, 14-day retention (`checks:prune`)
+- [x] Backup restore verification (`backups:verify`, weekly + per-row button): downloads the stored dump; SQLite integrity + table count, MySQL scratch restore when the panel user may create a database, otherwise archive/structure check with source table-count comparison; failures raise a `backup` incident
+
 ### Phase 8 — Hardening backlog
 - [ ] Disable unused PHP 7.4 / 8.1 / 8.3 FPM
 - [ ] Disable `httpd` + `pure-ftpd` leftovers
@@ -285,6 +293,7 @@ php artisan serve
 | 2026-12-02 | Panel scheduler (`/admin/scheduler`): DB-driven cron tasks, run-now, output/status, www-data |
 | 2026-12-02 | Package updates: `/admin/updates`, `updates:check`/`updates:run` scheduler commands, allowlisted `panel-upgrade` root agent |
 | 2026-12-12 | Security phase: audit log (`/admin/activity`, `activity:prune`), IP allowlist (`/admin/security`, `panel:allow-ip`), login throttle + lockout, admin/operator roles with policies and `/admin/users` |
+| 2026-12-12 | Reliability phase: scheduler heartbeat + daily alive summary, alert delivery history/retry, maintenance window, site uptime history with sparkline, backup restore verification (`backups:verify`) |
 
 ---
 

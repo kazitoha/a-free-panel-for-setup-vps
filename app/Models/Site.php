@@ -51,6 +51,40 @@ class Site extends Model
         return $this->hasMany(Incident::class);
     }
 
+    public function checks(): HasMany
+    {
+        return $this->hasMany(SiteCheck::class);
+    }
+
+    /**
+     * Percentage of successful checks inside the window, or null when the
+     * window holds no samples yet.
+     */
+    public function uptimePercent(int $hours = 24): ?float
+    {
+        $row = $this->checks()
+            ->where('checked_at', '>=', now()->subHours($hours))
+            ->selectRaw('count(*) as total, sum(case when is_up then 1 else 0 end) as up')
+            ->first();
+
+        $total = (int) ($row?->getAttribute('total') ?? 0);
+
+        if ($total === 0) {
+            return null;
+        }
+
+        return round(((int) $row->getAttribute('up')) / $total * 100, 1);
+    }
+
+    public function averageResponseMs(int $hours = 24): ?int
+    {
+        $average = $this->checks()
+            ->where('checked_at', '>=', now()->subHours($hours))
+            ->avg('response_ms');
+
+        return $average === null ? null : (int) round((float) $average);
+    }
+
     public function isUp(): bool
     {
         return $this->last_status_code !== null

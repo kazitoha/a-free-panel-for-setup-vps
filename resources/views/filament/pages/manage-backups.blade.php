@@ -111,6 +111,7 @@
                             <th>Database</th>
                             <th>Status</th>
                             <th>File</th>
+                            <th>Verification</th>
                             <th>When</th>
                         </tr>
                     </thead>
@@ -126,11 +127,30 @@
                                     @endif
                                 </td>
                                 <td>{{ $backup->file_name ?? '—' }}</td>
+                                <td>
+                                    @if ($backup->verify_status)
+                                        <span class="panel-status--{{ $backup->verify_status === 'verified' ? 'success' : 'failed' }}">
+                                            {{ $backup->verify_status }}
+                                        </span>
+                                        @if ($backup->verify_message)
+                                            <span class="panel-table-message">{{ $backup->verify_message }}</span>
+                                        @endif
+                                    @elseif ($backup->drive_file_id)
+                                        <button type="button"
+                                                wire:click="verifyBackup({{ $backup->getKey() }})"
+                                                wire:loading.attr="disabled"
+                                                class="btn btn-secondary btn--small">
+                                            Verify restore
+                                        </button>
+                                    @else
+                                        <span class="panel-table-message">—</span>
+                                    @endif
+                                </td>
                                 <td>{{ $backup->created_at?->diffForHumans() }}</td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="panel-table-empty">
+                                <td colspan="6" class="panel-table-empty">
                                     No backups yet.
                                 </td>
                             </tr>

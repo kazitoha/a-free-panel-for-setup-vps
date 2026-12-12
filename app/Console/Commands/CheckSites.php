@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Site;
+use App\Models\SiteCheck;
 use App\Services\Alerting\AlertService;
 use App\Services\SiteChecker;
 use Illuminate\Console\Command;
@@ -33,6 +34,15 @@ class CheckSites extends Command
                 'last_checked_at' => now(),
                 'ssl_expires_at' => $result['ssl'],
                 'last_error' => $result['error'],
+            ]);
+
+            SiteCheck::query()->create([
+                'site_id' => $site->getKey(),
+                'status_code' => $result['code'] ?: null,
+                'response_ms' => $result['ms'],
+                'is_up' => $result['code'] >= 200 && $result['code'] < 400,
+                'error' => $result['error'],
+                'checked_at' => now(),
             ]);
 
             $alerts->siteChecked($site, $wasUp, $result);

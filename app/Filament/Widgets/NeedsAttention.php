@@ -3,14 +3,18 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Pages\Health;
+use App\Filament\Pages\ManageBackups;
 use App\Filament\Pages\ManageUpdates;
 use App\Filament\Resources\ScheduledTasks\ScheduledTaskResource;
 use App\Filament\Resources\Sites\SiteResource;
+use App\Models\GoogleDriveBackup;
 use App\Models\ScheduledTask;
 use App\Models\Site;
+use App\Services\Heartbeat;
 use App\Services\PackageUpdates;
 use App\Services\ServerStats;
 use Filament\Widgets\Widget;
+use Illuminate\Support\Str;
 
 class NeedsAttention extends Widget
 {
@@ -71,6 +75,37 @@ class NeedsAttention extends Widget
                 'description' => 'Open the scheduler to read the last output and re-run it.',
                 'action' => 'Open scheduler',
                 'url' => ScheduledTaskResource::getUrl(),
+            ];
+        }
+
+        $heartbeat = app(Heartbeat::class)->snapshot();
+
+        if ($heartbeat['stale']) {
+            $items[] = [
+                'level' => 'danger',
+                'icon' => 'heroicon-m-heart',
+                'title' => 'The scheduler heartbeat is stale',
+                'description' => 'No scheduler tick for '.($heartbeat['gap_minutes'] ?? 0)
+                    .' minutes, so site checks and alerts are paused. Check cron / systemctl on the server.',
+                'action' => 'Server health',
+                'url' => Health::getUrl(),
+            ];
+        }
+
+        $failedVerification = GoogleDriveBackup::query()
+            ->where('verify_status', 'failed')
+            ->latest('id')
+            ->first();
+
+        if ($failedVerification !== null) {
+            $items[] = [
+                'level' => 'danger',
+                'icon' => 'heroicon-m-archive-box-x-mark',
+                'title' => 'Backup verification failed',
+                'description' => 'The last check of '.($failedVerification->database_name ?? 'a database').' did not restore cleanly: '
+                    .Str::limit((string) $failedVerification->verify_message, 120),
+                'action' => 'Open backups',
+                'url' => ManageBackups::getUrl(),
             ];
         }
 

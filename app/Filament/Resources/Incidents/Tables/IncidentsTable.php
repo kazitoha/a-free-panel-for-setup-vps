@@ -48,6 +48,7 @@ class IncidentsTable
                         'site_ssl' => 'ssl',
                         'disk' => 'disk',
                         'service' => 'service',
+                        'backup' => 'backup',
                         default => $state,
                     }),
 
@@ -98,6 +99,7 @@ class IncidentsTable
                         'site_ssl' => 'SSL expiry',
                         'disk' => 'Disk',
                         'service' => 'Service',
+                        'backup' => 'Backup',
                     ]),
             ])
             ->recordActions([

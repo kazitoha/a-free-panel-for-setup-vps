@@ -159,4 +159,43 @@ return [
 
     'activity_retention_days' => (int) env('PANEL_ACTIVITY_RETENTION_DAYS', 90),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Uptime History Retention
+    |--------------------------------------------------------------------------
+    |
+    | Every site check stores one row in site_checks. The daily checks:prune
+    | command removes samples older than this window, which keeps the table
+    | bounded while still covering the dashboard 24h/7d views.
+    |
+    */
+
+    'check_retention_days' => (int) env('PANEL_CHECK_RETENTION_DAYS', 14),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Scheduler Heartbeat
+    |--------------------------------------------------------------------------
+    |
+    | The scheduler writes a heartbeat every five minutes. A gap longer than
+    | stale_after_minutes means the scheduler (and therefore monitoring) was
+    | not running, and the panel reports it as soon as it resumes.
+    |
+    */
+
+    'heartbeat_stale_after_minutes' => (int) env('PANEL_HEARTBEAT_STALE_AFTER', 15),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Backup Verification Limit
+    |--------------------------------------------------------------------------
+    |
+    | backups:verify downloads a stored dump to prove it restores. Large dumps
+    | are skipped instead of filling the disk; raise this limit (in megabytes)
+    | when the server has room for bigger databases.
+    |
+    */
+
+    'backup_verify_max_mb' => (int) env('PANEL_BACKUP_VERIFY_MAX_MB', 2048),
+
 ];

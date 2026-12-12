@@ -239,6 +239,84 @@ class GoogleDrive
         return $deleted;
     }
 
+    /**
+     * Newest backup file for one database, or null when none exists.
+     *
+     * @return array{id: string, name: string, size_bytes: int, created_time: string|null}|null
+     */
+    public function latestBackup(string $database): ?array
+    {
+        $accessToken = $this->accessToken();
+        $rootId = $this->findFolder(self::BACKUP_ROOT_FOLDER, $this->rootFolderId() ?? 'root', $accessToken);
+
+        if ($rootId === null) {
+            return null;
+        }
+
+        $folderId = $this->findFolder($this->folderName($database), $rootId, $accessToken);
+
+        if ($folderId === null) {
+            return null;
+        }
+
+        $files = Http::withToken($accessToken)
+            ->connectTimeout(10)
+            ->timeout(30)
+            ->get('https://www.googleapis.com/drive/v3/files', [
+                'q' => "'{$folderId}' in parents and trashed = false",
+                'fields' => 'files(id,name,size,createdTime)',
+                'orderBy' => 'createdTime desc',
+                'pageSize' => 1,
+                'supportsAllDrives' => 'true',
+                'includeItemsFromAllDrives' => 'true',
+            ])
+            ->throw()
+            ->json('files');
+
+        $file = is_array($files) ? ($files[0] ?? null) : null;
+
+        if (! is_array($file) || ! is_string($file['id'] ?? null)) {
+            return null;
+        }
+
+        return [
+            'id' => $file['id'],
+            'name' => (string) ($file['name'] ?? 'backup'),
+            'size_bytes' => (int) ($file['size'] ?? 0),
+            'created_time' => is_string($file['createdTime'] ?? null) ? $file['createdTime'] : null,
+        ];
+    }
+
+    /**
+     * Download a stored backup file to a local path, streaming to disk.
+     */
+    public function downloadFile(string $fileId, string $targetPath): void
+    {
+        $accessToken = $this->accessToken();
+
+        $response = Http::withToken($accessToken)
+            ->connectTimeout(10)
+            ->timeout(1800)
+            ->withOptions(['sink' => $targetPath])
+            ->get('https://www.googleapis.com/drive/v3/files/'.$fileId.'?alt=media&supportsAllDrives=true')
+            ->throw();
+
+        // With Guzzle's "sink" option the body is streamed straight to disk.
+        // Fake responses in tests never touch the sink, so fall back to the
+        // in-memory body when the file is still missing.
+        if (! is_file($targetPath) || filesize($targetPath) === 0) {
+            $body = $response->body();
+
+            if ($body !== '') {
+                file_put_contents($targetPath, $body);
+            }
+        }
+
+        if (! is_file($targetPath) || filesize($targetPath) === 0) {
+            throw new RuntimeException('Google Drive returned an empty backup file.');
+        }
+    }
+
     private function ensureBackupFolder(string $database, string $accessToken): string
     {
         $rootFolderId = $this->rootFolderId();

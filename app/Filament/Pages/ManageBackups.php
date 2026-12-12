@@ -4,6 +4,8 @@ namespace App\Filament\Pages;
 
 use App\Models\GoogleDriveBackup;
 use App\Services\ActivityLogger;
+use App\Services\Alerting\AlertService;
+use App\Services\BackupVerifier;
 use App\Services\GoogleDrive;
 use App\Services\GoogleDriveBackupRunner;
 use BackedEnum;
@@ -116,5 +118,64 @@ class ManageBackups extends Page
             ->latest('id')
             ->limit(20)
             ->get();
+    }
+
+    public function verifyBackup(
+        int $id,
+        BackupVerifier $verifier,
+        AlertService $alerts,
+        ActivityLogger $activity,
+    ): void {
+        $backup = GoogleDriveBackup::query()->find($id);
+
+        if ($backup === null) {
+            return;
+        }
+
+        if ($backup->status !== 'success' || blank($backup->drive_file_id)) {
+            Notification::make()
+                ->title('Nothing to verify yet')
+                ->body('The backup must finish uploading to Google Drive first.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        $result = $verifier->verify($backup);
+        $database = (string) ($backup->database_name ?? 'database');
+
+        $activity->log(
+            'backup.verify',
+            'Verified the '.$database.' backup: '.($result['ok'] ? 'passed' : 'failed'),
+            ['backup_id' => $backup->getKey(), 'ok' => $result['ok']],
+            subject: $backup,
+        );
+
+        if ($result['ok']) {
+            $alerts->resolve(
+                key: 'backup:verify:'.$database,
+                title: 'Backup verified: '.$database,
+                body: $result['message'],
+            );
+        } else {
+            $alerts->raise(
+                key: 'backup:verify:'.$database,
+                type: 'backup',
+                severity: 'critical',
+                title: 'Backup verification failed: '.$database,
+                body: $result['message'].' The stored backup may not be restorable.',
+            );
+        }
+
+        $notification = Notification::make()
+            ->title($result['ok'] ? 'Backup verified' : 'Backup verification failed')
+            ->body($result['message']);
+
+        $result['ok'] ? $notification->success() : $notification->danger();
+
+        $notification->send();
+
+        $this->dispatch('$refresh');
     }
 }

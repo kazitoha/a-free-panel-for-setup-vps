@@ -3,10 +3,12 @@
 namespace App\Services\Alerting;
 
 use App\Models\AlertChannel;
+use App\Models\AlertDelivery;
 use App\Models\Incident;
 use App\Models\Site;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 class AlertService
@@ -206,7 +208,7 @@ class AlertService
             return $incident;
         }
 
-        $sent = $this->dispatch($severity, $title, $body);
+        $sent = $this->dispatch($severity, $title, $body, incidentId: $incident->getKey());
 
         if ($sent > 0) {
             $incident->update([
@@ -239,14 +241,24 @@ class AlertService
     }
 
     /**
-     * Deliver a notification to every active channel.
+     * Deliver a notification to every active channel and record one delivery
+     * row per channel so failures can be retried and inspected in the panel.
      *
-     * @return int Number of channels that accepted the message.
+     * @return int Number of channels that accepted the message immediately.
      */
-    public function dispatch(string $severity, string $title, string $body, bool $force = false): int
-    {
-        if (! $force && $severity !== 'critical' && AlertSettings::quietHoursActive()) {
-            Log::info('Alert suppressed by quiet hours', ['title' => $title]);
+    public function dispatch(
+        string $severity,
+        string $title,
+        string $body,
+        bool $force = false,
+        ?int $incidentId = null,
+    ): int {
+        $suppression = $force ? null : $this->suppressionReason($severity);
+
+        if ($suppression !== null) {
+            Log::info('Alert suppressed by '.$suppression, ['title' => $title]);
+
+            $this->recordSuppressed($severity, $title, $body, $suppression, $incidentId);
 
             return 0;
         }
@@ -254,29 +266,153 @@ class AlertService
         $sent = 0;
 
         foreach (AlertChannel::query()->where('is_active', true)->get() as $channel) {
-            try {
-                $delivered = match ($channel->type) {
-                    'telegram' => $this->telegram->send($channel, $title, $body),
-                    'email' => $this->email->send($channel, $title, $body),
-                    default => false,
-                };
-            } catch (Throwable $e) {
-                Log::warning('Alert delivery failed', [
-                    'channel' => $channel->type,
-                    'title' => $title,
-                    'error' => $e->getMessage(),
-                ]);
+            $delivery = AlertDelivery::query()->create([
+                'alert_channel_id' => $channel->getKey(),
+                'incident_id' => $incidentId,
+                'channel_type' => $channel->type,
+                'severity' => $severity,
+                'title' => $title,
+                'body' => $body,
+                'status' => AlertDelivery::STATUS_PENDING,
+            ]);
 
-                $delivered = false;
-            }
-
-            if ($delivered) {
-                $channel->update(['last_sent_at' => now()]);
+            if ($this->deliver($delivery, $channel)) {
                 $sent++;
             }
         }
 
         return $sent;
+    }
+
+    /**
+     * Retry failed deliveries whose backoff has elapsed.
+     *
+     * @return array{sent: int, failed: int}
+     */
+    public function retryDue(int $limit = 50): array
+    {
+        $sent = 0;
+        $failed = 0;
+
+        AlertDelivery::query()
+            ->dueForRetry()
+            ->oldest('id')
+            ->limit($limit)
+            ->get()
+            ->each(function (AlertDelivery $delivery) use (&$sent, &$failed): void {
+                $channel = $delivery->channel;
+
+                if ($channel === null || ! $channel->is_active) {
+                    $delivery->update([
+                        'status' => AlertDelivery::STATUS_FAILED,
+                        'attempts' => AlertDelivery::MAX_ATTEMPTS,
+                        'error' => 'The alert channel is no longer active.',
+                        'next_attempt_at' => null,
+                    ]);
+
+                    $failed++;
+
+                    return;
+                }
+
+                if ($this->deliver($delivery, $channel)) {
+                    $sent++;
+                } else {
+                    $failed++;
+                }
+            });
+
+        return ['sent' => $sent, 'failed' => $failed];
+    }
+
+    /**
+     * Try one delivery and persist the outcome.
+     */
+    private function deliver(AlertDelivery $delivery, AlertChannel $channel): bool
+    {
+        try {
+            $delivered = match ($channel->type) {
+                'telegram' => $this->telegram->send($channel, $delivery->title, $delivery->body),
+                'email' => $this->email->send($channel, $delivery->title, $delivery->body),
+                default => false,
+            };
+
+            if ($delivered) {
+                $delivery->update([
+                    'status' => AlertDelivery::STATUS_SENT,
+                    'attempts' => $delivery->attempts + 1,
+                    'error' => null,
+                    'sent_at' => now(),
+                    'next_attempt_at' => null,
+                ]);
+
+                $channel->update(['last_sent_at' => now()]);
+
+                return true;
+            }
+
+            $this->recordFailure($delivery, 'The channel rejected the message (check its configuration).');
+
+            return false;
+        } catch (Throwable $exception) {
+            Log::warning('Alert delivery failed', [
+                'channel' => $channel->type,
+                'title' => $delivery->title,
+                'error' => $exception->getMessage(),
+            ]);
+
+            $this->recordFailure($delivery, Str::limit($exception->getMessage(), 500));
+
+            return false;
+        }
+    }
+
+    private function recordFailure(AlertDelivery $delivery, string $error): void
+    {
+        $attempts = $delivery->attempts + 1;
+        $willRetry = $attempts < AlertDelivery::MAX_ATTEMPTS;
+
+        $delivery->update([
+            'status' => AlertDelivery::STATUS_FAILED,
+            'attempts' => $attempts,
+            'error' => $error,
+            'next_attempt_at' => $willRetry ? now()->addSeconds(AlertDelivery::backoffSeconds($attempts)) : null,
+        ]);
+    }
+
+    private function recordSuppressed(
+        string $severity,
+        string $title,
+        string $body,
+        string $reason,
+        ?int $incidentId,
+    ): void {
+        foreach (AlertChannel::query()->where('is_active', true)->get() as $channel) {
+            AlertDelivery::query()->create([
+                'alert_channel_id' => $channel->getKey(),
+                'incident_id' => $incidentId,
+                'channel_type' => $channel->type,
+                'severity' => $severity,
+                'title' => $title,
+                'body' => $body,
+                'status' => AlertDelivery::STATUS_SUPPRESSED,
+                'attempts' => 0,
+                'error' => 'Muted by '.$reason.'.',
+            ]);
+        }
+    }
+
+    private function suppressionReason(string $severity): ?string
+    {
+        if (AlertSettings::maintenanceActive()) {
+            return 'the maintenance window';
+        }
+
+        if ($severity !== 'critical' && AlertSettings::quietHoursActive()) {
+            return 'quiet hours';
+        }
+
+        return null;
     }
 
     public function sendTest(): int
