@@ -218,3 +218,32 @@ sudo -u www-data sudo -n /usr/local/bin/panel-caddy apply /tmp/draft.caddy /etc/
 Backups land in `/etc/caddy/backups/<UTC timestamp>/` and are pruned after 30
 days. Failures restore the previous file, and validation output is shown in
 Server → Caddy config.
+
+## Maintenance page for proxied sites
+
+`deploy/maintenance.caddy` is a drop-in `handle_errors` snippet for sites behind
+`reverse_proxy` whose upstream can be unreachable. When the connection fails
+(Caddy answers 502), visitors get a branded Bangla/English page with
+`503 Service Unavailable` and `Retry-After: 300` instead of a blank gateway
+error. Responses from a healthy upstream — including the app's own 4xx/5xx — pass
+through untouched.
+
+```bash
+scp deploy/maintenance.caddy root@103.159.2.229:/etc/caddy/maintenance.caddy
+ssh root@103.159.2.229 '
+    chown root:root /etc/caddy/maintenance.caddy && chmod 0644 /etc/caddy/maintenance.caddy
+'
+```
+
+Import it inside the site block (before `reverse_proxy`) and reload Caddy:
+
+```
+mis.fbs-du.com {
+    ...
+    import /etc/caddy/maintenance.caddy
+    reverse_proxy https://mis.algorithmbd.com
+}
+```
+
+The page is embedded in the snippet, so adding it to another proxied site only
+needs the `import` line. It is currently enabled for `mis.fbs-du.com`.

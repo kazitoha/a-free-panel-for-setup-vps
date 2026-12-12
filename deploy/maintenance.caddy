@@ -1,0 +1,146 @@
+# Temporary maintenance page for sites whose upstream is unreachable.
+# Usage: inside a site block add:  import /etc/caddy/maintenance.caddy
+# Only triggers on connection/handler failures that end in 5xx (e.g. dead upstream),
+# passthrough 4xx/5xx responses coming from a healthy upstream are left untouched.
+
+handle_errors {
+	@site_down expression {err.status_code} >= 500
+	handle @site_down {
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control "no-store"
+		header Retry-After "300"
+		respond <<HTML
+	<!doctype html>
+	<html lang="bn">
+	<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="robots" content="noindex, nofollow">
+	<title>সাময়িক রক্ষণাবেক্ষণ · MIS FBS-DU</title>
+	<style>
+	  :root { color-scheme: dark; }
+	  * { box-sizing: border-box; }
+	  html, body { height: 100%; }
+	  body {
+	    margin: 0;
+	    font-family: "Noto Sans Bengali", "Hind Siliguri", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	    color: #e8eefc;
+	    background:
+	      radial-gradient(1200px 600px at 20% -10%, #1b2a6b 0%, transparent 60%),
+	      radial-gradient(900px 500px at 110% 110%, #0f766e 0%, transparent 55%),
+	      #070b16;
+	    display: grid;
+	    place-items: center;
+	    padding: 24px;
+	    line-height: 1.65;
+	  }
+	  .grid {
+	    position: fixed;
+	    inset: 0;
+	    background-image:
+	      linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px),
+	      linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+	    background-size: 46px 46px;
+	    -webkit-mask-image: radial-gradient(circle at 50% 40%, #000 0%, transparent 78%);
+	    mask-image: radial-gradient(circle at 50% 40%, #000 0%, transparent 78%);
+	    pointer-events: none;
+	  }
+	  .card {
+	    position: relative;
+	    width: min(680px, 100%);
+	    padding: 36px 34px 28px;
+	    border-radius: 22px;
+	    background: linear-gradient(180deg, rgba(20,28,52,.88), rgba(10,15,30,.92));
+	    border: 1px solid rgba(120,160,255,.18);
+	    box-shadow: 0 30px 80px rgba(3,8,22,.65), inset 0 1px 0 rgba(255,255,255,.06);
+	    backdrop-filter: blur(10px);
+	  }
+	  .brand {
+	    display: flex;
+	    align-items: center;
+	    gap: 10px;
+	    font-weight: 600;
+	    letter-spacing: .04em;
+	    font-size: 13px;
+	    text-transform: uppercase;
+	    color: #9db4e8;
+	  }
+	  .dot {
+	    width: 9px; height: 9px; border-radius: 50%;
+	    background: #f59e0b;
+	    animation: pulse 2s infinite;
+	  }
+	  @keyframes pulse {
+	    0%   { box-shadow: 0 0 0 0 rgba(245,158,11,.55); }
+	    70%  { box-shadow: 0 0 0 14px rgba(245,158,11,0); }
+	    100% { box-shadow: 0 0 0 0 rgba(245,158,11,0); }
+	  }
+	  h1 { font-size: clamp(24px, 4.4vw, 32px); margin: 22px 0 6px; line-height: 1.35; }
+	  .sub { margin: 0; color: #93a7d4; font-size: 15px; }
+	  .lead { margin: 20px 0 0; color: #c3cfeb; font-size: 15.5px; }
+	  .lead.en { color: #8fa3cc; font-size: 14px; margin-top: 10px; }
+	  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 26px; }
+	  .btn {
+	    display: inline-flex; align-items: center; gap: 8px;
+	    padding: 11px 20px; border-radius: 999px;
+	    background: linear-gradient(135deg, #2563eb, #0ea5e9);
+	    color: #fff; font-weight: 600; font-size: 14px; text-decoration: none;
+	    box-shadow: 0 12px 26px rgba(37,99,235,.35);
+	    transition: transform .15s ease, box-shadow .15s ease;
+	  }
+	  .btn:hover { transform: translateY(-1px); box-shadow: 0 16px 32px rgba(37,99,235,.45); }
+	  .retry { font-size: 13px; color: #8fa3cc; }
+	  .bar { margin-top: 22px; height: 4px; border-radius: 999px; background: rgba(120,160,255,.15); overflow: hidden; }
+	  .bar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #38bdf8, #34d399); transition: width 1s linear; }
+	  footer {
+	    margin-top: 26px; padding-top: 16px;
+	    border-top: 1px solid rgba(120,160,255,.12);
+	    display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between;
+	    font-size: 12.5px; color: #7386ad;
+	  }
+	  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #9db4e8; }
+	  @media (max-width: 520px) {
+	    .card { padding: 28px 22px 22px; }
+	    .actions { gap: 10px; }
+	  }
+	</style>
+	</head>
+	<body>
+	<div class="grid"></div>
+	<main class="card">
+	  <div class="brand"><span class="dot"></span> MIS FBS-DU</div>
+	  <h1>সাময়িক রক্ষণাবেক্ষণ চলছে</h1>
+	  <p class="sub">Temporarily under maintenance</p>
+	  <p class="lead">সাইটটি এখন সংক্ষিপ্ত সময়ের জন্য বন্ধ আছে। আমরা দ্রুত এটি পুনরুদ্ধার করছি — অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন। আপনার কোনো ডেটা হারায়নি।</p>
+	  <p class="lead en">This service is briefly unavailable while we restore it. Please try again in a few minutes. No data has been lost.</p>
+	  <div class="actions">
+	    <a class="btn" href="/">আবার চেষ্টা করুন</a>
+	    <span class="retry">স্বয়ংক্রিয় রিফ্রেশ <b id="cd">60</b> সেকেন্ডে</span>
+	  </div>
+	  <div class="bar"><span id="bar"></span></div>
+	  <footer>
+	    <span>MIS FBS-DU · <code>mis.fbs-du.com</code></span>
+	    <span>Status: 503 · Maintenance</span>
+	  </footer>
+	</main>
+	<script>
+	  var total = 60;
+	  var left = total;
+	  var cd = document.getElementById("cd");
+	  var bar = document.getElementById("bar");
+	  var timer = setInterval(function () {
+	    left -= 1;
+	    if (left <= 0) {
+	      clearInterval(timer);
+	      location.reload();
+	      return;
+	    }
+	    cd.textContent = left;
+	    bar.style.width = (((total - left) / total) * 100).toFixed(0) + "%";
+	  }, 1000);
+	</script>
+	</body>
+	</html>
+	HTML 503
+	}
+}
