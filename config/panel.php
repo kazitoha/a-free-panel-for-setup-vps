@@ -127,4 +127,36 @@ return [
         storage_path('app/file-trash'),
     ),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Sign-in Throttling
+    |--------------------------------------------------------------------------
+    |
+    | Defaults for the panel login limiter. The Security page stores overrides
+    | in the settings table; these values are used until an admin saves it.
+    | The short window slows normal guessing, the longer lockout keeps a
+    | persistent attacker blocked after the window resets.
+    |
+    */
+
+    'login_max_attempts' => (int) env('PANEL_LOGIN_MAX_ATTEMPTS', 5),
+
+    'login_decay_seconds' => (int) env('PANEL_LOGIN_DECAY_SECONDS', 60),
+
+    'login_lockout_attempts' => (int) env('PANEL_LOGIN_LOCKOUT_ATTEMPTS', 10),
+
+    'login_lockout_minutes' => (int) env('PANEL_LOGIN_LOCKOUT_MINUTES', 15),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Activity Log Retention
+    |--------------------------------------------------------------------------
+    |
+    | Activity log entries older than this many days are removed by the daily
+    | activity:prune scheduler command.
+    |
+    */
+
+    'activity_retention_days' => (int) env('PANEL_ACTIVITY_RETENTION_DAYS', 90),
+
 ];

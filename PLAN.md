@@ -178,8 +178,10 @@ enable the channel, then press **Save & send test**.
 
 ### Phase 4 — Security
 - [ ] 2FA for panel login (Filament plugin)
-- [ ] IP allowlist for `/admin`
-- [ ] Audit log of actions
+- [x] IP allowlist for `/admin` (`/admin/security`, `php artisan panel:allow-ip`, recovery via CLI)
+- [x] Login throttling: short window + longer per-IP lockout (`PanelSecurity`, custom Filament login page)
+- [x] Audit log of actions (`/admin/activity`): auth, files, backups, Caddy, firewall, updates, PHP, tasks, sites, incidents, settings — actor + IP + user agent, 90-day retention
+- [x] Role separation: `admin` (full) vs `operator` (read-only monitoring), `/admin/users`, policies on sites/incidents/tasks/users
 - [ ] Stronger admin password rotation
 
 ### Phase 5 — Sites & DNS write management
@@ -282,6 +284,7 @@ php artisan serve
 | 2026-12-02 | Disk analysis page + `disk:scan` cache (FPM-safe) with safe cleanup actions |
 | 2026-12-02 | Panel scheduler (`/admin/scheduler`): DB-driven cron tasks, run-now, output/status, www-data |
 | 2026-12-02 | Package updates: `/admin/updates`, `updates:check`/`updates:run` scheduler commands, allowlisted `panel-upgrade` root agent |
+| 2026-12-12 | Security phase: audit log (`/admin/activity`, `activity:prune`), IP allowlist (`/admin/security`, `panel:allow-ip`), login throttle + lockout, admin/operator roles with policies and `/admin/users` |
 
 ---
 

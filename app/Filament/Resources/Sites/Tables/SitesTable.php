@@ -70,6 +70,7 @@ class SitesTable
                     ->label('Active')
                     ->onColor('success')
                     ->offColor('danger')
+                    ->authorize('update')
                     ->tooltip(fn (Site $record): string => $record->is_active
                         ? 'Monitoring on — click to pause'
                         : 'Monitoring paused — click to resume'),
@@ -78,6 +79,7 @@ class SitesTable
                     ->label('Notify')
                     ->onColor('success')
                     ->offColor('gray')
+                    ->authorize('update')
                     ->tooltip(fn (Site $record): string => $record->notifications_enabled
                         ? 'Alerts on — click to mute this site'
                         : 'Alerts muted — click to re-enable'),

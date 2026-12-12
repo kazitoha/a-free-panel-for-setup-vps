@@ -24,6 +24,11 @@ Schedule::command('backups:prune')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping(60);
 
+Schedule::command('activity:prune')
+    ->dailyAt('03:15')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping(30);
+
 try {
     if (Schema::hasTable('scheduled_tasks')) {
         Schedule::call(fn () => app(ScheduledTaskRunner::class)->runRequested())

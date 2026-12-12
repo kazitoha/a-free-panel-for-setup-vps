@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Services\ActivityLogger;
 use App\Services\FileManager as FileManagerService;
 use BackedEnum;
 use Filament\Notifications\Notification;
@@ -97,6 +98,11 @@ class FileManager extends Page
         $this->refreshTrash($files);
     }
 
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->isAdmin() ?? false;
+    }
+
     public function updatedRoot(FileManagerService $files): void
     {
         $this->path = '';
@@ -165,6 +171,8 @@ class FileManager extends Page
             return;
         }
 
+        $this->audit('file.create', 'Created file '.$relative);
+
         $this->newName = '';
         $this->resetValidation();
         $this->refreshEntries($files);
@@ -184,6 +192,8 @@ class FileManager extends Page
 
             return;
         }
+
+        $this->audit('file.create_directory', 'Created folder '.$relative);
 
         $this->newName = '';
         $this->resetValidation();
@@ -220,6 +230,14 @@ class FileManager extends Page
         $this->uploads = [];
         $this->resetValidation('uploads');
         $this->refreshEntries($files);
+
+        if ($saved !== []) {
+            $this->audit('file.upload', 'Uploaded '.count($saved).' '.Str::plural('file', count($saved)).' to '.($this->path === '' ? '/' : $this->path), [
+                'root' => $this->root,
+                'directory' => $this->path,
+                'files' => $saved,
+            ]);
+        }
 
         if ($errors !== []) {
             Notification::make()
@@ -265,6 +283,12 @@ class FileManager extends Page
 
             return;
         }
+
+        $this->audit('file.update', 'Edited file '.$this->editorPath, [
+            'root' => $this->root,
+            'path' => $this->editorPath,
+            'bytes' => strlen($this->editorContents),
+        ]);
 
         $this->refreshEntries($files);
 
@@ -325,6 +349,12 @@ class FileManager extends Page
             $this->editorPath = $newPath;
         }
 
+        $this->audit('file.rename', 'Renamed '.$this->renamingPath.' to '.$newPath, [
+            'root' => $this->root,
+            'from' => $this->renamingPath,
+            'to' => $newPath,
+        ]);
+
         $this->cancelRename();
         $this->refreshEntries($files);
 
@@ -351,6 +381,11 @@ class FileManager extends Page
         if ($this->renamingPath === $path || str_starts_with($this->renamingPath, $path.'/')) {
             $this->cancelRename();
         }
+
+        $this->audit('file.delete', 'Moved '.$path.' to the trash', [
+            'root' => $this->root,
+            'path' => $path,
+        ]);
 
         $this->refreshEntries($files);
         $this->refreshTrash($files);
@@ -437,6 +472,7 @@ class FileManager extends Page
 
         $done = 0;
         $errors = [];
+        $paths = $this->selected;
 
         foreach ($this->selected as $path) {
             try {
@@ -452,6 +488,18 @@ class FileManager extends Page
 
         $this->refreshEntries($files);
         $this->resetSelection();
+
+        if ($done > 0) {
+            $this->audit(
+                $action === 'move' ? 'file.move' : 'file.copy',
+                ucfirst($action === 'move' ? 'moved' : 'copied').' '.$done.' '.Str::plural('item', $done).' to '.($this->destinationPath === '' ? '/' : $this->destinationPath),
+                [
+                    'root' => $this->root,
+                    'destination' => $this->destinationPath,
+                    'paths' => $paths,
+                ],
+            );
+        }
 
         if ($errors !== []) {
             Notification::make()
@@ -480,6 +528,7 @@ class FileManager extends Page
 
         $done = 0;
         $errors = [];
+        $paths = $this->selected;
 
         foreach ($this->selected as $path) {
             try {
@@ -488,6 +537,13 @@ class FileManager extends Page
             } catch (Throwable $exception) {
                 $errors[] = basename($path).': '.$exception->getMessage();
             }
+        }
+
+        if ($done > 0) {
+            $this->audit('file.delete', 'Moved '.$done.' '.Str::plural('item', $done).' to the trash', [
+                'root' => $this->root,
+                'paths' => $paths,
+            ]);
         }
 
         if ($this->editorPath !== '' && in_array($this->editorPath, $this->selected, true)) {
@@ -589,6 +645,13 @@ class FileManager extends Page
 
         $this->refreshEntries($files);
 
+        $this->audit('file.extract', 'Extracted '.$entry['path'], [
+            'root' => $this->root,
+            'path' => $entry['path'],
+            'extracted' => $result['extracted'],
+            'skipped' => $result['skipped'],
+        ]);
+
         Notification::make()
             ->title($result['extracted'].' '.Str::plural('file', $result['extracted']).' extracted')
             ->body($result['skipped'] > 0
@@ -614,6 +677,11 @@ class FileManager extends Page
             return;
         }
 
+        $this->audit('file.restore', 'Restored '.$path.' from the trash', [
+            'root' => $this->root,
+            'path' => $path,
+        ]);
+
         $this->refreshEntries($files);
         $this->refreshTrash($files);
 
@@ -634,6 +702,8 @@ class FileManager extends Page
             return;
         }
 
+        $this->audit('file.delete_forever', 'Permanently deleted trash item '.$id);
+
         $this->refreshTrash($files);
 
         Notification::make()
@@ -651,6 +721,8 @@ class FileManager extends Page
 
             return;
         }
+
+        $this->audit('file.empty_trash', 'Emptied the trash ('.$count.' '.Str::plural('item', $count).')');
 
         $this->refreshTrash($files);
 
@@ -779,5 +851,16 @@ class FileManager extends Page
             ->body($exception->getMessage())
             ->danger()
             ->send();
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function audit(string $event, string $description, array $properties = []): void
+    {
+        app(ActivityLogger::class)->log($event, $description, [
+            'root' => $this->root,
+            ...$properties,
+        ]);
     }
 }

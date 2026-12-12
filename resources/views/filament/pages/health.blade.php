@@ -293,6 +293,7 @@
                 </section>
             @endif
 
+            @if (auth()->user()?->isAdmin())
             <section class="panel-card panel-card--padded panel-stack">
                 <div>
                     <h3 class="panel-title">Cleanup</h3>
@@ -344,6 +345,7 @@
                     </button>
                 </div>
             </section>
+            @endif
         @else
             <section class="panel-card panel-card--padded panel-stack--tight">
                 <h3 class="panel-title">Services</h3>

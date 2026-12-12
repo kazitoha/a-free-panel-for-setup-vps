@@ -212,6 +212,8 @@ class AlertingTest extends TestCase
 
     public function test_settings_page_saves_telegram_configuration(): void
     {
+        $this->actingAs(User::factory()->create());
+
         Livewire::test(ManageSettings::class)
             ->set('data.telegram_enabled', true)
             ->set('data.telegram_token', '555:token')

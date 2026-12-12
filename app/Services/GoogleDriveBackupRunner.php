@@ -26,6 +26,13 @@ class GoogleDriveBackupRunner
             ]);
         }
 
+        app(ActivityLogger::class)->log(
+            'backup.request',
+            'Queued '.count($databases).' database backup(s): '.implode(', ', $databases),
+            ['databases' => $databases],
+            actor: $requestedBy,
+        );
+
         return count($databases);
     }
 
@@ -61,6 +68,13 @@ class GoogleDriveBackupRunner
                         'message' => 'Uploaded to Google Drive.',
                         'completed_at' => now(),
                     ]);
+
+                    app(ActivityLogger::class)->log(
+                        'backup.run',
+                        'Uploaded the '.$backup->database_name.' backup to Google Drive',
+                        ['database' => $backup->database_name, 'file' => $uploaded['name'], 'size_bytes' => $uploaded['size_bytes']],
+                        subject: $backup,
+                    );
                 } catch (Throwable $exception) {
                     report($exception);
 
@@ -71,6 +85,13 @@ class GoogleDriveBackupRunner
                             : 'Backup failed. Check the application log for details.',
                         'completed_at' => now(),
                     ]);
+
+                    app(ActivityLogger::class)->log(
+                        'backup.run',
+                        'Backup of '.$backup->database_name.' failed',
+                        ['database' => $backup->database_name, 'error' => $exception->getMessage()],
+                        subject: $backup,
+                    );
                 } finally {
                     if (is_array($temporaryBackup) && is_file($temporaryBackup['path'])) {
                         @unlink($temporaryBackup['path']);

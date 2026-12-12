@@ -76,9 +76,21 @@ class ScheduledTaskRunner
             ->get();
 
         foreach ($tasks as $task) {
+            $requestedBy = $task->requested_by;
+
             $task->update(['requested_at' => null, 'requested_by' => null]);
 
             $this->run($task);
+
+            $task->refresh();
+
+            app(ActivityLogger::class)->log(
+                'task.run',
+                'Ran scheduled task '.$task->name,
+                ['status' => $task->last_status, 'exit_code' => $task->last_exit_code],
+                subject: $task,
+                actor: $requestedBy,
+            );
         }
 
         return $tasks->count();

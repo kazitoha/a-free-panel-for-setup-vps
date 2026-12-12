@@ -148,12 +148,22 @@ class CaddyConfig
             throw new RuntimeException('Could not store the draft configuration.');
         }
 
-        return CaddyConfigChange::query()->create([
+        $change = CaddyConfigChange::query()->create([
             'target_path' => $targetPath,
             'draft_path' => $draftPath,
             'requested_by' => $requestedBy,
             'status' => 'requested',
         ]);
+
+        app(ActivityLogger::class)->log(
+            'caddy.request',
+            'Queued a web server configuration change for '.$change->target_path,
+            ['target' => $change->target_path, 'change_id' => $change->getKey()],
+            subject: $change,
+            actor: $requestedBy,
+        );
+
+        return $change;
     }
 
     public function cancel(CaddyConfigChange $change): void
@@ -171,6 +181,13 @@ class CaddyConfig
             'message' => 'Cancelled from the panel.',
             'completed_at' => now(),
         ]);
+
+        app(ActivityLogger::class)->log(
+            'caddy.cancel',
+            'Cancelled the queued configuration change for '.$change->target_path,
+            ['target' => $change->target_path, 'change_id' => $change->getKey()],
+            subject: $change,
+        );
     }
 
     /**
@@ -201,6 +218,13 @@ class CaddyConfig
                         'completed_at' => now(),
                     ]);
 
+                    app(ActivityLogger::class)->log(
+                        'caddy.apply',
+                        'Applied web server configuration to '.$change->target_path,
+                        ['target' => $change->target_path, 'change_id' => $change->getKey(), 'requested_by' => $change->requested_by],
+                        subject: $change,
+                    );
+
                     @unlink($change->draft_path);
                     $applied++;
                 } catch (Throwable $exception) {
@@ -211,6 +235,13 @@ class CaddyConfig
                         'message' => $exception->getMessage(),
                         'completed_at' => now(),
                     ]);
+
+                    app(ActivityLogger::class)->log(
+                        'caddy.apply',
+                        'Failed to apply the web server configuration to '.$change->target_path,
+                        ['target' => $change->target_path, 'change_id' => $change->getKey(), 'error' => $exception->getMessage()],
+                        subject: $change,
+                    );
 
                     $failed++;
                 }

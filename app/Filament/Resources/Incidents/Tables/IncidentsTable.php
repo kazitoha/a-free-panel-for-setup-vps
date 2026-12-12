@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Incidents\Tables;
 
 use App\Models\Incident;
+use App\Services\ActivityLogger;
 use Filament\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -105,8 +106,17 @@ class IncidentsTable
                     ->icon('heroicon-m-check-circle')
                     ->color('success')
                     ->requiresConfirmation()
-                    ->visible(fn (Incident $record): bool => $record->isOpen())
-                    ->action(fn (Incident $record) => $record->update(['resolved_at' => now()])),
+                    ->visible(fn (Incident $record): bool => $record->isOpen() && (auth()->user()?->isAdmin() ?? false))
+                    ->action(function (Incident $record): void {
+                        $record->update(['resolved_at' => now()]);
+
+                        app(ActivityLogger::class)->log(
+                            'incident.resolve',
+                            'Resolved incident: '.$record->title,
+                            ['type' => $record->type, 'severity' => $record->severity],
+                            subject: $record,
+                        );
+                    }),
             ]);
     }
 }

@@ -59,6 +59,11 @@ class ManageConfig extends Page
         $this->loadChanges();
     }
 
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->isAdmin() ?? false;
+    }
+
     public function updatedPath(CaddyConfig $config): void
     {
         $this->loadContents($config);

@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Models\PackageUpdate;
+use App\Services\ActivityLogger;
 use App\Services\PackageUpdates;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -51,6 +52,11 @@ class ManageUpdates extends Page implements HasTable
     public static function getNavigationBadgeColor(): string|array|null
     {
         return 'warning';
+    }
+
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->isAdmin() ?? false;
     }
 
     public function table(Table $table): Table
@@ -161,6 +167,12 @@ class ManageUpdates extends Page implements HasTable
             return;
         }
 
+        app(ActivityLogger::class)->log(
+            'update.request_all',
+            'Queued an update of every package on the server',
+            ['queued' => $queued],
+        );
+
         Notification::make()
             ->title('Upgrade of all packages queued')
             ->body('The server scheduler runs apt-get upgrade within a minute. Check the upgrade history for the result.')
@@ -214,7 +226,17 @@ class ManageUpdates extends Page implements HasTable
      */
     public function requestUpgrade(string $package): void
     {
-        match ($this->queue($package)) {
+        $result = $this->queue($package);
+
+        if ($result === 'queued') {
+            app(ActivityLogger::class)->log(
+                'update.request',
+                'Queued an upgrade of '.$package,
+                ['package' => $package],
+            );
+        }
+
+        match ($result) {
             'queued' => Notification::make()
                 ->title("Upgrade of {$package} queued")
                 ->body('The server scheduler runs it within a minute. Check the upgrade history for the result.')

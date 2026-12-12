@@ -104,6 +104,8 @@ class LogViewer extends Page
 
     public function clearFile(LogViewerService $logs): void
     {
+        abort_unless(auth()->user()?->isAdmin() ?? false, 403);
+
         try {
             $logs->clear($this->file);
         } catch (Throwable $exception) {

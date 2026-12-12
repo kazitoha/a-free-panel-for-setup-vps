@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Models\GoogleDriveBackup;
+use App\Services\ActivityLogger;
 use App\Services\GoogleDrive;
 use App\Services\GoogleDriveBackupRunner;
 use BackedEnum;
@@ -50,6 +51,11 @@ class ManageBackups extends Page
         $this->retentionDays = (int) config('services.google_drive.retention_days', 30);
     }
 
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->isAdmin() ?? false;
+    }
+
     public function saveSchedule(GoogleDrive $googleDrive): void
     {
         if (! $googleDrive->isConfigured() || ! $googleDrive->isConnected()) {
@@ -66,6 +72,12 @@ class ManageBackups extends Page
         ]);
 
         $googleDrive->setScheduledBackupsEnabled($this->dailyBackupsEnabled);
+
+        app(ActivityLogger::class)->log(
+            'backup.schedule',
+            $this->dailyBackupsEnabled ? 'Enabled the daily Google Drive backup' : 'Disabled the daily Google Drive backup',
+            ['enabled' => $this->dailyBackupsEnabled],
+        );
 
         Notification::make()
             ->title($this->dailyBackupsEnabled ? 'Daily backups enabled' : 'Daily backups disabled')

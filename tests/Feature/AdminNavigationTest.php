@@ -12,9 +12,12 @@ use App\Filament\Pages\ManagePhpVersions;
 use App\Filament\Pages\ManagePorts;
 use App\Filament\Pages\ManageSettings;
 use App\Filament\Pages\ManageUpdates;
+use App\Filament\Pages\SecuritySettings;
+use App\Filament\Resources\ActivityLogs\ActivityLogResource;
 use App\Filament\Resources\Incidents\IncidentResource;
 use App\Filament\Resources\ScheduledTasks\ScheduledTaskResource;
 use App\Filament\Resources\Sites\SiteResource;
+use App\Filament\Resources\Users\UserResource;
 use App\Models\ScheduledTask;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -30,7 +33,7 @@ class AdminNavigationTest extends TestCase
         $groups = Filament::getPanel('admin')->getNavigationGroups();
 
         $this->assertSame(
-            ['Sites', 'Monitoring', 'Maintenance', 'Server', 'Settings'],
+            ['Sites', 'Monitoring', 'Maintenance', 'Server', 'Security', 'Settings'],
             array_map(fn ($group): string => $group->getLabel(), array_values($groups)),
         );
 
@@ -39,6 +42,7 @@ class AdminNavigationTest extends TestCase
         $this->assertTrue($groups[2]->isCollapsed());
         $this->assertTrue($groups[3]->isCollapsed());
         $this->assertTrue($groups[4]->isCollapsed());
+        $this->assertTrue($groups[5]->isCollapsed());
     }
 
     public function test_every_navigation_item_has_a_group_and_a_sort_order(): void
@@ -56,10 +60,13 @@ class AdminNavigationTest extends TestCase
             FileManager::class => ['Server', 2],
             ManagePorts::class => ['Server', 3],
             ManageConfig::class => ['Server', 4],
+            ActivityLogResource::class => ['Security', 1],
+            SecuritySettings::class => ['Security', 2],
+            UserResource::class => ['Security', 3],
             ManageSettings::class => ['Settings', 1],
         ];
 
-        $allowedGroups = ['Sites', 'Monitoring', 'Maintenance', 'Server', 'Settings'];
+        $allowedGroups = ['Sites', 'Monitoring', 'Maintenance', 'Server', 'Security', 'Settings'];
 
         foreach ($items as $item => [$group, $sort]) {
             $this->assertContains($item::getNavigationGroup(), $allowedGroups);

@@ -36,12 +36,14 @@
                                 class="btn btn-secondary">
                             Download
                         </button>
+                        @if (auth()->user()?->isAdmin())
                         <button type="button"
                                 wire:click="clearFile"
                                 wire:confirm="Truncate {{ basename($file) }}? This cannot be undone."
                                 class="btn btn-danger">
                             Clear log
                         </button>
+                        @endif
                     </div>
                 </div>
 

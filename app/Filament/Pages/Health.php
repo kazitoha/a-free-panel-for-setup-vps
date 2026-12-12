@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Services\ActivityLogger;
 use App\Services\DiskUsage;
 use App\Services\ServerStats;
 use BackedEnum;
@@ -81,11 +82,15 @@ class Health extends Page
 
     public function clearLog(): void
     {
+        $this->authorizeAdmin();
+
         $path = storage_path('logs/laravel.log');
 
         if (is_file($path)) {
             file_put_contents($path, '');
         }
+
+        $this->logCleanup('Truncated the Laravel log');
 
         $this->logBytes = $this->laravelLogSize();
 
@@ -97,7 +102,11 @@ class Health extends Page
 
     public function clearViews(): void
     {
+        $this->authorizeAdmin();
+
         Artisan::call('view:clear');
+
+        $this->logCleanup('Cleared the compiled views');
 
         Notification::make()
             ->title('Compiled views cleared')
@@ -107,8 +116,12 @@ class Health extends Page
 
     public function clearCache(DiskUsage $disk): void
     {
+        $this->authorizeAdmin();
+
         Artisan::call('cache:clear');
         $disk->requestScan();
+
+        $this->logCleanup('Cleared the application cache');
 
         $this->snapshot = $disk->snapshot();
 
@@ -124,5 +137,15 @@ class Health extends Page
         $path = storage_path('logs/laravel.log');
 
         return is_file($path) ? (int) filesize($path) : 0;
+    }
+
+    private function authorizeAdmin(): void
+    {
+        abort_unless(auth()->user()?->isAdmin() ?? false, 403);
+    }
+
+    private function logCleanup(string $description): void
+    {
+        app(ActivityLogger::class)->log('health.cleanup', $description);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Services\ActivityLogger;
 use App\Services\Alerting\AlertService;
 use App\Services\Alerting\AlertSettings;
 use BackedEnum;
@@ -53,6 +54,11 @@ class ManageSettings extends Page
             'email_to' => implode(', ', (array) data_get($channels['email']->config, 'to', [])),
             ...AlertSettings::rules(),
         ]);
+    }
+
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->isAdmin() ?? false;
     }
 
     public function form(Schema $schema): Schema
@@ -242,5 +248,20 @@ class ManageSettings extends Page
         ] as $key) {
             AlertSettings::put($key, $state[$key] ?? null);
         }
+
+        app(ActivityLogger::class)->log(
+            'settings.update',
+            'Updated alert settings',
+            [
+                'telegram_enabled' => (bool) ($state['telegram_enabled'] ?? false),
+                'email_enabled' => (bool) ($state['email_enabled'] ?? false),
+                'ssl_warning_days' => $state['ssl_warning_days'] ?? null,
+                'ssl_critical_days' => $state['ssl_critical_days'] ?? null,
+                'disk_threshold_percent' => $state['disk_threshold_percent'] ?? null,
+                'cooldown_minutes' => $state['cooldown_minutes'] ?? null,
+                'quiet_hours_start' => $state['quiet_hours_start'] ?? null,
+                'quiet_hours_end' => $state['quiet_hours_end'] ?? null,
+            ],
+        );
     }
 }

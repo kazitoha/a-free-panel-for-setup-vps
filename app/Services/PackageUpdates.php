@@ -650,9 +650,25 @@ class PackageUpdates
                 'exit_code' => $result['exit_code'],
                 'output' => $result['output'],
             ]);
+
+            app(ActivityLogger::class)->log(
+                'update.run',
+                ($result['ok'] ? 'Upgraded ' : 'Failed to upgrade ').$this->upgradeLabel((string) $update->package),
+                [
+                    'package' => $update->package,
+                    'ok' => $result['ok'],
+                    'exit_code' => $result['exit_code'],
+                ],
+                subject: $update,
+            );
         }
 
         return $pending->count();
+    }
+
+    private function upgradeLabel(string $package): string
+    {
+        return $package === self::SYSTEM_PACKAGE ? 'every system package' : $package;
     }
 
     /**

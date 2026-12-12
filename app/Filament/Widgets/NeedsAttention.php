@@ -46,7 +46,7 @@ class NeedsAttention extends Widget
                     ? 'Last check '.$site->last_checked_at->diffForHumans().($site->last_error ? ' · '.$site->last_error : '')
                     : 'No check has run yet.',
                 'action' => 'View site',
-                'url' => SiteResource::getUrl('edit', ['record' => $site]),
+                'url' => $this->siteUrl($site),
             ];
         }
 
@@ -114,10 +114,20 @@ class NeedsAttention extends Widget
                 'title' => 'SSL for '.$site->name.($days < 0 ? ' has expired' : ' expires in '.$days.' '.($days === 1 ? 'day' : 'days')),
                 'description' => 'Caddy renews certificates automatically unless the ACME challenge fails.',
                 'action' => 'View site',
-                'url' => SiteResource::getUrl('edit', ['record' => $site]),
+                'url' => $this->siteUrl($site),
             ];
         }
 
         return array_slice($items, 0, 6);
+    }
+
+    /**
+     * Operators can only open the sites list; editing a site needs an admin.
+     */
+    private function siteUrl(Site $site): string
+    {
+        return (auth()->user()?->isAdmin() ?? false)
+            ? SiteResource::getUrl('edit', ['record' => $site])
+            : SiteResource::getUrl();
     }
 }

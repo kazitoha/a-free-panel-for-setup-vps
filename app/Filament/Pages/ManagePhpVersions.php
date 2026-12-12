@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Models\PackageUpdate;
+use App\Services\ActivityLogger;
 use App\Services\PackageUpdates;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -42,6 +43,11 @@ class ManagePhpVersions extends Page implements HasTable
     protected string $view = 'filament.pages.manage-php-versions';
 
     public string $installVersion = '';
+
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->isAdmin() ?? false;
+    }
 
     public function table(Table $table): Table
     {
@@ -154,6 +160,12 @@ class ManagePhpVersions extends Page implements HasTable
             return;
         }
 
+        app(ActivityLogger::class)->log(
+            'php.update',
+            "Queued {$result['queued']} patch upgrade(s) for PHP {$version}",
+            ['version' => $version, 'queued' => $result['queued']],
+        );
+
         Notification::make()
             ->title($result['queued'] === 1
                 ? "1 PHP {$version} upgrade queued"
@@ -255,6 +267,12 @@ class ManagePhpVersions extends Page implements HasTable
 
         if ($result === 'queued') {
             $this->installVersion = '';
+
+            app(ActivityLogger::class)->log(
+                'php.install',
+                "Queued the installation of PHP {$version}",
+                ['version' => $version],
+            );
         }
     }
 

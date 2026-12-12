@@ -89,7 +89,7 @@ class FirewallManager
             throw new InvalidArgumentException('The active SSH port is protected from changes here.');
         }
 
-        return FirewallRuleChange::query()->create([
+        $change = FirewallRuleChange::query()->create([
             'operation' => $operation,
             'port' => $port,
             'protocol' => $protocol,
@@ -97,6 +97,16 @@ class FirewallManager
             'requested_by' => $requestedBy,
             'status' => 'requested',
         ]);
+
+        app(ActivityLogger::class)->log(
+            'firewall.request',
+            ucfirst($change->operation).' rule queued for port '.$change->port.'/'.$change->protocol.($change->source ? ' from '.$change->source : ''),
+            ['port' => $change->port, 'protocol' => $change->protocol, 'source' => $change->source],
+            subject: $change,
+            actor: $requestedBy,
+        );
+
+        return $change;
     }
 
     public function requestDeletion(string $ruleKey, string $requestedBy): FirewallRuleChange
@@ -118,7 +128,7 @@ class FirewallManager
             throw new InvalidArgumentException($rule['protected_reason'] ?? 'This rule cannot be changed here.');
         }
 
-        return FirewallRuleChange::query()->create([
+        $change = FirewallRuleChange::query()->create([
             'operation' => 'delete',
             'port' => $rule['port'],
             'protocol' => $rule['protocol'],
@@ -127,6 +137,16 @@ class FirewallManager
             'requested_by' => $requestedBy,
             'status' => 'requested',
         ]);
+
+        app(ActivityLogger::class)->log(
+            'firewall.delete_request',
+            'Removal queued for the port '.$change->port.'/'.$change->protocol.' rule',
+            ['port' => $change->port, 'protocol' => $change->protocol, 'rule_key' => $change->rule_key],
+            subject: $change,
+            actor: $requestedBy,
+        );
+
+        return $change;
     }
 
     public function processRequested(): int
@@ -154,6 +174,13 @@ class FirewallManager
                         'message' => 'Firewall rule updated.',
                         'completed_at' => now(),
                     ]);
+
+                    app(ActivityLogger::class)->log(
+                        'firewall.apply',
+                        'Applied the firewall change for port '.$change->port.'/'.$change->protocol,
+                        ['port' => $change->port, 'protocol' => $change->protocol, 'operation' => $change->operation],
+                        subject: $change,
+                    );
                 } catch (Throwable $exception) {
                     report($exception);
 
@@ -162,6 +189,13 @@ class FirewallManager
                         'message' => Str::limit($exception->getMessage(), 500),
                         'completed_at' => now(),
                     ]);
+
+                    app(ActivityLogger::class)->log(
+                        'firewall.apply',
+                        'Failed to apply the firewall change for port '.$change->port.'/'.$change->protocol,
+                        ['port' => $change->port, 'protocol' => $change->protocol, 'error' => $exception->getMessage()],
+                        subject: $change,
+                    );
                 }
             }
 

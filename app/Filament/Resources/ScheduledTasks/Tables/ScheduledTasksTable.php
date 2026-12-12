@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\ScheduledTasks\Tables;
 
 use App\Models\ScheduledTask;
+use App\Services\ActivityLogger;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -45,7 +46,8 @@ class ScheduledTasksTable
                 ToggleColumn::make('is_active')
                     ->label('Enabled')
                     ->onColor('success')
-                    ->offColor('danger'),
+                    ->offColor('danger')
+                    ->authorize('update'),
 
                 TextColumn::make('last_run_at')
                     ->label('Last run')
@@ -81,11 +83,19 @@ class ScheduledTasksTable
                     ->icon('heroicon-m-play')
                     ->requiresConfirmation()
                     ->modalDescription('The scheduler runs this within a minute.')
+                    ->visible(fn (): bool => auth()->user()?->isAdmin() ?? false)
                     ->action(function (ScheduledTask $record): void {
                         $record->update([
                             'requested_at' => now(),
                             'requested_by' => auth()->user()?->email,
                         ]);
+
+                        app(ActivityLogger::class)->log(
+                            'task.request',
+                            'Queued scheduled task '.$record->name,
+                            ['command' => $record->command],
+                            subject: $record,
+                        );
 
                         Notification::make()
                             ->title('Task queued')
