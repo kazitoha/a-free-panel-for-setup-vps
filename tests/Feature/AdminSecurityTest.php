@@ -42,6 +42,19 @@ class AdminSecurityTest extends TestCase
         ]);
     }
 
+    public function test_the_server_itself_can_reach_the_panel_while_the_allowlist_is_enabled(): void
+    {
+        app(PanelSecurity::class)->saveAllowedIps('203.0.113.5');
+
+        $this->requestFrom('127.0.0.1')
+            ->get('/admin/login')
+            ->assertOk();
+
+        $this->requestFrom('::1')
+            ->get('/admin/login')
+            ->assertOk();
+    }
+
     public function test_a_listed_ip_can_reach_the_panel(): void
     {
         app(PanelSecurity::class)->saveAllowedIps("203.0.113.0/24\n2001:db8::/32");

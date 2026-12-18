@@ -22,7 +22,7 @@ class EnforcePanelIpAllowlist
     {
         $security = $this->security;
 
-        if ($security->allowedIps() === []) {
+        if ($security->allowedIps() === [] || $this->isServerOriginated($request->ip())) {
             return $next($request);
         }
 
@@ -38,5 +38,51 @@ class EnforcePanelIpAllowlist
         );
 
         abort(403, 'Your IP address is not allowed to access this panel.');
+    }
+
+    /**
+     * Requests the server makes to itself (the panel's own uptime check and
+     * local health probes) must never be blocked by the allowlist, otherwise
+     * enabling it makes the panel report itself as down.
+     */
+    private function isServerOriginated(?string $ip): bool
+    {
+        if ($ip === null || $ip === '') {
+            return false;
+        }
+
+        if ($ip === '::1' || str_starts_with($ip, '127.')) {
+            return true;
+        }
+
+        return in_array($ip, $this->serverAddresses(), true);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function serverAddresses(): array
+    {
+        $hostname = gethostname();
+
+        if ($hostname === false || $hostname === '') {
+            return [];
+        }
+
+        $addresses = [];
+
+        foreach ((array) @gethostbynamel($hostname) as $address) {
+            if (is_string($address)) {
+                $addresses[] = $address;
+            }
+        }
+
+        foreach ((array) @dns_get_record($hostname, DNS_AAAA) as $record) {
+            if (is_array($record) && isset($record['ipv6']) && is_string($record['ipv6'])) {
+                $addresses[] = $record['ipv6'];
+            }
+        }
+
+        return array_values(array_unique($addresses));
     }
 }
