@@ -1,58 +1,190 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# VPS Panel
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A self-hosted Laravel + Filament control panel for an Ubuntu/Debian VPS. It gives you one place to monitor sites and SSL, get alerts, manage servers, inspect databases, update packages, edit Caddy config, manage files, and keep an audit trail — without giving the web app a general root shell.
 
-## About Laravel
+- **Live example:** https://panel.smaitbd.com/admin
+- **Detailed deployment / helper reference:** [deploy/README.md](deploy/README.md)
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Features
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+- **Monitoring** — site uptime checks, response time, SSL expiry, uptime history (24h/7d), server CPU/RAM/disk/service stats, disk usage analysis, log viewer, health checks, scheduler heartbeat and daily "panel is alive" summary.
+- **Alerting** — Telegram and email channels, incident history, cooldown and quiet hours, maintenance window, alert delivery history with automatic retry.
+- **Sites & Incidents** — add sites to monitor, pause/resume checks, run a check on demand, review and resolve incidents.
+- **Server tools** — File manager (upload, extract zip, edit, copy/move, trash/restore), Caddy web-server config editor with validation/backup/rollback, read-only MySQL database inspector and browser, firewall & ports page.
+- **Maintenance** — allowlisted package updates, PHP series installs, database backups with restore verification (Google Drive optional), DB-driven scheduled tasks that run as `www-data`.
+- **Security** — admin/operator roles, per-user access, IP allowlist for `/admin`, login throttling + per-IP lockout, audit/activity log with retention.
+- **Hardened by design** — PHP-FPM runs with command execution disabled; root actions go through narrow, sudoers-locked helpers (`panel-upgrade`, `panel-firewall`, `panel-caddy`); the scheduler runs from CLI cron as `www-data`.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Requirements
 
-## Learning Laravel
+- **OS:** Ubuntu 24.04 / 22.04 or Debian (64-bit)
+- **Access:** root shell (SSH)
+- **Resources:** ~1 GB+ RAM is workable; 2 GB+ recommended. At least 2 GB free disk.
+- **Domain:** a hostname such as `panel.example.com` with its **A record pointing to the server IP before you run the installer** (needed for the Let's Encrypt certificate)
+- **Firewall:** ports `80` and `443` open at your VPS provider
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+## Install — fresh VPS, one command
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+Log in as root and run:
 
 ```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+If your terminal cannot show the prompts, download the script first and run it:
 
-## Contributing
+```bash
+curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
+sudo bash install.sh
+```
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+The installer asks for:
 
-## Code of Conduct
+1. **Panel domain** (blank = serve over plain HTTP on `http://<server-ip>:8080` instead)
+2. **Email for Let's Encrypt notices**
+3. **Admin login email**, **password** (blank = generated), and **display name**
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Then it installs and starts everything:
 
-## Security Vulnerabilities
+- PHP 8.4 (or 8.3+) with FPM and required extensions (`mbstring`, `xml`, `curl`, `zip`, `sqlite3`, `mysql`, `intl`, `bcmath`, `gd`)
+- Composer, Node.js (only when front-end assets need building), and Caddy with automatic HTTPS
+- The panel in `/var/www/panel` with a generated `.env` and **SQLite** database
+- Migrations and the first admin account (`php artisan panel:install`)
+- Caddy site config and PHP-FPM hardening (process execution disabled in FPM; kept for the CLI scheduler)
+- `www-data` cron entry for `php artisan schedule:run` every minute
+- Restricted helpers `/usr/local/bin/panel-upgrade`, `/usr/local/bin/panel-firewall`, `/usr/local/bin/panel-caddy` with their sudoers rules
+- UFW rules for `80`/`443` when UFW is already active (SSH is never touched)
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+### Optional components (enabled by default on fresh installs)
+
+- **MySQL** — installs `mysql-server`, creates a read-only `panel_ro` user (`SELECT, SHOW VIEW, PROCESS`), and writes `DB_READONLY_*` into `.env` so the Database/Health pages work immediately. Credentials: `/root/panel-db-readonly.txt`.
+- **phpMyAdmin 5.2** — `https://<domain>/phpmyadmin/` behind Caddy basic auth, with a full-privilege MySQL user for its login. Credentials: `/root/phpmyadmin-credentials.txt`. In IP mode it listens on plain HTTP (`:8081` by default) — use `--allow-from` or add a domain before leaving it exposed.
+- **fail2ban** — sshd jail (5 tries / 10 min → 1 hour ban), using the UFW action when UFW is active.
+
+Opt out with `--no-mysql`, `--no-phpmyadmin`, `--no-fail2ban`. On an existing installation these three stay off unless you pass `--with-*` again, so re-running the installer never adds services you did not ask for.
+
+### Unattended install
+
+```bash
+sudo bash install.sh --domain panel.example.com --email me@example.com --yes
+```
+
+Lean install without MySQL / phpMyAdmin / fail2ban:
+
+```bash
+sudo bash install.sh --domain panel.example.com --yes \
+  --no-mysql --no-phpmyadmin --no-fail2ban
+```
+
+Useful flags:
+
+| Flag | Purpose |
+|---|---|
+| `--domain <domain>` | Panel domain (omit for IP mode) |
+| `--port <port>` | Port for IP / `--no-tls` mode (default `8080`) |
+| `--allow-from <ip/cidr>` | Restrict panel/phpMyAdmin access to your IP when UFW is active |
+| `--email <email>` | Let's Encrypt / ACME contact email |
+| `--admin-email`, `--admin-password`, `--admin-name` | First admin login details |
+| `--timezone <tz>` | `APP_TIMEZONE` (default `UTC`, e.g. `Asia/Dhaka`) |
+| `--dir <path>` | Install directory (default `/var/www/panel`) |
+| `--php <version>` | Force a PHP series, e.g. `8.4` |
+| `--branch <branch>` | Git branch to install (default `main`) |
+| `--no-tls` | Serve plain HTTP (local/IP testing) |
+| `--with-mysql` / `--no-mysql` | Enable/disable MySQL |
+| `--with-phpmyadmin` / `--no-phpmyadmin` | Enable/disable phpMyAdmin |
+| `--with-fail2ban` / `--no-fail2ban` | Enable/disable fail2ban |
+| `--phpmyadmin-port <port>` | phpMyAdmin port in IP mode (default `8081`) |
+| `--reset-password` | Set a new admin password on an existing install |
+| `--skip-firewall` | Do not open web ports in UFW |
+| `--yes`, `-y` | Accept defaults, no prompts |
+| `--non-interactive` | Never prompt; missing values must come from flags |
+
+See `bash install.sh --help` for the full list.
+
+### No domain? IP + port mode
+
+Leave the domain blank (or omit `--domain`). The installer detects the public IP (or you can type `1.2.3.4:9090` at the prompt) and serves the panel over plain HTTP:
+
+```
+http://203.0.113.10:8080/admin
+```
+
+- Default port is `8080`; change with `--port` (if busy, the next free port is picked automatically)
+- No certificate, so `SESSION_SECURE_COOKIE=false`
+- UFW opens only that port
+- phpMyAdmin (if enabled) uses the next port, `8081` by default
+- Restrict access to your own IP with `--allow-from 203.0.113.50`
+- Add a domain later by re-running with `--domain`; Caddy then gets a certificate and the panel moves to HTTPS
+
+## After installation
+
+- **Panel URL:** `https://<domain>/admin/login` (or `http://<server-ip>:8080/admin/login` in IP mode)
+- **Credentials:** the generated admin password is printed once and saved to `/root/panel-admin-credentials.txt` (mode 600). Delete the file after saving it.
+- **Other credential files:** `/root/panel-db-readonly.txt`, `/root/phpmyadmin-credentials.txt`
+- **Full log:** `/var/log/panel-install.log`
+- **Health checks at the end:** local check plus public HTTPS check; phpMyAdmin should answer `401` (basic auth required)
+
+First steps:
+
+1. Log in and open **Settings → Alert settings** to add Telegram / email alerts, thresholds, quiet hours and maintenance window.
+2. Open **Sites** and add the URLs you want to monitor (or run the seeder in a dev setup).
+3. If you installed phpMyAdmin, save its credentials and consider restricting access.
+4. Optional: configure Google Drive backups in the server `.env` (`GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, `GOOGLE_DRIVE_FOLDER_ID`).
+
+## Updating the panel
+
+Re-run the same installer command. It updates the code in place and **keeps** the existing `.env`, database and admin password:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
+sudo bash install.sh --domain panel.example.com --yes
+```
+
+Reset the admin password on an existing install:
+
+```bash
+sudo bash install.sh --reset-password
+```
+
+Re-running with `--with-mysql` / `--with-phpmyadmin` / `--with-fail2ban` adds those components later if needed. A git checkout deployed with a custom flow can also be updated by running `git pull`, `composer install --no-dev --optimize-autoloader`, `npm ci && npm run build`, `php artisan migrate --force`, `php artisan filament:assets`, and `php artisan optimize`.
+
+## Notes & security
+
+- `.env` and secrets are **never committed**. Keep them on the server only.
+- The web app runs under PHP-FPM with command execution disabled. Anything that shells out (disk scan, service checks, package updates, firewall/Caddy apply, scheduled tasks) is run by the CLI scheduler as `www-data`; root work goes through the restricted helpers only. See [deploy/README.md](deploy/README.md) for helper installation, verification, audit logs and the maintenance page snippet.
+- Uploads through the **File manager** are performed as `www-data`, so the target directory must be writable by `www-data`. By default the File manager exposes `/var/www` and the panel directory; override with `FILE_MANAGER_ROOTS` in `.env`. Protected paths (`FILE_MANAGER_PROTECTED`, e.g. `.env`, `.git`, `vendor`, `node_modules`, SQLite databases) cannot be edited or deleted from the panel.
+- Plain HTTP mode is for testing/IP access only — login traffic is unencrypted. Add a domain for HTTPS.
+- The installer does not change SSH configuration or enable UFW if it is inactive. If you enable UFW yourself, allow your SSH port first.
+- The installer does not create swap. On low-memory VPS instances, add swap before installing.
+- Environment variables for tuning upload limits, log paths, retention and throttling are documented in `.env.example`.
+
+## Local development
+
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+
+# quick dev database
+touch database/database.sqlite   # with DB_CONNECTION=sqlite
+
+php artisan migrate --seed
+php artisan filament:assets
+npm ci && npm run build
+php artisan serve
+```
+
+Run tests with:
+
+```bash
+php artisan test --compact
+```
+
+## Project docs
+
+- [PLAN.md](PLAN.md) — project plan, architecture, phases and progress
+- [deploy/README.md](deploy/README.md) — fresh VPS installer details, helpers, phpMyAdmin/PHP installs, maintenance page
 
 ## License
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+MIT
