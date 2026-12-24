@@ -1,0 +1,122 @@
+<?php
+
+namespace App\Filament\Resources\Domains;
+
+use App\Filament\Resources\Domains\Pages\CreateDomain;
+use App\Filament\Resources\Domains\Pages\EditDomain;
+use App\Filament\Resources\Domains\Pages\ListDomains;
+use App\Filament\Resources\Domains\Schemas\DomainForm;
+use App\Filament\Resources\Domains\Tables\DomainsTable;
+use App\Models\Domain;
+use App\Services\DomainManager;
+use App\Services\PackageUpdates;
+use BackedEnum;
+use Filament\Notifications\Notification;
+use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Table;
+use Illuminate\Support\Str;
+use Throwable;
+use UnitEnum;
+
+class DomainResource extends Resource
+{
+    protected static ?string $model = Domain::class;
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedGlobeAlt;
+
+    protected static string|UnitEnum|null $navigationGroup = 'Sites';
+
+    protected static ?string $navigationLabel = 'Domains';
+
+    protected static ?int $navigationSort = 2;
+
+    protected static ?string $recordTitleAttribute = 'domain';
+
+    public static function form(Schema $schema): Schema
+    {
+        return DomainForm::configure($schema);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return DomainsTable::configure($table);
+    }
+
+    public static function getPages(): array
+    {
+        return [
+            'index' => ListDomains::route('/'),
+            'create' => CreateDomain::route('/create'),
+            'edit' => EditDomain::route('/{record}/edit'),
+        ];
+    }
+
+    /**
+     * Queue the regenerated Caddy fragment after a domain change and report
+     * whether the change was queued or why it failed.
+     */
+    public static function queueSync(): void
+    {
+        try {
+            $change = app(DomainManager::class)->sync((string) (auth()->user()?->email ?? 'panel'));
+        } catch (Throwable $exception) {
+            Notification::make()
+                ->title('Domain saved, but the Caddy change could not be queued')
+                ->body($exception->getMessage())
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title('Caddy configuration queued')
+            ->body('Change #'.$change->getKey().' is applied by the scheduler within a minute: validate → backup → reload.')
+            ->success()
+            ->send();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function phpVersionOptions(): array
+    {
+        $service = app(PackageUpdates::class);
+        $versions = $service->phpVersions();
+        $current = $service->currentPhpSeries();
+
+        if ($versions === [] && $current !== null) {
+            $versions = [$current];
+        }
+
+        return array_values($versions);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public static function normalizeData(array $data): array
+    {
+        $type = (string) ($data['type'] ?? Domain::TYPE_LARAVEL);
+
+        $data['domain'] = Str::lower(trim((string) ($data['domain'] ?? '')));
+
+        if ($type === Domain::TYPE_PROXY) {
+            $data['document_root'] = null;
+            $data['php_version'] = null;
+            $data['proxy_target'] = trim((string) ($data['proxy_target'] ?? '')) ?: null;
+        } else {
+            $data['proxy_target'] = null;
+            $data['document_root'] = '/'.trim((string) ($data['document_root'] ?? ''), '/');
+
+            if (! in_array($type, [Domain::TYPE_LARAVEL, Domain::TYPE_PHP], true)) {
+                $data['php_version'] = null;
+            }
+        }
+
+        return $data;
+    }
+}

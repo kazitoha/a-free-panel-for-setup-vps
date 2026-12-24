@@ -14,6 +14,7 @@ use App\Filament\Pages\ManageSettings;
 use App\Filament\Pages\ManageUpdates;
 use App\Filament\Pages\SecuritySettings;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
+use App\Filament\Resources\Domains\DomainResource;
 use App\Filament\Resources\Incidents\IncidentResource;
 use App\Filament\Resources\ScheduledTasks\ScheduledTaskResource;
 use App\Filament\Resources\Sites\SiteResource;
@@ -49,7 +50,8 @@ class AdminNavigationTest extends TestCase
     {
         $items = [
             SiteResource::class => ['Sites', 1],
-            IncidentResource::class => ['Sites', 2],
+            DomainResource::class => ['Sites', 2],
+            IncidentResource::class => ['Sites', 3],
             Health::class => ['Monitoring', 1],
             LogViewer::class => ['Monitoring', 2],
             ManageUpdates::class => ['Maintenance', 1],

@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
+use App\Models\Domain;
 use App\Models\ScheduledTask;
 use App\Models\Site;
+use App\Observers\DomainObserver;
 use App\Observers\ScheduledTaskObserver;
 use App\Observers\SiteObserver;
 use App\Services\ActivityLogger;
@@ -28,6 +30,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Domain::observe(DomainObserver::class);
         Site::observe(SiteObserver::class);
         ScheduledTask::observe(ScheduledTaskObserver::class);
 

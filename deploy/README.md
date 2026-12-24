@@ -200,9 +200,10 @@ changes (Server → Ports in the panel).
 
 ## Install the Caddy config helper
 
-Server → Caddy config (read, queue changes) needs a root-owned helper; the panel
-never writes `/etc/caddy` itself. The `caddy:apply` scheduler command validates,
-backs up, installs and reloads every queued change.
+Server → Caddy config (read, queue changes) and the Sites → Domains page need a
+root-owned helper; the panel never writes `/etc/caddy` itself. The `caddy:apply`
+scheduler command validates, backs up, installs and reloads every queued change,
+and can create a missing `*.caddy` fragment (used for `panel-domains.caddy`).
 
 ```bash
 scp deploy/panel-caddy deploy/panel-caddy.sudoers root@103.159.2.229:/tmp/

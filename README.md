@@ -10,6 +10,7 @@ A self-hosted Laravel + Filament control panel for an Ubuntu/Debian VPS. It give
 - **Monitoring** — site uptime checks, response time, SSL expiry, uptime history (24h/7d), server CPU/RAM/disk/service stats, disk usage analysis, log viewer, health checks, scheduler heartbeat and daily "panel is alive" summary.
 - **Alerting** — Telegram and email channels, incident history, cooldown and quiet hours, maintenance window, alert delivery history with automatic retry.
 - **Sites & Incidents** — add sites to monitor, pause/resume checks, run a check on demand, review and resolve incidents.
+- **Domains** — add domains served by Caddy (Laravel, PHP, static HTML or reverse proxy), choose the document root and PHP version; changes are queued, validated and applied by the restricted helper.
 - **Server tools** — File manager (upload, extract zip, edit, copy/move, trash/restore), Caddy web-server config editor with validation/backup/rollback, read-only MySQL database inspector and browser, firewall & ports page.
 - **Maintenance** — allowlisted package updates, PHP series installs, database backups with restore verification (Google Drive optional), DB-driven scheduled tasks that run as `www-data`.
 - **Security** — admin/operator roles, per-user access, IP allowlist for `/admin`, login throttling + per-IP lockout, audit/activity log with retention.
@@ -151,6 +152,7 @@ Re-running with `--with-mysql` / `--with-phpmyadmin` / `--with-fail2ban` adds th
 ## Notes & security
 
 - `.env` and secrets are **never committed**. Keep them on the server only.
+- Domains added on the **Domains** page are written to `/etc/caddy/panel-domains.caddy` and imported from the main Caddyfile (`import panel-domains.caddy`). Document roots must live under `/var/www` (override with `DOMAIN_ROOTS` in `.env`), and the domain's DNS A record must point at this server before Caddy can issue its certificate.
 - The web app runs under PHP-FPM with command execution disabled. Anything that shells out (disk scan, service checks, package updates, firewall/Caddy apply, scheduled tasks) is run by the CLI scheduler as `www-data`; root work goes through the restricted helpers only. See [deploy/README.md](deploy/README.md) for helper installation, verification, audit logs and the maintenance page snippet.
 - Uploads through the **File manager** are performed as `www-data`, so the target directory must be writable by `www-data`. By default the File manager exposes `/var/www` and the panel directory; override with `FILE_MANAGER_ROOTS` in `.env`. Protected paths (`FILE_MANAGER_PROTECTED`, e.g. `.env`, `.git`, `vendor`, `node_modules`, SQLite databases) cannot be edited or deleted from the panel.
 - Plain HTTP mode is for testing/IP access only — login traffic is unencrypted. Add a domain for HTTPS.

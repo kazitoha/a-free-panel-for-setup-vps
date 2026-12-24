@@ -20,6 +20,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Domain Document Roots
+    |--------------------------------------------------------------------------
+    |
+    | Absolute directories a domain's document root may live under. The
+    | Domains page refuses document roots outside these paths so a generated
+    | Caddy site block can only point at web directories.
+    |
+    */
+
+    'domain_roots' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('DOMAIN_ROOTS', '/var/www')),
+    ))),
+
+    /*
+    |--------------------------------------------------------------------------
     | File Manager Protected Paths
     |--------------------------------------------------------------------------
     |

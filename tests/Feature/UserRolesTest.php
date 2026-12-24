@@ -24,6 +24,8 @@ class UserRolesTest extends TestCase
             '/admin/backups',
             '/admin/ports',
             '/admin/caddy',
+            '/admin/domains',
+            '/admin/domains/create',
             '/admin/settings',
             '/admin/security',
             '/admin/users',

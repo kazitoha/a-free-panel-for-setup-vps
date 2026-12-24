@@ -1,0 +1,103 @@
+<?php
+
+namespace App\Observers;
+
+use App\Models\Domain;
+use App\Services\ActivityLogger;
+use Illuminate\Database\Eloquent\Model;
+
+class DomainObserver
+{
+    /**
+     * Attributes worth recording in the audit log when an admin edits a domain.
+     */
+    private const AUDITED = [
+        'domain',
+        'type',
+        'document_root',
+        'php_version',
+        'proxy_target',
+        'is_active',
+        'notes',
+    ];
+
+    public function __construct(private ActivityLogger $activity) {}
+
+    public function created(Domain $domain): void
+    {
+        if (! auth()->check()) {
+            return;
+        }
+
+        $this->activity->log(
+            'domain.create',
+            "Added domain {$domain->domain}",
+            [
+                'type' => $domain->type,
+                'document_root' => $domain->document_root,
+                'proxy_target' => $domain->proxy_target,
+            ],
+            subject: $domain,
+        );
+    }
+
+    public function updated(Domain $domain): void
+    {
+        if (! auth()->check()) {
+            return;
+        }
+
+        $changed = array_values(array_filter(
+            array_keys($domain->getDirty()),
+            fn (string $attribute): bool => in_array($attribute, self::AUDITED, true),
+        ));
+
+        if ($changed === []) {
+            return;
+        }
+
+        $this->activity->log(
+            'domain.update',
+            "Updated domain {$domain->domain}: ".implode(', ', $changed),
+            $this->changes($domain, $changed),
+            subject: $domain,
+        );
+    }
+
+    public function deleted(Domain $domain): void
+    {
+        if (! auth()->check()) {
+            return;
+        }
+
+        $this->activity->log(
+            'domain.delete',
+            "Deleted domain {$domain->domain}",
+            ['type' => $domain->type],
+            subject: $domain,
+        );
+    }
+
+    /**
+     * @param  list<string>  $attributes
+     * @return array<string, mixed>
+     */
+    private function changes(Model $model, array $attributes): array
+    {
+        $changes = [];
+
+        foreach ($attributes as $attribute) {
+            $changes[$attribute] = [
+                'from' => $this->readable($model->getOriginal($attribute)),
+                'to' => $this->readable($model->getAttribute($attribute)),
+            ];
+        }
+
+        return ['changes' => $changes];
+    }
+
+    private function readable(mixed $value): mixed
+    {
+        return is_bool($value) ? ($value ? 'yes' : 'no') : $value;
+    }
+}

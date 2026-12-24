@@ -91,17 +91,41 @@ class CaddyConfig
         return $contents;
     }
 
-    public function validate(string $path): string
+    public function validate(string $path, bool $allowMissing = false): string
     {
+        $directory = realpath($this->directory());
+
+        if ($directory === false) {
+            throw new RuntimeException('The Caddy configuration directory does not exist.');
+        }
+
+        if ($allowMissing && ! file_exists($path)) {
+            if (str_contains($path, "\0")) {
+                throw new RuntimeException('Invalid Caddy file path.');
+            }
+
+            $parent = realpath(dirname($path));
+
+            if ($parent === false || $parent !== $directory) {
+                throw new RuntimeException('Only files inside the Caddy configuration directory can be edited.');
+            }
+
+            $name = basename($path);
+
+            if (preg_match('/^[A-Za-z0-9._-]+\.caddy$/', $name) !== 1) {
+                throw new RuntimeException('Only the Caddyfile and *.caddy files can be edited.');
+            }
+
+            return $directory.DIRECTORY_SEPARATOR.$name;
+        }
+
         $realPath = realpath($path);
 
         if ($realPath === false || ! is_file($realPath)) {
             throw new RuntimeException('That Caddy file does not exist.');
         }
 
-        $directory = realpath($this->directory());
-
-        if ($directory === false || ! $this->isWithin($realPath, $directory)) {
+        if (! $this->isWithin($realPath, $directory)) {
             throw new RuntimeException('Only files inside the Caddy configuration directory can be edited.');
         }
 
@@ -119,13 +143,7 @@ class CaddyConfig
     {
         $targetPath = $this->validate($targetPath);
 
-        if (strlen($contents) > self::MAX_BYTES) {
-            throw new RuntimeException('The configuration is larger than the 512 KB limit.');
-        }
-
-        if (trim($contents) === '') {
-            throw new RuntimeException('The configuration cannot be empty.');
-        }
+        $this->assertContents($contents);
 
         $pending = CaddyConfigChange::query()
             ->where('status', 'requested')
@@ -136,6 +154,65 @@ class CaddyConfig
             throw new RuntimeException('A change for this file is already waiting to be applied.');
         }
 
+        return $this->queue($targetPath, $contents, $requestedBy);
+    }
+
+    /**
+     * Queue a change, or replace the draft of a change that is already waiting
+     * for the same file. Used by the domain manager, which regenerates the
+     * whole managed file on every edit.
+     */
+    public function requestOrReplace(string $targetPath, string $contents, string $requestedBy): CaddyConfigChange
+    {
+        $targetPath = $this->validate($targetPath, allowMissing: true);
+
+        $this->assertContents($contents);
+
+        $pending = CaddyConfigChange::query()
+            ->where('status', 'requested')
+            ->where('target_path', $targetPath)
+            ->first();
+
+        if ($pending !== null) {
+            if (@file_put_contents($pending->draft_path, $contents, LOCK_EX) === false) {
+                throw new RuntimeException('Could not update the queued draft configuration.');
+            }
+
+            app(ActivityLogger::class)->log(
+                'caddy.request',
+                'Updated the queued web server configuration change for '.$pending->target_path,
+                ['target' => $pending->target_path, 'change_id' => $pending->getKey()],
+                subject: $pending,
+                actor: $requestedBy,
+            );
+
+            return $pending;
+        }
+
+        return $this->queue($targetPath, $contents, $requestedBy);
+    }
+
+    public function pendingFor(string $targetPath): ?CaddyConfigChange
+    {
+        return CaddyConfigChange::query()
+            ->where('status', 'requested')
+            ->where('target_path', $targetPath)
+            ->first();
+    }
+
+    private function assertContents(string $contents): void
+    {
+        if (strlen($contents) > self::MAX_BYTES) {
+            throw new RuntimeException('The configuration is larger than the 512 KB limit.');
+        }
+
+        if (trim($contents) === '') {
+            throw new RuntimeException('The configuration cannot be empty.');
+        }
+    }
+
+    private function queue(string $targetPath, string $contents, string $requestedBy): CaddyConfigChange
+    {
         $drafts = $this->draftsDirectory();
 
         if (! is_dir($drafts) && ! @mkdir($drafts, 0755, true) && ! is_dir($drafts)) {
