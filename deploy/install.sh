@@ -442,23 +442,92 @@ systemctl enable --now cron >/dev/null 2>&1 || true
 ok "Base tools ready"
 
 add_php_repository() {
-    info "Adding a PHP 8.3+ repository"
+    info "Adding the deb.sury.org PHP repository"
 
-    if [[ "${ID:-}" == "ubuntu" ]]; then
-        add-apt-repository -y ppa:ondrej/php >/dev/null 2>&1 || warn "Could not add ppa:ondrej/php"
+    # The old ppa:ondrej/php PPA is frozen; Ubuntu (Jammy, Noble, Resolute) and
+    # Debian releases both use packages.sury.org with the deb822 source file.
+    local codename="${VERSION_CODENAME:-}"
+    [[ -n "$codename" ]] || die "Cannot detect the OS codename."
+
+    if ! curl -fsSL https://packages.sury.org/debsuryorg-archive-keyring.deb \
+        -o "$TMP_DIR/debsuryorg-archive-keyring.deb"; then
+        rm -f "$TMP_DIR/debsuryorg-archive-keyring.deb"
+        warn "Could not download the PHP repository keyring"
         return
     fi
 
-    # Debian: packages.sury.org is the same maintainer as ondrej/php.
-    local codename="${VERSION_CODENAME:-}"
-    [[ -n "$codename" ]] || die "Cannot detect the Debian codename."
-    curl -fsSL https://packages.sury.org/php/apt.gpg -o /usr/share/keyrings/sury-php.gpg
-    printf 'deb [signed-by=/usr/share/keyrings/sury-php.gpg] https://packages.sury.org/php/ %s main\n' \
-        "$codename" > /etc/apt/sources.list.d/sury-php.list
+    if ! dpkg -i "$TMP_DIR/debsuryorg-archive-keyring.deb" >/dev/null 2>&1; then
+        rm -f "$TMP_DIR/debsuryorg-archive-keyring.deb"
+        warn "Could not install the PHP repository keyring"
+        return
+    fi
+    rm -f "$TMP_DIR/debsuryorg-archive-keyring.deb"
+
+    # Drop the deprecated PPA / old keyring source if present from an older run.
+    rm -f /etc/apt/sources.list.d/php.list \
+        /etc/apt/sources.list.d/sury-php.list \
+        /etc/apt/sources.list.d/ondrej-ubuntu-php.list \
+        /etc/apt/sources.list.d/ondrej-ubuntu-php.sources
+    cat > /etc/apt/sources.list.d/php.sources <<EOF
+Types: deb
+URIs: https://packages.sury.org/php/
+Suites: ${codename}
+Components: main
+Signed-By: /usr/share/keyrings/debsuryorg-archive-keyring.gpg
+EOF
+}
+
+php_series_available() {
+    apt-cache show "php${1}-cli" >/dev/null 2>&1
+}
+
+preferred_php_series() {
+    local candidate
+
+    for candidate in 8.4 8.3; do
+        if php_series_available "$candidate"; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+latest_php_series() {
+    local candidate
+
+    while IFS= read -r candidate; do
+        if php_series_available "$candidate"; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done < <(
+        apt-cache pkgnames 2>/dev/null \
+            | sed -n 's/^php\([0-9]\+\.[0-9]\+\)-cli$/\1/p' \
+            | sort -rVu
+    )
+
+    return 1
+}
+
+refresh_php_repository() {
+    add_php_repository
+
+    if ! apt-get update -qq; then
+        warn "Could not refresh the PHP repository; falling back to distribution packages"
+        rm -f /etc/apt/sources.list.d/php.sources /etc/apt/sources.list.d/php.list
+        apt-get update -qq
+    fi
 }
 
 install_php() {
     step "Installing PHP"
+
+    if [[ -n "$PHP_VER" ]]; then
+        [[ "$PHP_VER" =~ ^[0-9]+\.[0-9]+$ ]] || die "Invalid --php version: $PHP_VER (use e.g. 8.4)"
+        dpkg --compare-versions "$PHP_VER" ge "8.3" || die "PHP 8.3+ is required (got $PHP_VER)"
+    fi
 
     if [[ -z "$PHP_VER" ]] && have php; then
         local v
@@ -468,21 +537,26 @@ install_php() {
         fi
     fi
 
+    # Prefer PHP 8.4 / 8.3 from the already configured repositories.
     if [[ -z "$PHP_VER" ]]; then
-        if apt-cache show php8.4-cli >/dev/null 2>&1; then
-            PHP_VER="8.4"
-        else
-            add_php_repository
-            apt-get update -qq
-            if apt-cache show php8.4-cli >/dev/null 2>&1; then
-                PHP_VER="8.4"
-            elif apt-cache show php8.3-cli >/dev/null 2>&1; then
-                PHP_VER="8.3"
-            else
-                die "PHP 8.3+ is not available from apt."
-            fi
-        fi
+        PHP_VER="$(preferred_php_series || true)"
     fi
+
+    # Explicit --php series, or nothing suitable locally: add deb.sury.org.
+    if [[ -z "$PHP_VER" ]] || { ! have "php${PHP_VER}" && ! php_series_available "$PHP_VER"; }; then
+        refresh_php_repository
+    fi
+
+    if [[ -z "$PHP_VER" ]]; then
+        PHP_VER="$(preferred_php_series || true)"
+    fi
+
+    # Newer distribution releases (e.g. Ubuntu 26.04) may only ship PHP 8.5+.
+    if [[ -z "$PHP_VER" ]]; then
+        PHP_VER="$(latest_php_series || true)"
+    fi
+
+    [[ -n "$PHP_VER" ]] || die "PHP 8.3+ is not available from apt."
 
     if ! have "php${PHP_VER}"; then
         info "Installing php${PHP_VER} and extensions"
