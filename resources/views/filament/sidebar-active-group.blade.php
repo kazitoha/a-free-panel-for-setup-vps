@@ -1,8 +1,8 @@
 <script>
     (() => {
         const collapsedGroupsKey = 'filament:sidebar:collapsed_groups';
-        const preferencesMigrationKey = 'panel:sidebar:group-preferences:v2';
-        const defaultCollapsedGroups = ['Maintenance', 'Server', 'Settings'];
+        const preferencesMigrationKey = 'panel:sidebar:group-preferences:v3';
+        const defaultCollapsedGroups = ['Server', 'Maintenance', 'Security', 'Settings'];
 
         /**
          * Existing browsers already stored an empty collapsed list for the old

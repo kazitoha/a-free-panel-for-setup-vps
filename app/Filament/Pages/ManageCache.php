@@ -23,7 +23,7 @@ class ManageCache extends Page
 
     protected static ?string $slug = 'cache';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 7;
 
     protected string $view = 'filament.pages.manage-cache';
 

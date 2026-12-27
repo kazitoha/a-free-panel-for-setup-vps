@@ -24,7 +24,7 @@ class LogViewer extends Page
 
     protected static ?string $slug = 'logs';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.log-viewer';
 

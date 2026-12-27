@@ -38,7 +38,7 @@ class ManageUpdates extends Page implements HasTable
 
     protected static ?string $slug = 'updates';
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 2;
 
     protected string $view = 'filament.pages.manage-updates';
 

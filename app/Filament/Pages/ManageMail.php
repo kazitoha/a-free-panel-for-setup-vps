@@ -25,7 +25,7 @@ class ManageMail extends Page
 
     protected static ?string $slug = 'mail';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.manage-mail';
 

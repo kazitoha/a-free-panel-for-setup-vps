@@ -27,7 +27,7 @@ class ScheduledTaskResource extends Resource
 
     protected static ?string $slug = 'scheduler';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 3;
 
     protected static ?string $recordTitleAttribute = 'name';
 

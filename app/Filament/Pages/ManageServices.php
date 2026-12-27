@@ -26,7 +26,7 @@ class ManageServices extends Page
 
     protected static ?string $slug = 'services';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.manage-services';
 

@@ -34,7 +34,7 @@ class ManageBackups extends Page
 
     protected static ?string $slug = 'backups';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 1;
 
     protected string $view = 'filament.pages.manage-backups';
 

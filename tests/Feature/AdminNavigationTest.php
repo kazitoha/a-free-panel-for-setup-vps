@@ -6,13 +6,17 @@ use App\Filament\Pages\FileManager;
 use App\Filament\Pages\Health;
 use App\Filament\Pages\LogViewer;
 use App\Filament\Pages\ManageBackups;
+use App\Filament\Pages\ManageCache;
 use App\Filament\Pages\ManageConfig;
 use App\Filament\Pages\ManageDatabases;
+use App\Filament\Pages\ManageMail;
 use App\Filament\Pages\ManagePhpVersions;
 use App\Filament\Pages\ManagePorts;
+use App\Filament\Pages\ManageServices;
 use App\Filament\Pages\ManageSettings;
 use App\Filament\Pages\ManageUpdates;
 use App\Filament\Pages\SecuritySettings;
+use App\Filament\Pages\SystemSchedules;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
 use App\Filament\Resources\Domains\DomainResource;
 use App\Filament\Resources\Incidents\IncidentResource;
@@ -34,7 +38,7 @@ class AdminNavigationTest extends TestCase
         $groups = Filament::getPanel('admin')->getNavigationGroups();
 
         $this->assertSame(
-            ['Sites', 'Monitoring', 'Maintenance', 'Server', 'Security', 'Settings'],
+            ['Sites', 'Monitoring', 'Server', 'Maintenance', 'Security', 'Settings'],
             array_map(fn ($group): string => $group->getLabel(), array_values($groups)),
         );
 
@@ -51,24 +55,28 @@ class AdminNavigationTest extends TestCase
         $items = [
             SiteResource::class => ['Sites', 1],
             DomainResource::class => ['Sites', 2],
-            IncidentResource::class => ['Sites', 3],
+            ManageMail::class => ['Sites', 3],
             Health::class => ['Monitoring', 1],
-            LogViewer::class => ['Monitoring', 2],
-            ManageUpdates::class => ['Maintenance', 1],
-            ManagePhpVersions::class => ['Maintenance', 2],
-            ManageBackups::class => ['Maintenance', 3],
-            ScheduledTaskResource::class => ['Maintenance', 4],
+            IncidentResource::class => ['Monitoring', 2],
+            LogViewer::class => ['Monitoring', 3],
             ManageDatabases::class => ['Server', 1],
             FileManager::class => ['Server', 2],
-            ManagePorts::class => ['Server', 3],
+            ManageServices::class => ['Server', 3],
             ManageConfig::class => ['Server', 4],
-            ActivityLogResource::class => ['Security', 1],
-            SecuritySettings::class => ['Security', 2],
-            UserResource::class => ['Security', 3],
+            ManagePorts::class => ['Server', 5],
+            SystemSchedules::class => ['Server', 6],
+            ManageCache::class => ['Server', 7],
+            ManageBackups::class => ['Maintenance', 1],
+            ManageUpdates::class => ['Maintenance', 2],
+            ScheduledTaskResource::class => ['Maintenance', 3],
+            ManagePhpVersions::class => ['Maintenance', 4],
+            SecuritySettings::class => ['Security', 1],
+            UserResource::class => ['Security', 2],
+            ActivityLogResource::class => ['Security', 3],
             ManageSettings::class => ['Settings', 1],
         ];
 
-        $allowedGroups = ['Sites', 'Monitoring', 'Maintenance', 'Server', 'Security', 'Settings'];
+        $allowedGroups = ['Sites', 'Monitoring', 'Server', 'Maintenance', 'Security', 'Settings'];
 
         foreach ($items as $item => [$group, $sort]) {
             $this->assertContains($item::getNavigationGroup(), $allowedGroups);

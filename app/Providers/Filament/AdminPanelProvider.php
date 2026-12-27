@@ -9,6 +9,7 @@ use App\Filament\Widgets\ServerStats;
 use App\Filament\Widgets\SiteResponseTrend;
 use App\Filament\Widgets\SitesOverview;
 use App\Http\Middleware\EnforcePanelIpAllowlist;
+use App\Services\PanelGlobalSearchProvider;
 use Filament\Enums\ThemeMode;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -66,10 +67,10 @@ class AdminPanelProvider extends PanelProvider
                     ->collapsible(),
                 NavigationGroup::make('Monitoring')
                     ->collapsible(),
-                NavigationGroup::make('Maintenance')
+                NavigationGroup::make('Server')
                     ->collapsible()
                     ->collapsed(),
-                NavigationGroup::make('Server')
+                NavigationGroup::make('Maintenance')
                     ->collapsible()
                     ->collapsed(),
                 NavigationGroup::make('Security')
@@ -79,6 +80,7 @@ class AdminPanelProvider extends PanelProvider
                     ->collapsible()
                     ->collapsed(),
             ])
+            ->globalSearch(PanelGlobalSearchProvider::class)
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->spa(hasPrefetching: true)

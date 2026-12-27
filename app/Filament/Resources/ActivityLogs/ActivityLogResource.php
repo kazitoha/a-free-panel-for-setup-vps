@@ -27,7 +27,7 @@ class ActivityLogResource extends Resource
 
     protected static ?string $slug = 'activity';
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 3;
 
     public static function table(Table $table): Table
     {

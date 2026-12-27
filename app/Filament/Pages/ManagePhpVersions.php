@@ -38,7 +38,7 @@ class ManagePhpVersions extends Page implements HasTable
 
     protected static ?string $slug = 'php-versions';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 4;
 
     protected string $view = 'filament.pages.manage-php-versions';
 
