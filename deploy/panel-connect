@@ -305,10 +305,30 @@ run_mysql_replica() {
 
     local dump_file="${TMP_DIR}/master-${ts}.sql.gz"
     local err_file="${TMP_DIR}/dump-err"
+    local dump_flag="--source-data=2"
+    local client_version server_version
+    client_version="$(mysqldump --version 2>/dev/null | awk '{print $3}')"
+    client_version="${client_version%%-*}"
+    server_version="$(MYSQL_PWD="$master_password" mysql --protocol=tcp --host="$master_host" --port="$master_port" \
+        --user="$master_user" --get-server-public-key -N -B -e 'SELECT VERSION()' 2>/dev/null | head -1)"
+    server_version="$(printf '%s' "$server_version" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+
+    # MySQL 8.4's mysqldump switched --source-data to SHOW BINARY LOG STATUS,
+    # which an 8.0 source does not understand. The deprecated alias still uses
+    # the old statement, and clients before 8.0.26 only know --master-data.
+    if [[ "$client_version" =~ ^[0-9]+\.[0-9]+ ]] \
+        && dpkg --compare-versions "$client_version" lt "8.0.26" 2>/dev/null; then
+        dump_flag="--master-data=2"
+    elif [[ "$server_version" =~ ^[0-9]+\.[0-9]+ ]] \
+        && dpkg --compare-versions "$client_version" ge "8.4" 2>/dev/null \
+        && dpkg --compare-versions "$server_version" lt "8.4" 2>/dev/null; then
+        dump_flag="--master-data=2"
+    fi
+
     set -o pipefail
     MYSQL_PWD="$master_password" mysqldump --protocol=tcp --host="$master_host" --port="$master_port" --user="$master_user" \
         --get-server-public-key --single-transaction --quick --skip-lock-tables --no-tablespaces \
-        --default-character-set=utf8mb4 --source-data=2 --set-gtid-purged=OFF \
+        --default-character-set=utf8mb4 "$dump_flag" --set-gtid-purged=OFF \
         --databases "${db_list[@]}" 2>"$err_file" | gzip -c > "$dump_file"
     local dump_status=$?
     set +o pipefail

@@ -46,6 +46,12 @@ class SyncthingClient
             'autoAcceptFolders' => false,
         ]);
 
+        if ($this->configContains('/rest/config/devices', 'deviceID', $deviceId)) {
+            $this->request('PUT', '/rest/config/devices/'.rawurlencode($deviceId), $payload);
+
+            return;
+        }
+
         $this->request('POST', '/rest/config/devices', $payload);
     }
 
@@ -60,6 +66,15 @@ class SyncthingClient
 
         if (! is_array($defaults)) {
             throw new ConnectException('Syncthing returned an invalid folder template.');
+        }
+
+        // Go decodes versioning.params as map[string]string; PHP would encode
+        // the empty defaults array as [] instead of {}, which Syncthing
+        // rejects. Force an empty JSON object when present.
+        if (is_array($defaults['versioning'] ?? null)) {
+            $versioning = $defaults['versioning'];
+            $versioning['params'] = (object) ($versioning['params'] ?? []);
+            $defaults['versioning'] = $versioning;
         }
 
         $payload = array_merge($defaults, [
@@ -77,7 +92,30 @@ class SyncthingClient
             ],
         ]);
 
+        if ($this->configContains('/rest/config/folders', 'id', $folderId)) {
+            $this->request('PUT', '/rest/config/folders/'.rawurlencode($folderId), $payload);
+
+            return;
+        }
+
         $this->request('POST', '/rest/config/folders', $payload);
+    }
+
+    private function configContains(string $path, string $key, string $value): bool
+    {
+        $items = $this->request('GET', $path)->json();
+
+        if (! is_array($items)) {
+            return false;
+        }
+
+        foreach ($items as $item) {
+            if (is_array($item) && ($item[$key] ?? null) === $value) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
