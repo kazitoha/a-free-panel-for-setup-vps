@@ -23,6 +23,8 @@
 #
 set -Eeuo pipefail
 
+SCRIPT_PATH="${BASH_SOURCE[0]:-}"
+
 REPO_URL="${PANEL_REPO_URL:-https://github.com/kazitoha/a-free-panel-for-setup-vps.git}"
 BRANCH="${PANEL_BRANCH:-main}"
 DEFAULT_APP_DIR="/var/www/panel"
@@ -162,10 +164,11 @@ EOF
 # --------------------------------------------------------------- helpers ----
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# A piped script is read from stdin, and some web/cloud consoles leave /dev/tty
-# unusable even though it looks readable. Only prompt when stdin is a terminal;
-# pipe installs take the defaults instead of hanging at a prompt.
-on_tty() { [[ -t 0 ]]; }
+# `curl ... | sudo bash` pipes the script into bash, and sudo's use_pty option
+# can make the child's stdin look like a TTY anyway. Require both a real tty
+# and that this script came from a file (downloaded, then `sudo bash install.sh`)
+# before prompting; piped installs take the defaults instead of hanging.
+on_tty() { [[ -n "$SCRIPT_PATH" && -f "$SCRIPT_PATH" && -t 0 ]]; }
 
 apt_update() {
     local attempt
@@ -447,8 +450,8 @@ fi
 APP_DIR="${APP_DIR:-$DEFAULT_APP_DIR}"
 
 # When the script lives inside a checkout, install from it instead of Git.
-if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
-    candidate="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -n "$SCRIPT_PATH" && -f "$SCRIPT_PATH" ]]; then
+    candidate="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
     [[ -f "$candidate/artisan" && -f "$candidate/composer.json" ]] && SRC_DIR="$candidate"
 fi
 
