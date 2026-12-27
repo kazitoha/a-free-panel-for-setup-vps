@@ -51,6 +51,7 @@ ASSUME_YES=0
 NON_INTERACTIVE=0
 RESET_PASSWORD=0
 SKIP_FIREWALL=0
+COMPONENTS_ONLY=0
 UPGRADE=0
 CREATED_ADMIN=0
 SKIP_ADMIN=0
@@ -149,6 +150,7 @@ Usage: bash install.sh [options]
   --mailu-dir <path>       Mailu install directory (default: /mailu)
   --mailu-subnet <cidr>    Docker subnet for Mailu (default: 172.28.90.0/24)
   --reset-password         Reset the password when the admin already exists
+  --components-only        Existing install: run only optional component installs (panel-setup helper)
   --skip-firewall          Do not open web ports in UFW
   --yes, -y                Accept defaults, no prompts (generates a random admin password)
   --non-interactive        Never prompt; missing values must come from flags
@@ -426,6 +428,7 @@ while (( $# )); do
         --mailu-dir)       MAILU_DIR="${2:-}"; shift 2 ;;
         --mailu-subnet)    MAILU_SUBNET="${2:-}"; shift 2 ;;
         --reset-password)  RESET_PASSWORD=1; shift ;;
+        --components-only) COMPONENTS_ONLY=1; shift ;;
         --skip-firewall)   SKIP_FIREWALL=1; shift ;;
         --yes|-y)          ASSUME_YES=1; shift ;;
         --non-interactive) NON_INTERACTIVE=1; shift ;;
@@ -507,6 +510,10 @@ read_disk_gb="$(df -Pk /var 2>/dev/null | awk 'NR==2 {print int($4/1024/1024)}' 
 (( read_mem_mb >= 900 )) || warn "Only ${read_mem_mb} MB RAM; the panel may be tight but can still run."
 (( read_disk_gb >= 2 )) || warn "Only ${read_disk_gb} GB free on /var."
 
+if (( COMPONENTS_ONLY )) && [[ ! -f "$APP_DIR/.env" || ! -f "$APP_DIR/artisan" ]]; then
+    die "--components-only requires an existing panel installation at $APP_DIR."
+fi
+
 if [[ -f "$APP_DIR/.env" && -f "$APP_DIR/artisan" ]]; then
     UPGRADE=1
     EXISTING_APP_URL="$(read_env APP_URL)"
@@ -579,6 +586,10 @@ step "Panel settings"
 if (( UPGRADE )); then
     [[ -z "$DOMAIN" ]] && DOMAIN="$EXISTING_URL_HOST"
     [[ -z "$ADMIN_EMAIL" ]] && ADMIN_EMAIL="$(read_env PANEL_ADMIN_EMAIL)"
+    if [[ "$TIMEZONE" == "UTC" ]]; then
+        existing_timezone="$(read_env APP_TIMEZONE)"
+        [[ -n "$existing_timezone" ]] && TIMEZONE="$existing_timezone"
+    fi
 
     # Preserve the existing scheme/port unless the user explicitly changed it.
     if (( ! NO_TLS_EXPLICIT )) && [[ "$EXISTING_SCHEME" == "http" ]]; then
@@ -772,10 +783,12 @@ fi
 step "Installing base packages"
 
 apt_update || die "Could not refresh apt package lists."
-apt_install \
-    ca-certificates curl git unzip rsync cron procps util-linux sudo iproute2 openssl ufw \
-    gnupg apt-transport-https software-properties-common \
-    || die "Could not install base packages."
+if (( ! COMPONENTS_ONLY )); then
+    apt_install \
+        ca-certificates curl git unzip rsync cron procps util-linux sudo iproute2 openssl ufw \
+        gnupg apt-transport-https software-properties-common \
+        || die "Could not install base packages."
+fi
 
 systemctl enable --now cron >/dev/null 2>&1 || true
 ok "Base tools ready"
@@ -1154,10 +1167,18 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR:-}"' EXIT
 
 install_php
-install_composer
+if (( ! COMPONENTS_ONLY )); then
+    install_composer
+fi
 install_caddy
 
 # ---------------------------------------------------------------- source ----
+if (( COMPONENTS_ONLY )); then
+    [[ -f "$APP_DIR/artisan" && -f "$APP_DIR/.env" ]] \
+        || die "--components-only requires an existing panel installation at $APP_DIR."
+    info "Components-only mode: keeping the existing panel code at $APP_DIR"
+    ok "Code ready"
+else
 step "Fetching the panel code"
 
 source_tarball_url() {
@@ -1278,7 +1299,9 @@ fi
 
 [[ -f "$APP_DIR/artisan" ]] || die "Panel checkout is incomplete: $APP_DIR/artisan is missing."
 ok "Code ready"
+fi
 
+if (( ! COMPONENTS_ONLY )); then
 # Old config/route caches can mask new .env values or new config keys during
 # composer scripts and migrations.
 rm -f "$APP_DIR/bootstrap/cache/config.php" \
@@ -1301,6 +1324,7 @@ for attempt in 1 2 3; do
 done
 (( composer_ok )) || die "Composer install failed after 3 attempts (see $LOG_FILE)."
 ok "Composer dependencies installed"
+fi
 
 # ------------------------------------------------------------------ .env ----
 step "Configuring the environment"
@@ -1437,6 +1461,7 @@ if [[ -z "$(read_env PANEL_BACKUP_RETENTION_DAYS)" ]]; then
 fi
 
 # --------------------------------------------------------------- assets -----
+if (( ! COMPONENTS_ONLY )); then
 step "Building front-end assets"
 
 node_version_ok() {
@@ -1578,8 +1603,10 @@ if assets_stale; then
 else
     ok "Assets are up to date"
 fi
+fi
 
 # ------------------------------------------------------------- permissions --
+if (( ! COMPONENTS_ONLY )); then
 step "Setting permissions"
 
 chown -R root:www-data "$APP_DIR"
@@ -1627,15 +1654,29 @@ if (( ! SKIP_ADMIN )); then
 else
     info "Existing admin kept (pass --reset-password to set a new one)"
 fi
+fi
 
 # ---------------------------------------------------------------- helpers ---
+if (( ! COMPONENTS_ONLY )); then
 step "Installing privileged helpers"
 
-for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect; do
+for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup; do
     [[ -f "$APP_DIR/deploy/$helper" ]] || continue
     install -o root -g root -m 0755 "$APP_DIR/deploy/$helper" "/usr/local/bin/$helper"
     ok "Installed /usr/local/bin/$helper"
 done
+
+# Keep a root-owned copy of this installer for the panel-setup helper. The
+# app directory can be writable by www-data, so executing its copy as root
+# would be unsafe.
+if [[ -f "$APP_DIR/deploy/install.sh" ]]; then
+    install -d -o root -g root -m 0755 /usr/local/lib/panel
+    install -o root -g root -m 0755 "$APP_DIR/deploy/install.sh" /usr/local/lib/panel/panel-install.sh
+    printf 'PANEL_APP_DIR=%s\n' "$APP_DIR" > /etc/panel-setup.conf
+    chown root:root /etc/panel-setup.conf
+    chmod 0644 /etc/panel-setup.conf
+    ok "Installed panel component installer"
+fi
 
 if [[ -f "$APP_DIR/deploy/panel-upgrade.allowlist" && ! -f /etc/panel-upgrade.allowlist ]]; then
     install -o root -g root -m 0644 "$APP_DIR/deploy/panel-upgrade.allowlist" /etc/panel-upgrade.allowlist
@@ -1643,7 +1684,7 @@ if [[ -f "$APP_DIR/deploy/panel-upgrade.allowlist" && ! -f /etc/panel-upgrade.al
     ok "Installed /etc/panel-upgrade.allowlist"
 fi
 
-for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers; do
+for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers; do
     [[ -f "$APP_DIR/deploy/$sudoers" ]] || continue
     if visudo -cf "$APP_DIR/deploy/$sudoers" >/dev/null 2>&1; then
         install -o root -g root -m 0440 "$APP_DIR/deploy/$sudoers" "/etc/sudoers.d/${sudoers%.sudoers}"
@@ -1652,6 +1693,7 @@ for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-se
         warn "Invalid sudoers file skipped: $sudoers"
     fi
 done
+fi
 
 # ------------------------------------------------------- optional components
 mysql_admin() {

@@ -17,6 +17,7 @@ use App\Filament\Pages\ManageServices;
 use App\Filament\Pages\ManageSettings;
 use App\Filament\Pages\ManageUpdates;
 use App\Filament\Pages\SecuritySettings;
+use App\Filament\Pages\Setup;
 use App\Filament\Pages\SystemSchedules;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
 use App\Filament\Resources\Domains\DomainResource;
@@ -60,6 +61,7 @@ class AdminNavigationTest extends TestCase
             Health::class => ['Monitoring', 1],
             IncidentResource::class => ['Monitoring', 2],
             LogViewer::class => ['Monitoring', 3],
+            Setup::class => ['Server', 0],
             ManageDatabases::class => ['Server', 1],
             FileManager::class => ['Server', 2],
             ManageServices::class => ['Server', 3],

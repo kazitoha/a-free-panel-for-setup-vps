@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Livewire\BackgroundQueueIndicator;
 use App\Models\CaddyConfigChange;
+use App\Models\ComponentInstall;
 use App\Models\FirewallRuleChange;
 use App\Models\GoogleDriveBackup;
 use App\Models\PackageUpdate;
@@ -121,12 +122,19 @@ class BackgroundQueueTest extends TestCase
             'status' => 'requested',
         ]);
 
+        ComponentInstall::query()->create([
+            'component' => 'mysql',
+            'requested_by' => 'admin@example.com',
+            'status' => 'requested',
+        ]);
+
         $snapshot = app(BackgroundQueue::class)->snapshot();
         $labels = collect([...$snapshot['running'], ...$snapshot['queued']])->pluck('label')->all();
 
         $this->assertContains('Google Drive backup', $labels);
         $this->assertContains('Firewall Allow 2222/tcp', $labels);
         $this->assertContains('Apply Caddy config', $labels);
+        $this->assertContains('Install MySQL', $labels);
     }
 
     public function test_finished_jobs_leave_the_list_after_the_window(): void

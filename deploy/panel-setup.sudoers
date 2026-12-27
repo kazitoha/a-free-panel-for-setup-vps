@@ -1,0 +1,2 @@
+# The panel may call only the restricted component installer helper.
+www-data ALL=(root) NOPASSWD: /usr/local/bin/panel-setup install mysql, /usr/local/bin/panel-setup install phpmyadmin, /usr/local/bin/panel-setup install powerdns, /usr/local/bin/panel-setup install fail2ban, /usr/local/bin/panel-setup install mailu *

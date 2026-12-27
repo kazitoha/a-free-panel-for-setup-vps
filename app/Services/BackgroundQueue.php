@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\BackupRestore;
 use App\Models\CaddyConfigChange;
+use App\Models\ComponentInstall;
 use App\Models\DomainDeploy;
 use App\Models\FirewallRuleChange;
 use App\Models\GoogleDriveBackup;
@@ -103,6 +104,7 @@ class BackgroundQueue
     {
         $sources = [
             ['model' => PackageUpdate::class, 'type' => 'package', 'label' => fn (Model $row): string => $this->packageLabel((string) $row->getAttribute('package')), 'url' => '/admin/updates'],
+            ['model' => ComponentInstall::class, 'type' => 'setup', 'label' => fn (Model $row): string => $row instanceof ComponentInstall ? $row->label() : 'Component install', 'url' => '/admin/setup'],
             ['model' => GoogleDriveBackup::class, 'type' => 'backup', 'label' => fn (Model $row): string => 'Google Drive backup', 'url' => '/admin/backups'],
             ['model' => FirewallRuleChange::class, 'type' => 'firewall', 'label' => fn (Model $row): string => $this->firewallLabel($row), 'url' => '/admin/ports'],
             ['model' => CaddyConfigChange::class, 'type' => 'caddy', 'label' => fn (Model $row): string => 'Apply Caddy config', 'url' => '/admin/caddy'],

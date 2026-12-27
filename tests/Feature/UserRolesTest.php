@@ -31,6 +31,7 @@ class UserRolesTest extends TestCase
             '/admin/security',
             '/admin/users',
             '/admin/users/create',
+            '/admin/setup',
         ];
     }
 

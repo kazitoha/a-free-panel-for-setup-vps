@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# panel-setup — restricted component installer for the VPS panel.
+#
+# Installed at /usr/local/bin/panel-setup (root-owned, root-writable) and
+# invoked by www-data from the CLI scheduler only:
+#   sudo -n /usr/local/bin/panel-setup install mysql
+#   sudo -n /usr/local/bin/panel-setup install phpmyadmin
+#   sudo -n /usr/local/bin/panel-setup install powerdns
+#   sudo -n /usr/local/bin/panel-setup install fail2ban
+#   sudo -n /usr/local/bin/panel-setup install mailu <mail-hostname> [mail-domain]
+#
+# It only maps those fixed component names to the root-owned copy of the
+# installer's components-only mode; it never accepts arbitrary installer flags.
+# Every call is logged to syslog under the "panel-setup" tag.
+set -u
+
+[ "$(id -u)" -eq 0 ] || {
+    echo "panel-setup must run as root" >&2
+    exit 2
+}
+
+CONFIG_FILE="/etc/panel-setup.conf"
+INSTALLER="/usr/local/lib/panel/panel-install.sh"
+APP_DIR="/var/www/panel"
+
+if [ -r "$CONFIG_FILE" ]; then
+    while IFS='=' read -r key value; do
+        case "$key" in
+            PANEL_APP_DIR) [ -n "$value" ] && APP_DIR="$value" ;;
+        esac
+    done < "$CONFIG_FILE"
+fi
+
+usage() {
+    echo "usage: panel-setup install <mysql|phpmyadmin|powerdns|fail2ban|mailu> [mail-hostname] [mail-domain]" >&2
+    exit 2
+}
+
+fail() {
+    echo "panel-setup: $*" >&2
+    exit "${2:-1}"
+}
+
+is_valid_domain() {
+    [[ "${1:-}" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]] && (( ${#1} <= 253 ))
+}
+
+[ "${1:-}" = "install" ] || usage
+component="${2:-}"
+shift 2 || usage
+
+[ -f "$INSTALLER" ] || fail "component installer is missing: $INSTALLER"
+[ -x "$INSTALLER" ] || fail "component installer is not executable: $INSTALLER"
+
+owner="$(stat -c '%u:%g' "$INSTALLER" 2>/dev/null || true)"
+mode="$(stat -c '%a' "$INSTALLER" 2>/dev/null || true)"
+[ "$owner" = "0:0" ] || fail "component installer must be owned by root:root"
+if [ -n "$mode" ] && (( (8#$mode & 8#022) != 0 )); then
+    fail "component installer must not be writable by group or others"
+fi
+
+args=(--components-only --yes --dir "$APP_DIR")
+
+case "$component" in
+    mysql)
+        args+=(--with-mysql)
+        ;;
+    phpmyadmin)
+        args+=(--with-mysql --with-phpmyadmin)
+        ;;
+    powerdns)
+        args+=(--with-mysql --with-powerdns)
+        ;;
+    fail2ban)
+        args+=(--with-fail2ban)
+        ;;
+    mailu)
+        hostname="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+        domain="$(printf '%s' "${2:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+
+        is_valid_domain "$hostname" || fail "a valid mail hostname is required (for example mail.example.com)"
+        args+=(--with-mailu --mail-hostname "$hostname")
+
+        if [ -n "$domain" ]; then
+            is_valid_domain "$domain" || fail "invalid mail domain: $domain"
+            args+=(--mail-domain "$domain")
+        fi
+        ;;
+    *)
+        fail "unsupported component: $component"
+        ;;
+esac
+
+logger -t panel-setup "install ${component} requested by ${SUDO_USER:-unknown}"
+
+bash "$INSTALLER" "${args[@]}"
+status=$?
+
+if [ "$status" -eq 0 ]; then
+    logger -t panel-setup "install ${component} finished"
+else
+    logger -t panel-setup "install ${component} failed (exit ${status})"
+fi
+
+exit "$status"

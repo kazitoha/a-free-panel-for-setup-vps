@@ -308,4 +308,16 @@ return [
 
     'connect_agent' => (string) env('PANEL_CONNECT_AGENT', '/usr/local/bin/panel-connect'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | First-run Component Installer
+    |--------------------------------------------------------------------------
+    |
+    | Root-owned helper that installs optional components (MySQL, phpMyAdmin,
+    | PowerDNS, fail2ban, Mailu) from the Setup page through the CLI scheduler.
+    |
+    */
+
+    'setup_agent' => (string) env('PANEL_SETUP_AGENT', '/usr/local/bin/panel-setup'),
+
 ];

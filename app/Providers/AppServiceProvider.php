@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Http\Responses\LoginResponse;
 use App\Models\Domain;
 use App\Models\ScheduledTask;
 use App\Models\Site;
@@ -9,6 +10,7 @@ use App\Observers\DomainObserver;
 use App\Observers\ScheduledTaskObserver;
 use App\Observers\SiteObserver;
 use App\Services\ActivityLogger;
+use Filament\Auth\Http\Responses\Contracts\LoginResponse as LoginResponseContract;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
@@ -22,7 +24,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(LoginResponseContract::class, LoginResponse::class);
     }
 
     /**
