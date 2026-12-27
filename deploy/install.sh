@@ -2,15 +2,19 @@
 #
 # panel-install — one-command installer for the VPS Panel.
 #
-# Fresh Ubuntu/Debian server:
+# Fresh Ubuntu/Debian server (auto-detects the public IP, no prompts):
+#   curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash -s -- --yes
+#
+# Interactive (asks for a domain; leave it blank for IP + port mode):
 #   curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash
 #
-# Unattended:
+# Unattended with a domain:
 #   curl -fsSL .../install.sh -o install.sh
 #   sudo bash install.sh --domain panel.example.com --email me@example.com --yes
 #
-# Re-running upgrades the code in place; it never touches an existing .env,
-# admin password or the panel database.
+# Re-running upgrades the code in place; an existing .env, admin password and
+# the panel database are kept. Passing --domain later moves an IP install to
+# HTTPS and updates APP_URL automatically.
 #
 set -Eeuo pipefail
 
@@ -32,7 +36,9 @@ PHP_BIN=""
 TLS=1
 IS_IP=0
 PORT=""
-PORT_SET=0
+PORT_EXPLICIT=0
+DOMAIN_EXPLICIT=0
+NO_TLS_EXPLICIT=0
 ALLOW_FROM=""
 ASSUME_YES=0
 NON_INTERACTIVE=0
@@ -58,6 +64,20 @@ PMA_PASS=""
 PMA_HASH=""
 MYSQL_WEB_USER="panel_web"
 MYSQL_WEB_PASS=""
+EXISTING_APP_URL=""
+EXISTING_SCHEME=""
+EXISTING_URL_HOST=""
+EXISTING_PANEL_PORT=""
+EXISTING_PMA_PORT=""
+EXISTING_PDNS_PORT=""
+PMA_URL=""
+
+export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_MODE=a
+export APT_LISTCHANGES_FRONTEND=none
+export COMPOSER_ALLOW_SUPERUSER=1
+export COMPOSER_MEMORY_LIMIT=-1
+export COMPOSER_PROCESS_TIMEOUT=900
 
 # ---------------------------------------------------------------- output ----
 if [[ -t 1 ]]; then
@@ -81,6 +101,7 @@ Usage: bash install.sh [options]
   --domain <domain>        Panel domain, e.g. panel.example.com
                            (omit it to serve http://<server-ip>:8080 instead)
   --port <port>            Port for IP / --no-tls mode (default: 8080, or 80 with a domain)
+                           Re-running with --domain moves an existing IP install to HTTPS
   --allow-from <ip/cidr>   When UFW is active, only allow this source IP to reach the panel
   --email <email>          Let's Encrypt / ACME contact email
   --admin-email <email>    First admin login (default: admin@<domain>)
@@ -102,11 +123,11 @@ Usage: bash install.sh [options]
   --no-fail2ban            Do not install fail2ban
   --reset-password         Reset the password when the admin already exists
   --skip-firewall          Do not open web ports in UFW
-  --yes, -y                Accept defaults, no prompts
+  --yes, -y                Accept defaults, no prompts (generates a random admin password)
   --non-interactive        Never prompt; missing values must come from flags
   --help, -h               Show this help
 
-Environment: PANEL_REPO_URL, PANEL_BRANCH.
+Environment: PANEL_REPO_URL, PANEL_BRANCH, PANEL_PUBLIC_IP (override IP detection).
 EOF
 }
 
@@ -114,6 +135,103 @@ EOF
 have() { command -v "$1" >/dev/null 2>&1; }
 
 on_tty() { [[ -r /dev/tty ]]; }
+
+apt_update() {
+    local attempt
+    for attempt in 1 2 3; do
+        if apt-get -o DPkg::Lock::Timeout=120 update -qq; then
+            return 0
+        fi
+        warn "apt-get update failed (attempt ${attempt}/3)"
+        sleep "$((attempt * 2))" || true
+    done
+
+    return 1
+}
+
+apt_install() {
+    local attempt
+    for attempt in 1 2 3; do
+        if apt-get -o DPkg::Lock::Timeout=120 \
+            -o Dpkg::Options::=--force-confdef \
+            -o Dpkg::Options::=--force-confold \
+            install -y -qq "$@" >/dev/null; then
+            return 0
+        fi
+        warn "apt-get install failed (attempt ${attempt}/3): $*"
+        dpkg --configure -a >/dev/null 2>&1 || true
+        sleep "$((attempt * 2))" || true
+    done
+
+    return 1
+}
+
+curl_retry() {
+    curl -fsSL --retry 3 --retry-delay 2 --retry-connrefused --connect-timeout 15 "$@"
+}
+
+port_busy() {
+    local port="$1"
+    ss -ltnH 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${port}$"
+}
+
+port_busy_by_caddy() {
+    local port="$1"
+    ss -ltnpH 2>/dev/null | awk -v port="${port}" '$4 ~ ("[:.]" port "$")' | grep -q 'caddy'
+}
+
+port_available_for_upgrade() {
+    local port="$1" existing="${2:-}"
+
+    if ! port_busy "$port"; then
+        return 0
+    fi
+
+    if [[ -n "$existing" && "$port" == "$existing" ]] \
+        && (( UPGRADE )) \
+        && systemctl is-active --quiet caddy 2>/dev/null \
+        && port_busy_by_caddy "$port"; then
+        return 0
+    fi
+
+    return 1
+}
+
+pick_free_port() {
+    local start="$1" end="$2" skip1="${3:-}" skip2="${4:-}" candidate
+
+    for candidate in $(seq "$start" "$end"); do
+        [[ -n "$skip1" && "$candidate" == "$skip1" ]] && continue
+        [[ -n "$skip2" && "$candidate" == "$skip2" ]] && continue
+        if ! port_busy "$candidate"; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+url_host() {
+    local url="$1"
+    if [[ "$url" =~ ^[a-zA-Z]+://(\[[^]]+\]|[^/:]+) ]]; then
+        printf '%s' "${BASH_REMATCH[1]}"
+    fi
+}
+
+url_port() {
+    local url="$1"
+    if [[ "$url" =~ ^[a-zA-Z]+://(\[[^]]+\]|[^/:]+):([0-9]{1,5})(/|$) ]]; then
+        printf '%s' "${BASH_REMATCH[2]}"
+    fi
+}
+
+url_scheme() {
+    local url="$1"
+    if [[ "$url" =~ ^([a-zA-Z]+):// ]]; then
+        printf '%s' "${BASH_REMATCH[1],,}"
+    fi
+}
 
 ask() {
     local prompt="$1" default="${2:-}" reply=""
@@ -131,7 +249,7 @@ ask() {
 ask_secret() {
     local prompt="$1" reply=""
 
-    if (( NON_INTERACTIVE )) || ! on_tty; then
+    if (( ASSUME_YES || NON_INTERACTIVE )) || ! on_tty; then
         return 0
     fi
 
@@ -156,6 +274,30 @@ confirm() {
 valid_domain()  { [[ "$1" =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$ ]]; }
 valid_email()   { [[ "$1" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; }
 valid_timezone(){ [[ -f "/usr/share/zoneinfo/$1" ]]; }
+
+default_domain_base() {
+    local domain="$1"
+    local IFS=.
+    local -a labels=()
+    read -r -a labels <<< "$domain"
+    local count=${#labels[@]}
+
+    if (( count < 2 )); then
+        printf '%s' "$domain"
+        return 0
+    fi
+
+    if (( count >= 3 )); then
+        case "${labels[count - 2]}" in
+            co|com|net|org|gov|ac|edu)
+                printf '%s.%s.%s' "${labels[count - 3]}" "${labels[count - 2]}" "${labels[count - 1]}"
+                return 0
+                ;;
+        esac
+    fi
+
+    printf '%s.%s' "${labels[count - 2]}" "${labels[count - 1]}"
+}
 
 random_password() {
     if have openssl; then
@@ -185,8 +327,6 @@ set_env() {
     fi
 }
 
-port_busy() { ss -ltnH 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1$"; }
-
 save_credentials() {
     local file="$1"; shift
     {
@@ -202,8 +342,8 @@ run_as_www() { ( cd "$APP_DIR" && sudo -u www-data "$PHP_BIN" artisan "$@" ); }
 # --------------------------------------------------------------- options ----
 while (( $# )); do
     case "$1" in
-        --domain)          DOMAIN="${2:-}"; shift 2 ;;
-        --port)            PORT="${2:-}"; PORT_SET=1; shift 2 ;;
+        --domain)          DOMAIN="${2:-}"; DOMAIN_EXPLICIT=1; shift 2 ;;
+        --port)            PORT="${2:-}"; PORT_EXPLICIT=1; shift 2 ;;
         --allow-from)      ALLOW_FROM="${2:-}"; shift 2 ;;
         --email)           ACME_EMAIL="${2:-}"; shift 2 ;;
         --admin-email)     ADMIN_EMAIL="${2:-}"; shift 2 ;;
@@ -213,7 +353,7 @@ while (( $# )); do
         --dir)             APP_DIR="${2:-}"; shift 2 ;;
         --php)             PHP_VER="${2:-}"; shift 2 ;;
         --branch)          BRANCH="${2:-}"; shift 2 ;;
-        --no-tls)          TLS=0; shift ;;
+        --no-tls)          TLS=0; NO_TLS_EXPLICIT=1; shift ;;
         --with-mysql)      OPT_MYSQL=1; shift ;;
         --no-mysql)        OPT_MYSQL=0; shift ;;
         --with-phpmyadmin) OPT_PHPMYADMIN=1; shift ;;
@@ -241,7 +381,8 @@ chmod 600 "$LOG_FILE"
 exec > >(tee -a "$LOG_FILE") 2>&1
 
 if ! have curl; then
-    apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
+    apt_update || die "Could not refresh apt package lists."
+    apt_install curl ca-certificates || die "Could not install curl."
 fi
 
 APP_DIR="${APP_DIR:-$DEFAULT_APP_DIR}"
@@ -276,18 +417,45 @@ case "$ARCH" in
     *) warn "Untested architecture: $ARCH" ;;
 esac
 
-PUBLIC_IP="$(curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || true)"
-[[ -n "$PUBLIC_IP" ]] || PUBLIC_IP="$(curl -4 -fsS --max-time 8 https://ifconfig.me 2>/dev/null || true)"
-[[ -n "$PUBLIC_IP" ]] && ok "Public IP: $PUBLIC_IP"
+PUBLIC_IP="${PANEL_PUBLIC_IP:-}"
+if [[ -z "$PUBLIC_IP" ]]; then
+    for ip_service in \
+        https://api.ipify.org \
+        https://ipv4.icanhazip.com \
+        https://ifconfig.me/ip \
+        https://ifconfig.co/ip; do
+        candidate_ip="$(curl -4 -fsS --max-time 6 --retry 1 --retry-delay 1 "$ip_service" 2>/dev/null | tr -d '[:space:]' || true)"
+        if [[ "$candidate_ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+            PUBLIC_IP="$candidate_ip"
+            break
+        fi
+    done
+fi
+if [[ -z "$PUBLIC_IP" ]]; then
+    PUBLIC_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") { print $(i+1); exit }}' || true)"
+fi
+if [[ -n "$PUBLIC_IP" ]]; then
+    ok "Public IP: $PUBLIC_IP"
+else
+    warn "Could not detect the public IP; pass --domain or set PANEL_PUBLIC_IP."
+fi
 
 read_mem_mb="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
 read_disk_gb="$(df -Pk /var 2>/dev/null | awk 'NR==2 {print int($4/1024/1024)}' || echo 0)"
 (( read_mem_mb >= 900 )) || warn "Only ${read_mem_mb} MB RAM; the panel may be tight but can still run."
 (( read_disk_gb >= 2 )) || warn "Only ${read_disk_gb} GB free on /var."
 
-if [[ -f "$APP_DIR/.env" ]]; then
+if [[ -f "$APP_DIR/.env" && -f "$APP_DIR/artisan" ]]; then
     UPGRADE=1
+    EXISTING_APP_URL="$(read_env APP_URL)"
+    EXISTING_SCHEME="$(url_scheme "$EXISTING_APP_URL")"
+    EXISTING_URL_HOST="$(url_host "$EXISTING_APP_URL")"
+    EXISTING_PANEL_PORT="$(url_port "$EXISTING_APP_URL")"
+    EXISTING_PMA_PORT="$(url_port "$(read_env PHPMYADMIN_URL)")"
+    EXISTING_PDNS_PORT="$(url_port "$(read_env PDNS_API_URL)")"
     ok "Existing installation found; upgrade mode (existing .env and database are kept)"
+elif [[ -f "$APP_DIR/.env" ]]; then
+    warn "$APP_DIR has an .env but no artisan file; it will be backed up before installing."
 fi
 
 # Optional components: on by default for fresh installs, untouched on upgrades
@@ -319,15 +487,37 @@ else
     WITH_POWERDNS="${OPT_POWERDNS:-1}"
 fi
 
-# phpMyAdmin cannot work without a MySQL server.
-(( WITH_PHPMYADMIN )) && WITH_MYSQL=1
+# phpMyAdmin cannot work without a MySQL server. Respect an explicit
+# --no-mysql instead of silently turning MySQL back on.
+if (( WITH_PHPMYADMIN )) && (( ! WITH_MYSQL )); then
+    if [[ "${OPT_MYSQL:-}" == "0" ]]; then
+        warn "phpMyAdmin requires MySQL; disabling phpMyAdmin because --no-mysql was given."
+        WITH_PHPMYADMIN=0
+    else
+        WITH_MYSQL=1
+    fi
+fi
 
 # ---------------------------------------------------------------- inputs ----
 step "Panel settings"
 
 if (( UPGRADE )); then
-    [[ -z "$DOMAIN" ]] && DOMAIN="$(sed -n 's|^APP_URL=https\?://\([^/]*\).*|\1|p' "$APP_DIR/.env" | head -1)"
-    [[ -z "$ADMIN_EMAIL" ]] && ADMIN_EMAIL="$(sed -n 's|^PANEL_ADMIN_EMAIL=||p' "$APP_DIR/.env" | head -1)"
+    [[ -z "$DOMAIN" ]] && DOMAIN="$EXISTING_URL_HOST"
+    [[ -z "$ADMIN_EMAIL" ]] && ADMIN_EMAIL="$(read_env PANEL_ADMIN_EMAIL)"
+
+    # Preserve the existing scheme/port unless the user explicitly changed it.
+    if (( ! NO_TLS_EXPLICIT )) && [[ "$EXISTING_SCHEME" == "http" ]]; then
+        if (( DOMAIN_EXPLICIT )) && [[ -n "$DOMAIN" && "$DOMAIN" != "$EXISTING_URL_HOST" ]]; then
+            # Moving an existing plain-HTTP/IP install to a real domain
+            # enables TLS unless --no-tls was also passed.
+            TLS=1
+        else
+            TLS=0
+        fi
+    fi
+    if (( ! TLS )) && [[ -z "$PORT" && -n "$EXISTING_PANEL_PORT" ]]; then
+        PORT="$EXISTING_PANEL_PORT"
+    fi
 fi
 
 if [[ -z "$DOMAIN" ]]; then
@@ -338,7 +528,7 @@ fi
 if [[ "$DOMAIN" =~ ^([^:]+):([0-9]{1,5})$ ]]; then
     DOMAIN="${BASH_REMATCH[1]}"
     PORT="${BASH_REMATCH[2]}"
-    PORT_SET=1
+    PORT_EXPLICIT=1
 fi
 
 # No domain, or a bare IP: serve over plain HTTP on a port.
@@ -347,7 +537,7 @@ if [[ -z "$DOMAIN" ]]; then
         PUBLIC_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") { print $(i+1); exit }}')"
     fi
 
-    [[ -n "$PUBLIC_IP" ]] || die "Could not detect the server IP. Pass --domain panel.example.com."
+    [[ -n "$PUBLIC_IP" ]] || die "Could not detect the server IP. Pass --domain panel.example.com or set PANEL_PUBLIC_IP."
 
     DOMAIN="$PUBLIC_IP"
     IS_IP=1
@@ -361,6 +551,12 @@ elif [[ "$DOMAIN" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
     info "IP address given: the panel will run at http://${DOMAIN}:${PORT} (plain HTTP)"
 elif [[ "$DOMAIN" == *:* ]]; then
     die "IPv6 addresses are not supported yet. Use an IPv4 address or a domain."
+fi
+
+if [[ -n "$PORT" ]]; then
+    if ! [[ "$PORT" =~ ^[0-9]{1,5}$ ]] || (( PORT < 1 || PORT > 65535 )); then
+        die "Invalid port: $PORT"
+    fi
 fi
 
 if (( TLS )) && [[ -n "$PORT" ]]; then
@@ -417,14 +613,6 @@ else
 fi
 
 valid_timezone "$TIMEZONE" || die "Unknown timezone: $TIMEZONE"
-if (( TLS )); then
-    ok "URL:    https://${DOMAIN}/admin (TLS enabled)"
-elif [[ -n "$PORT" ]]; then
-    ok "URL:    http://${DOMAIN}:${PORT}/admin (plain HTTP, no domain)"
-else
-    ok "URL:    http://${DOMAIN}/admin (plain HTTP)"
-fi
-(( SKIP_ADMIN )) || ok "Admin:  $ADMIN_EMAIL"
 
 # DNS preflight (warning only; DNS may still be propagating).
 if (( TLS )) && [[ -n "$PUBLIC_IP" ]]; then
@@ -443,33 +631,95 @@ fi
 # ------------------------------------------------------------ web server ----
 step "Web server"
 
-if have nginx || have apache2; then
-    if have caddy; then
-        warn "nginx/apache is also installed; Caddy will use 80/443."
-    else
-        die "nginx/apache is installed and holds port 80/443. Remove it (or stop it) and re-run."
-    fi
-fi
-
-if have ss; then
-    listeners="$(ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E ':(80|443)$' || true)"
-    if [[ -n "$listeners" ]] && ! have caddy; then
-        die "Ports 80/443 are already in use: $(echo "$listeners" | tr '\n' ' ')"
+# Only ports 80/443 matter in TLS mode or when a domain is served on port 80.
+# IP + port installs can coexist with nginx/apache on 80/443.
+if (( TLS )) || [[ -z "$PORT" ]]; then
+    if { have nginx && systemctl is-active --quiet nginx 2>/dev/null; } \
+        || { have apache2 && systemctl is-active --quiet apache2 2>/dev/null; }; then
+        warn "nginx/apache is active; Caddy needs ports 80/443. Stop it if Caddy cannot bind."
     fi
 fi
 
 # ------------------------------------------------------------- packages -----
 step "Installing base packages"
 
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq \
+apt_update || die "Could not refresh apt package lists."
+apt_install \
     ca-certificates curl git unzip rsync cron procps util-linux sudo iproute2 openssl ufw \
     gnupg apt-transport-https software-properties-common \
-    >/dev/null
+    || die "Could not install base packages."
 
 systemctl enable --now cron >/dev/null 2>&1 || true
 ok "Base tools ready"
+
+if (( TLS )) || [[ -z "$PORT" ]]; then
+    if (( TLS )); then
+        required_ports="80 443"
+        label="Ports 80/443"
+    else
+        required_ports="80"
+        label="Port 80"
+    fi
+    for required_port in $required_ports; do
+        if port_busy "$required_port" && ! port_busy_by_caddy "$required_port"; then
+            die "${label} already in use by another service (port ${required_port}). Stop it or use IP + port mode."
+        fi
+    done
+fi
+
+# ---------------------------------------------------------- port selection --
+step "Selecting ports"
+
+if [[ -n "$PORT" ]]; then
+    if ! port_available_for_upgrade "$PORT" "$EXISTING_PANEL_PORT"; then
+        if (( PORT_EXPLICIT )); then
+            die "Port ${PORT} is already in use."
+        fi
+
+        busy_port="$PORT"
+        PORT="$(pick_free_port 8080 8099 || true)"
+        [[ -n "$PORT" ]] || die "No free port found around ${busy_port}."
+        info "Port ${busy_port} is busy — using ${PORT} instead"
+    fi
+fi
+
+if (( WITH_PHPMYADMIN )) && (( ! TLS )); then
+    panel_port_effective="${PORT:-80}"
+
+    if (( ! PMA_PORT_SET )) && [[ -n "$EXISTING_PMA_PORT" ]]; then
+        PMA_PORT="$EXISTING_PMA_PORT"
+    fi
+
+    if ! [[ "$PMA_PORT" =~ ^[0-9]{1,5}$ ]] || (( PMA_PORT < 1 || PMA_PORT > 65535 )); then
+        die "Invalid --phpmyadmin-port: $PMA_PORT"
+    fi
+
+    if [[ "$PMA_PORT" == "$panel_port_effective" ]]; then
+        if (( PMA_PORT_SET )); then
+            die "phpMyAdmin port must differ from the panel port (${panel_port_effective})."
+        fi
+        PMA_PORT="$(pick_free_port 8081 8100 "$panel_port_effective" || true)"
+        [[ -n "$PMA_PORT" ]] || die "No free port found for phpMyAdmin."
+    elif ! port_available_for_upgrade "$PMA_PORT" "$EXISTING_PMA_PORT"; then
+        if (( PMA_PORT_SET )); then
+            die "Port ${PMA_PORT} is already in use for phpMyAdmin."
+        fi
+
+        busy_pma="$PMA_PORT"
+        PMA_PORT="$(pick_free_port 8081 8100 "$panel_port_effective" || true)"
+        [[ -n "$PMA_PORT" ]] || die "No free port found for phpMyAdmin."
+        info "Port ${busy_pma} is busy — phpMyAdmin uses ${PMA_PORT}"
+    fi
+fi
+
+if (( TLS )); then
+    ok "URL:    https://${DOMAIN}/admin (TLS enabled)"
+elif [[ -n "$PORT" ]]; then
+    ok "URL:    http://${DOMAIN}:${PORT}/admin (plain HTTP, no domain)"
+else
+    ok "URL:    http://${DOMAIN}/admin (plain HTTP)"
+fi
+(( SKIP_ADMIN )) || ok "Admin:  $ADMIN_EMAIL"
 
 add_php_repository() {
     info "Adding the deb.sury.org PHP repository"
@@ -479,17 +729,17 @@ add_php_repository() {
     local codename="${VERSION_CODENAME:-}"
     [[ -n "$codename" ]] || die "Cannot detect the OS codename."
 
-    if ! curl -fsSL https://packages.sury.org/debsuryorg-archive-keyring.deb \
+    if ! curl_retry https://packages.sury.org/debsuryorg-archive-keyring.deb \
         -o "$TMP_DIR/debsuryorg-archive-keyring.deb"; then
         rm -f "$TMP_DIR/debsuryorg-archive-keyring.deb"
         warn "Could not download the PHP repository keyring"
-        return
+        return 1
     fi
 
     if ! dpkg -i "$TMP_DIR/debsuryorg-archive-keyring.deb" >/dev/null 2>&1; then
         rm -f "$TMP_DIR/debsuryorg-archive-keyring.deb"
         warn "Could not install the PHP repository keyring"
-        return
+        return 1
     fi
     rm -f "$TMP_DIR/debsuryorg-archive-keyring.deb"
 
@@ -498,6 +748,7 @@ add_php_repository() {
         /etc/apt/sources.list.d/sury-php.list \
         /etc/apt/sources.list.d/ondrej-ubuntu-php.list \
         /etc/apt/sources.list.d/ondrej-ubuntu-php.sources
+    mkdir -p /etc/apt/sources.list.d
     cat > /etc/apt/sources.list.d/php.sources <<EOF
 Types: deb
 URIs: https://packages.sury.org/php/
@@ -509,6 +760,10 @@ EOF
 
 php_series_available() {
     apt-cache show "php${1}-cli" >/dev/null 2>&1
+}
+
+php_fpm_available() {
+    apt-cache show "php${1}-fpm" >/dev/null 2>&1
 }
 
 preferred_php_series() {
@@ -542,14 +797,19 @@ latest_php_series() {
 }
 
 refresh_php_repository() {
-    add_php_repository
+    if ! add_php_repository; then
+        warn "PHP repository setup failed; trying the distribution packages."
+        return 0
+    fi
 
-    if ! apt-get update -qq; then
+    if ! apt_update; then
         warn "Could not refresh the PHP repository; falling back to distribution packages"
         rm -f /etc/apt/sources.list.d/php.sources /etc/apt/sources.list.d/php.list
-        apt-get update -qq
+        apt_update || die "Could not refresh apt package lists."
     fi
 }
+
+php_pkg_installed() { dpkg -s "$1" >/dev/null 2>&1; }
 
 install_php() {
     step "Installing PHP"
@@ -561,8 +821,8 @@ install_php() {
 
     if [[ -z "$PHP_VER" ]] && have php; then
         local v
-        v="$(php -r 'echo PHP_VERSION;')"
-        if dpkg --compare-versions "$v" ge "8.3"; then
+        v="$(php -r 'echo PHP_VERSION;' 2>/dev/null || echo 0)"
+        if dpkg --compare-versions "$v" ge "8.3" 2>/dev/null; then
             PHP_VER="${v%.*}"
         fi
     fi
@@ -573,7 +833,8 @@ install_php() {
     fi
 
     # Explicit --php series, or nothing suitable locally: add deb.sury.org.
-    if [[ -z "$PHP_VER" ]] || { ! have "php${PHP_VER}" && ! php_series_available "$PHP_VER"; }; then
+    if [[ -z "$PHP_VER" ]] || { { ! php_pkg_installed "php${PHP_VER}-cli" || ! php_pkg_installed "php${PHP_VER}-fpm"; } \
+        && { ! php_series_available "$PHP_VER" || ! php_fpm_available "$PHP_VER"; }; }; then
         refresh_php_repository
     fi
 
@@ -586,44 +847,84 @@ install_php() {
         PHP_VER="$(latest_php_series || true)"
     fi
 
-    [[ -n "$PHP_VER" ]] || die "PHP 8.3+ is not available from apt."
-
-    if ! have "php${PHP_VER}"; then
-        info "Installing php${PHP_VER} and extensions"
-        apt-get install -y -qq "php${PHP_VER}-cli" "php${PHP_VER}-fpm" >/dev/null
+    # If the added repository does not carry a PHP 8.3+ package for this OS,
+    # fall back to the distribution repositories instead of failing outright.
+    if [[ -z "$PHP_VER" && -f /etc/apt/sources.list.d/php.sources ]]; then
+        warn "No PHP 8.3+ package in the added repository; trying distribution packages."
+        rm -f /etc/apt/sources.list.d/php.sources /etc/apt/sources.list.d/php.list
+        apt_update || die "Could not refresh distribution package lists."
+        PHP_VER="$(preferred_php_series || latest_php_series || true)"
     fi
 
+    [[ -n "$PHP_VER" ]] || die "PHP 8.3+ is not available from apt."
+
+    if ! php_pkg_installed "php${PHP_VER}-cli" || ! php_pkg_installed "php${PHP_VER}-fpm"; then
+        info "Installing php${PHP_VER} CLI and FPM"
+        apt_install "php${PHP_VER}-cli" "php${PHP_VER}-fpm" || die "Could not install php${PHP_VER} CLI/FPM."
+    fi
+
+    local php_bin="/usr/bin/php${PHP_VER}"
+    if [[ ! -x "$php_bin" ]]; then
+        php_bin="$(command -v "php${PHP_VER}" || true)"
+    fi
+    [[ -n "$php_bin" && -x "$php_bin" ]] || die "PHP binary not found: php${PHP_VER}"
+
+    local missing=() ext
     for ext in mbstring xml curl zip sqlite3 mysql intl bcmath gd; do
-        if ! "php${PHP_VER}" -m | grep -qi "^${ext}$"; then
-            apt-get install -y -qq "php${PHP_VER}-${ext}" >/dev/null 2>&1 || warn "Could not install php${PHP_VER}-${ext}"
+        if ! "$php_bin" -m 2>/dev/null | grep -qi "^${ext}$"; then
+            if apt-cache show "php${PHP_VER}-${ext}" >/dev/null 2>&1; then
+                missing+=("php${PHP_VER}-${ext}")
+            fi
         fi
     done
 
-    PHP_BIN="/usr/bin/php${PHP_VER}"
-    [[ -x "$PHP_BIN" ]] || die "PHP binary not found: $PHP_BIN"
+    if (( ${#missing[@]} )); then
+        info "Installing PHP extensions: ${missing[*]}"
+        apt_install "${missing[@]}" || warn "Some PHP extensions could not be installed; verifying required modules."
+    fi
 
+    PHP_BIN="$php_bin"
+    local mod
     for mod in mbstring xml curl pdo_sqlite pdo_mysql zip; do
         "$PHP_BIN" -m | grep -qi "^${mod}$" || die "Required PHP module missing: ${mod}"
     done
 
-    systemctl enable --now "php${PHP_VER}-fpm" >/dev/null 2>&1 || true
+    systemctl enable "php${PHP_VER}-fpm" >/dev/null 2>&1 || true
+    systemctl start "php${PHP_VER}-fpm" >/dev/null 2>&1 || warn "PHP-FPM did not start yet; it will be restarted after configuration."
     ok "PHP ${PHP_VER} ($PHP_BIN)"
 }
 
+composer_ready() {
+    have composer && composer --version 2>/dev/null | grep -qE 'Composer version 2\.'
+}
+
 install_composer() {
-    if have composer; then
+    if composer_ready; then
         ok "Composer already installed ($(composer --version 2>/dev/null | awk '{print $3}'))"
         return
     fi
 
     step "Installing Composer"
-    local sig
-    sig="$(curl -fsS https://composer.github.io/installer.sig)"
-    curl -fsS https://getcomposer.org/installer -o "$TMP_DIR/composer-setup.php"
-    "$PHP_BIN" -r "if (hash_file('sha384', '$TMP_DIR/composer-setup.php') !== '$sig') { fwrite(STDERR, 'Composer signature mismatch'.PHP_EOL); exit(1); }"
-    "$PHP_BIN" "$TMP_DIR/composer-setup.php" --install-dir=/usr/local/bin --filename=composer --quiet
+    local attempt sig installed=0
+    for attempt in 1 2 3; do
+        sig="$(curl_retry https://composer.github.io/installer.sig 2>/dev/null || true)"
+        if [[ -n "$sig" ]] \
+            && curl_retry https://getcomposer.org/installer -o "$TMP_DIR/composer-setup.php" \
+            && "$PHP_BIN" -r "if (hash_file('sha384', '$TMP_DIR/composer-setup.php') !== '$sig') { fwrite(STDERR, 'Composer signature mismatch'.PHP_EOL); exit(1); }" \
+            && "$PHP_BIN" "$TMP_DIR/composer-setup.php" --install-dir=/usr/local/bin --filename=composer --quiet; then
+            installed=1
+            break
+        fi
+        warn "Composer installation failed (attempt ${attempt}/3)"
+        rm -f "$TMP_DIR/composer-setup.php"
+        sleep "$((attempt * 2))" || true
+    done
     rm -f "$TMP_DIR/composer-setup.php"
-    ok "Composer installed"
+    hash -r 2>/dev/null || true
+    if (( ! installed )) || ! composer_ready; then
+        die "Could not install Composer."
+    fi
+    ok "Composer installed ($(composer --version 2>/dev/null | awk '{print $3}'))"
 }
 
 install_caddy() {
@@ -631,12 +932,22 @@ install_caddy() {
         ok "Caddy already installed ($(caddy version 2>/dev/null | head -1))"
     else
         step "Installing Caddy"
-        curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
-            | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-        curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
-            > /etc/apt/sources.list.d/caddy-stable.list
-        apt-get update -qq
-        apt-get install -y -qq caddy >/dev/null
+        local attempt installed=0
+        mkdir -p /usr/share/keyrings /etc/apt/sources.list.d
+        for attempt in 1 2 3; do
+            if curl_retry https://dl.cloudsmith.io/public/caddy/stable/gpg.key -o "$TMP_DIR/caddy.key" \
+                && gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg < "$TMP_DIR/caddy.key" \
+                && curl_retry https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt -o /etc/apt/sources.list.d/caddy-stable.list \
+                && apt_update \
+                && apt_install caddy; then
+                installed=1
+                break
+            fi
+            warn "Caddy installation failed (attempt ${attempt}/3)"
+            sleep "$((attempt * 2))" || true
+        done
+        rm -f "$TMP_DIR/caddy.key"
+        (( installed )) || die "Could not install Caddy."
         systemctl enable --now caddy >/dev/null 2>&1 || true
         ok "Caddy installed"
     fi
@@ -649,7 +960,7 @@ install_caddy() {
 }
 
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+trap 'rm -rf "${TMP_DIR:-}"' EXIT
 
 install_php
 install_composer
@@ -658,59 +969,185 @@ install_caddy
 # ---------------------------------------------------------------- source ----
 step "Fetching the panel code"
 
+source_tarball_url() {
+    local slug="${REPO_URL#https://github.com/}"
+    slug="${slug%.git}"
+
+    if [[ "$REPO_URL" == https://github.com/* && "$slug" == */* && "$slug" != */*/* ]]; then
+        printf 'https://codeload.github.com/%s/tar.gz/refs/heads/%s' "$slug" "$BRANCH"
+    fi
+}
+
+fetch_source_into() {
+    local dest="$1" attempt tarball
+
+    mkdir -p "$(dirname "$dest")"
+    rm -rf "$dest"
+
+    for attempt in 1 2 3; do
+        if git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$dest" >/dev/null 2>&1; then
+            return 0
+        fi
+        warn "git clone failed (attempt ${attempt}/3)"
+        rm -rf "$dest"
+        sleep "$((attempt * 3))" || true
+    done
+
+    tarball="$(source_tarball_url || true)"
+    if [[ -n "$tarball" ]]; then
+        info "Falling back to the GitHub source archive"
+        mkdir -p "$dest"
+        if curl_retry "$tarball" -o "$TMP_DIR/panel-source.tar.gz" \
+            && tar -xzf "$TMP_DIR/panel-source.tar.gz" --strip-components=1 -C "$dest"; then
+            rm -f "$TMP_DIR/panel-source.tar.gz"
+            return 0
+        fi
+        rm -rf "$dest" "$TMP_DIR/panel-source.tar.gz"
+    fi
+
+    return 1
+}
+
+sync_source_tree() {
+    local source="$1"
+
+    # Keep server-only state and installed dependency/build directories. Do
+    # not use --delete: files placed in public/ by the operator (verification
+    # HTML, uploads) must survive an upgrade.
+    rsync -a \
+        --exclude '/.git/' \
+        --exclude '/.env' \
+        --exclude '/.env.backup' \
+        --exclude '/.env.production' \
+        --exclude '/database/*.sqlite*' \
+        --exclude '/storage/' \
+        --exclude '/public/build/' \
+        --exclude '/public/storage' \
+        --exclude '/vendor/' \
+        --exclude '/node_modules/' \
+        "$source/" "$APP_DIR/"
+}
+
 if [[ -n "$SRC_DIR" ]]; then
     if [[ "$SRC_DIR" == "$APP_DIR" ]]; then
         info "Using the current checkout at $APP_DIR"
     else
-        [[ -d "$APP_DIR" ]] || mkdir -p "$APP_DIR"
+        mkdir -p "$APP_DIR"
         info "Copying $SRC_DIR → $APP_DIR"
         rsync -a \
-            --exclude '.git' --exclude 'vendor' --exclude 'node_modules' \
-            --exclude '.env' --exclude 'database/*.sqlite*' \
-            --exclude 'public/build' --exclude 'storage/logs/*' \
+            --exclude '/.git/' \
+            --exclude '/.env' \
+            --exclude '/.env.backup' \
+            --exclude '/.env.production' \
+            --exclude '/database/*.sqlite*' \
+            --exclude '/storage/' \
+            --exclude '/public/build/' \
+            --exclude '/public/storage' \
+            --exclude '/vendor/' \
+            --exclude '/node_modules/' \
             "$SRC_DIR/" "$APP_DIR/"
     fi
 elif [[ -d "$APP_DIR/.git" ]]; then
     info "Updating $APP_DIR from origin/$BRANCH"
-    git -C "$APP_DIR" remote set-url origin "$REPO_URL"
-    git -C "$APP_DIR" fetch --depth 1 origin "$BRANCH"
-    git -C "$APP_DIR" reset --hard "origin/$BRANCH"
-elif [[ -f "$APP_DIR/.env" ]]; then
-    die "$APP_DIR has an .env but no .git checkout; refusing to overwrite it. Move it away or use --dir."
+    git -C "$APP_DIR" remote set-url origin "$REPO_URL" >/dev/null 2>&1 || true
+    git_ok=0
+    for attempt in 1 2 3; do
+        if git -C "$APP_DIR" fetch --depth 1 origin "$BRANCH"; then
+            git_ok=1
+            break
+        fi
+        warn "git fetch failed (attempt ${attempt}/3)"
+        sleep "$((attempt * 3))" || true
+    done
+    if (( git_ok )); then
+        git -C "$APP_DIR" reset --hard "origin/$BRANCH" || die "Could not reset $APP_DIR to origin/$BRANCH."
+    else
+        warn "git fetch failed; syncing from a fresh source copy instead."
+        fetch_source_into "$TMP_DIR/source" || die "Could not fetch the panel source."
+        sync_source_tree "$TMP_DIR/source"
+    fi
+elif [[ -f "$APP_DIR/.env" && -f "$APP_DIR/artisan" ]]; then
+    info "Existing installation has no .git checkout; syncing code while keeping .env, database and storage"
+    fetch_source_into "$TMP_DIR/source" || die "Could not fetch the panel source."
+    sync_source_tree "$TMP_DIR/source"
 else
+    if [[ -z "$APP_DIR" || "$APP_DIR" == "/" ]]; then
+        die "Refusing to install into '$APP_DIR'. Pass a valid --dir."
+    fi
+    if [[ -d "$APP_DIR" && -n "$(ls -A "$APP_DIR" 2>/dev/null)" ]]; then
+        preinstall_backup="${APP_DIR}.pre-install.$(date -u +%Y%m%d%H%M%S)"
+        mv "$APP_DIR" "$preinstall_backup"
+        warn "Existing non-panel directory moved to ${preinstall_backup}"
+    else
+        rm -rf "$APP_DIR"
+    fi
     info "Cloning $REPO_URL ($BRANCH) → $APP_DIR"
-    rm -rf "$APP_DIR"
-    git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$APP_DIR"
+    fetch_source_into "$APP_DIR" || die "Could not fetch the panel source."
 fi
 
 [[ -f "$APP_DIR/artisan" ]] || die "Panel checkout is incomplete: $APP_DIR/artisan is missing."
 ok "Code ready"
 
+# Old config/route caches can mask new .env values or new config keys during
+# composer scripts and migrations.
+rm -f "$APP_DIR/bootstrap/cache/config.php" \
+    "$APP_DIR/bootstrap/cache/routes-v7.php" \
+    "$APP_DIR/bootstrap/cache/routes.php" \
+    "$APP_DIR/bootstrap/cache/events.php" 2>/dev/null || true
+
 step "Installing PHP dependencies"
-( cd "$APP_DIR" && COMPOSER_ALLOW_SUPERUSER=1 "$PHP_BIN" /usr/local/bin/composer install \
-    --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress )
+composer_bin="$(command -v composer || true)"
+[[ -n "$composer_bin" ]] || die "Composer is not available."
+composer_ok=0
+for attempt in 1 2 3; do
+    if ( cd "$APP_DIR" && "$PHP_BIN" "$composer_bin" install \
+        --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress ); then
+        composer_ok=1
+        break
+    fi
+    warn "Composer install failed (attempt ${attempt}/3); retrying..."
+    sleep "$((attempt * 3))" || true
+done
+(( composer_ok )) || die "Composer install failed after 3 attempts (see $LOG_FILE)."
 ok "Composer dependencies installed"
 
 # ------------------------------------------------------------------ .env ----
 step "Configuring the environment"
 
-if [[ -f "$APP_DIR/.env" ]]; then
-    ok "Keeping the existing .env"
+if (( TLS )); then
+    APP_URL="https://${DOMAIN}"
+elif [[ -n "$PORT" ]]; then
+    APP_URL="http://${DOMAIN}:${PORT}"
 else
-    if (( TLS )); then
-        APP_URL="https://${DOMAIN}"
-    elif [[ -n "$PORT" ]]; then
-        APP_URL="http://${DOMAIN}:${PORT}"
-    else
-        APP_URL="http://${DOMAIN}"
+    APP_URL="http://${DOMAIN}"
+fi
+
+mail_domain="$DOMAIN"
+(( IS_IP )) && mail_domain="panel.local"
+
+secure_cookie=true
+(( TLS )) || secure_cookie=false
+
+if [[ -f "$APP_DIR/.env" ]]; then
+    existing_url_now="$(read_env APP_URL)"
+    if [[ "$existing_url_now" != "$APP_URL" ]]; then
+        set_env APP_URL "$APP_URL"
+        info "Updated APP_URL to $APP_URL"
     fi
 
-    mail_domain="$DOMAIN"
-    (( IS_IP )) && mail_domain="panel.local"
+    existing_cookie="$(read_env SESSION_SECURE_COOKIE)"
+    if [[ "$existing_cookie" != "$secure_cookie" ]]; then
+        set_env SESSION_SECURE_COOKIE "$secure_cookie"
+        info "Updated SESSION_SECURE_COOKIE to $secure_cookie"
+    fi
 
-    secure_cookie=true
-    (( TLS )) || secure_cookie=false
+    if [[ -z "$(read_env APP_KEY)" ]]; then
+        ( cd "$APP_DIR" && "$PHP_BIN" artisan key:generate --force --no-interaction >/dev/null ) \
+            || die "Could not generate APP_KEY in $APP_DIR/.env."
+    fi
 
+    ok "Keeping the existing .env"
+else
     mkdir -p "$APP_DIR/database"
     touch "$APP_DIR/database/database.sqlite"
 
@@ -791,7 +1228,8 @@ ENVEOF
         -e "s|__DOMAIN__|$(sed_escape "$DOMAIN")|g" \
         "$APP_DIR/.env"
 
-    ( cd "$APP_DIR" && "$PHP_BIN" artisan key:generate --force --no-interaction >/dev/null )
+    ( cd "$APP_DIR" && "$PHP_BIN" artisan key:generate --force --no-interaction >/dev/null ) \
+        || die "Could not generate APP_KEY in $APP_DIR/.env."
     ok "Created $APP_DIR/.env (SQLite)"
 fi
 
@@ -810,19 +1248,92 @@ fi
 # --------------------------------------------------------------- assets -----
 step "Building front-end assets"
 
-ensure_node() {
-    if have node; then
-        local v
-        v="$(node -p 'process.versions.node' 2>/dev/null || echo 0)"
-        if dpkg --compare-versions "$v" ge "20.19"; then
-            return 0
-        fi
-        info "Node $v is too old for Vite 8; installing Node 22"
+node_version_ok() {
+    have node || return 1
+
+    local v
+    v="$(node -p 'process.versions.node' 2>/dev/null || echo 0)"
+    dpkg --compare-versions "$v" ge "20.19" 2>/dev/null
+}
+
+install_node_tarball() {
+    local arch base sums file expected actual
+
+    case "$ARCH" in
+        x86_64) arch=x64 ;;
+        aarch64) arch=arm64 ;;
+        *) warn "No Node.js archive fallback for architecture $ARCH"; return 1 ;;
+    esac
+
+    base="https://nodejs.org/dist/latest-v22.x"
+    sums="$(curl_retry "$base/SHASUMS256.txt" 2>/dev/null || true)"
+    file="$(printf '%s\n' "$sums" | awk -v suffix="linux-${arch}.tar.gz" '$2 ~ suffix"$" {print $2; exit}')"
+    expected="$(printf '%s\n' "$sums" | awk -v name="$file" '$2 == name {print $1; exit}')"
+
+    if [[ -z "$file" || -z "$expected" ]]; then
+        warn "Could not resolve a Node.js download from nodejs.org."
+        return 1
     fi
 
-    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null 2>&1
-    apt-get install -y -qq nodejs >/dev/null
-    have node || die "Node.js installation failed."
+    if ! curl_retry "$base/$file" -o "$TMP_DIR/$file"; then
+        rm -f "$TMP_DIR/$file"
+        return 1
+    fi
+
+    actual="$(sha256sum "$TMP_DIR/$file" | awk '{print $1}')"
+    if [[ "$actual" != "$expected" ]]; then
+        warn "Node.js archive checksum mismatch."
+        rm -f "$TMP_DIR/$file"
+        return 1
+    fi
+
+    rm -rf /usr/local/lib/nodejs
+    mkdir -p /usr/local/lib/nodejs
+    if ! tar -xzf "$TMP_DIR/$file" --strip-components=1 -C /usr/local/lib/nodejs; then
+        rm -f "$TMP_DIR/$file"
+        return 1
+    fi
+    rm -f "$TMP_DIR/$file"
+
+    ln -sf /usr/local/lib/nodejs/bin/node /usr/local/bin/node
+    ln -sf /usr/local/lib/nodejs/bin/npm /usr/local/bin/npm
+    ln -sf /usr/local/lib/nodejs/bin/npx /usr/local/bin/npx
+    hash -r 2>/dev/null || true
+
+    node_version_ok && have npm
+}
+
+ensure_node() {
+    if node_version_ok && have npm; then
+        return 0
+    fi
+
+    if ! node_version_ok || ! have npm; then
+        if ! node_version_ok && have node; then
+            info "Node $(node -v) is too old for Vite 8; installing Node 22"
+        elif ! node_version_ok; then
+            info "Node.js is not installed; installing Node 22"
+        else
+            info "npm is missing; reinstalling Node 22"
+        fi
+
+        apt_update || warn "Could not refresh apt lists before installing Node.js."
+        node_source_ok=0
+        if curl_retry https://deb.nodesource.com/setup_22.x -o "$TMP_DIR/nodesource_setup.sh" \
+            && bash "$TMP_DIR/nodesource_setup.sh" >/dev/null 2>&1 \
+            && apt_install nodejs; then
+            node_source_ok=1
+        fi
+        rm -f "$TMP_DIR/nodesource_setup.sh"
+
+        if (( ! node_source_ok )) || ! node_version_ok || ! have npm; then
+            warn "NodeSource setup did not provide Node 22 with npm; trying the official Node.js archive."
+            install_node_tarball || die "Could not install Node.js 22."
+        fi
+    fi
+
+    node_version_ok || die "Node.js 20.19+ is required but could not be installed."
+    have npm || die "npm is not available after installing Node.js."
     ok "Node $(node -v)"
 }
 
@@ -843,7 +1354,34 @@ assets_stale() {
 
 if assets_stale; then
     ensure_node
-    ( cd "$APP_DIR" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent )
+
+    npm_ok=0
+    for attempt in 1 2 3; do
+        if ( cd "$APP_DIR" && npm ci --no-audit --no-fund --loglevel=error ); then
+            npm_ok=1
+            break
+        fi
+        warn "npm ci failed (attempt ${attempt}/3); retrying..."
+        sleep "$((attempt * 3))" || true
+    done
+
+    if (( ! npm_ok )); then
+        warn "npm ci failed; trying npm install without rewriting the lockfile."
+        ( cd "$APP_DIR" && npm install --no-package-lock --no-audit --no-fund --loglevel=error ) \
+            || die "Could not install front-end dependencies."
+    fi
+
+    build_ok=0
+    for attempt in 1 2 3; do
+        if ( cd "$APP_DIR" && npm run build ); then
+            build_ok=1
+            break
+        fi
+        warn "npm run build failed (attempt ${attempt}/3); retrying..."
+        sleep "$((attempt * 3))" || true
+    done
+    (( build_ok )) || die "Front-end asset build failed."
+    [[ -f "$APP_DIR/public/build/manifest.json" ]] || die "Asset build finished but public/build/manifest.json is missing."
     assets_hash > "$APP_DIR/public/build/.panel-assets-hash"
     ok "Assets built"
 else
@@ -859,13 +1397,24 @@ chown -R www-data:www-data "$APP_DIR/storage" "$APP_DIR/bootstrap/cache" "$APP_D
 chmod -R ug+rwX "$APP_DIR/storage" "$APP_DIR/bootstrap/cache" "$APP_DIR/database"
 chown root:www-data "$APP_DIR/.env"
 chmod 640 "$APP_DIR/.env"
-[[ -L "$APP_DIR/public/storage" ]] || run_as_www storage:link >/dev/null 2>&1 || true
+
+mkdir -p "$APP_DIR/storage/app/public"
+if [[ ! -e "$APP_DIR/public/storage" ]]; then
+    if [[ -L "$APP_DIR/public/storage" ]]; then
+        rm -f "$APP_DIR/public/storage"
+    fi
+    if ! { ln -s ../storage/app/public "$APP_DIR/public/storage" \
+        && chown -h root:www-data "$APP_DIR/public/storage"; }; then
+        warn "Could not create public/storage symlink."
+    fi
+fi
 ok "Ownership: root:www-data, runtime dirs owned by www-data"
 
 # --------------------------------------------------------------- database ---
 step "Preparing the database"
 
-run_as_www migrate --force
+run_as_www optimize:clear >/dev/null 2>&1 || true
+run_as_www migrate --force || die "Database migration failed. Check $APP_DIR/storage/logs and $LOG_FILE."
 ok "Migrations applied"
 
 install_args=(panel:install --name="$ADMIN_NAME" --skip-migrate --email="$ADMIN_EMAIL")
@@ -939,19 +1488,27 @@ install_mysql() {
         fi
 
         info "Installing ${pkg}"
-        apt-get install -y -qq "$pkg" >/dev/null
+        apt_install "$pkg" || { warn "Could not install ${pkg}."; return 1; }
         systemctl enable --now "$svc" >/dev/null 2>&1 \
             || systemctl enable --now mysql >/dev/null 2>&1 \
             || systemctl enable --now mariadb >/dev/null 2>&1 \
             || true
     fi
 
+    local _ready=0
     for _ in $(seq 1 30); do
-        mysqladmin ping --silent >/dev/null 2>&1 && break
+        if mysql_admin_ok; then
+            _ready=1
+            break
+        fi
         sleep 1
     done
 
-    if ! mysql_admin_ok; then
+    if (( ! _ready )); then
+        if ! systemctl is-active --quiet mysql 2>/dev/null && ! systemctl is-active --quiet mariadb 2>/dev/null; then
+            warn "MySQL server is not running."
+            return 1
+        fi
         warn "Could not log in to MySQL as root (socket) or via /etc/mysql/debian.cnf."
         warn "Skipped MySQL panel users. Add DB_READONLY_* / DB_ADMIN_* to .env yourself."
         return 0
@@ -968,7 +1525,7 @@ install_mysql() {
     user_sql="$(sql_escape "$user")"
     pass_sql="$(sql_escape "$pass")"
 
-    mysql_admin <<SQL
+    mysql_admin <<SQL || { warn "Could not create the MySQL read-only panel user."; return 1; }
 CREATE USER IF NOT EXISTS '${user_sql}'@'localhost' IDENTIFIED BY '${pass_sql}';
 CREATE USER IF NOT EXISTS '${user_sql}'@'127.0.0.1' IDENTIFIED BY '${pass_sql}';
 ALTER USER '${user_sql}'@'localhost' IDENTIFIED BY '${pass_sql}';
@@ -978,15 +1535,15 @@ GRANT SELECT, SHOW VIEW, PROCESS ON *.* TO '${user_sql}'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
 
-    set_env DB_READONLY_USERNAME "$user"
-    set_env DB_READONLY_PASSWORD "$pass"
+    set_env DB_READONLY_USERNAME "$user" || { warn "Could not write DB_READONLY_USERNAME to .env."; return 1; }
+    set_env DB_READONLY_PASSWORD "$pass" || { warn "Could not write DB_READONLY_PASSWORD to .env."; return 1; }
 
     save_credentials /root/panel-db-readonly.txt \
         "MySQL read-only user for the panel Database pages" \
         "Host:     127.0.0.1" \
         "User:     ${user}" \
         "Password: ${pass}" \
-        "Grants:   SELECT, SHOW VIEW, PROCESS"
+        "Grants:   SELECT, SHOW VIEW, PROCESS" || { warn "Could not save /root/panel-db-readonly.txt."; return 1; }
     ok "MySQL ready; read-only user '${user}' configured (see /root/panel-db-readonly.txt)"
 
     local admin_user admin_pass admin_user_sql admin_pass_sql
@@ -1000,7 +1557,7 @@ SQL
     admin_user_sql="$(sql_escape "$admin_user")"
     admin_pass_sql="$(sql_escape "$admin_pass")"
 
-    mysql_admin <<SQL
+    mysql_admin <<SQL || { warn "Could not create the MySQL admin panel user."; return 1; }
 CREATE USER IF NOT EXISTS '${admin_user_sql}'@'localhost' IDENTIFIED BY '${admin_pass_sql}';
 CREATE USER IF NOT EXISTS '${admin_user_sql}'@'127.0.0.1' IDENTIFIED BY '${admin_pass_sql}';
 ALTER USER '${admin_user_sql}'@'localhost' IDENTIFIED BY '${admin_pass_sql}';
@@ -1010,15 +1567,16 @@ GRANT ALL PRIVILEGES ON *.* TO '${admin_user_sql}'@'127.0.0.1' WITH GRANT OPTION
 FLUSH PRIVILEGES;
 SQL
 
-    set_env DB_ADMIN_USERNAME "$admin_user"
-    set_env DB_ADMIN_PASSWORD "$admin_pass"
+    set_env DB_ADMIN_USERNAME "$admin_user" || { warn "Could not write DB_ADMIN_USERNAME to .env."; return 1; }
+    set_env DB_ADMIN_PASSWORD "$admin_pass" || { warn "Could not write DB_ADMIN_PASSWORD to .env."; return 1; }
 
     save_credentials /root/panel-db-admin.txt \
         "MySQL admin user for the panel Databases / Backups pages" \
         "Host:     127.0.0.1" \
         "User:     ${admin_user}" \
         "Password: ${admin_pass}" \
-        "Grants:   ALL PRIVILEGES WITH GRANT OPTION (system databases are protected in the panel)"
+        "Grants:   ALL PRIVILEGES WITH GRANT OPTION (system databases are protected in the panel)" \
+        || { warn "Could not save /root/panel-db-admin.txt."; return 1; }
     ok "MySQL admin user '${admin_user}' configured (see /root/panel-db-admin.txt)"
 }
 
@@ -1038,7 +1596,7 @@ install_phpmyadmin() {
     if mysql_admin_ok; then
         local web_pass_sql
         web_pass_sql="$(sql_escape "$MYSQL_WEB_PASS")"
-        mysql_admin <<SQL
+        mysql_admin <<SQL || { warn "Could not create the MySQL user '${MYSQL_WEB_USER}' for phpMyAdmin."; return 1; }
 CREATE USER IF NOT EXISTS '${MYSQL_WEB_USER}'@'localhost' IDENTIFIED BY '${web_pass_sql}';
 CREATE USER IF NOT EXISTS '${MYSQL_WEB_USER}'@'127.0.0.1' IDENTIFIED BY '${web_pass_sql}';
 ALTER USER '${MYSQL_WEB_USER}'@'localhost' IDENTIFIED BY '${web_pass_sql}';
@@ -1053,13 +1611,26 @@ SQL
     fi
 
     local url="https://files.phpmyadmin.net/phpMyAdmin/5.2.2/phpMyAdmin-5.2.2-all-languages.tar.gz"
-    mkdir -p /var/www/phpmyadmin /var/lib/phpmyadmin/tmp
+    mkdir -p /var/www/phpmyadmin /var/lib/phpmyadmin/tmp || { warn "Could not create phpMyAdmin directories."; return 1; }
     if [[ ! -f /var/www/phpmyadmin/index.php ]]; then
         info "Downloading phpMyAdmin 5.2.2"
-        curl -fsSL "$url" -o "$TMP_DIR/phpmyadmin.tar.gz"
-        tar -xzf "$TMP_DIR/phpmyadmin.tar.gz" --strip-components=1 -C /var/www/phpmyadmin
-        rm -rf /var/www/phpmyadmin/setup /var/www/phpmyadmin/examples
+        local downloaded=0
+        for attempt in 1 2 3; do
+            if curl_retry "$url" -o "$TMP_DIR/phpmyadmin.tar.gz" \
+                && tar -xzf "$TMP_DIR/phpmyadmin.tar.gz" --strip-components=1 -C /var/www/phpmyadmin; then
+                downloaded=1
+                break
+            fi
+            warn "phpMyAdmin download failed (attempt ${attempt}/3); retrying..."
+            rm -f "$TMP_DIR/phpmyadmin.tar.gz"
+            sleep "$((attempt * 3))" || true
+        done
         rm -f "$TMP_DIR/phpmyadmin.tar.gz"
+        if (( ! downloaded )) || [[ ! -f /var/www/phpmyadmin/index.php ]]; then
+            warn "Could not download or extract phpMyAdmin."
+            return 1
+        fi
+        rm -rf /var/www/phpmyadmin/setup /var/www/phpmyadmin/examples
     fi
 
     if [[ ! -f /var/www/phpmyadmin/config.inc.php ]]; then
@@ -1080,21 +1651,28 @@ $cfg['Servers'][$i]['host'] = '127.0.0.1';
 $cfg['Servers'][$i]['compress'] = false;
 $cfg['Servers'][$i]['AllowNoPassword'] = false;
 PHPEOF
-        sed -i "s|__SECRET__|${secret}|" /var/www/phpmyadmin/config.inc.php
+        sed -i "s|__SECRET__|${secret}|" /var/www/phpmyadmin/config.inc.php \
+            || { warn "Could not write phpMyAdmin config."; return 1; }
     fi
 
-    PMA_HASH="$(caddy hash-password --plaintext "$PMA_PASS")"
+    PMA_HASH="$(caddy hash-password --plaintext "$PMA_PASS" 2>/dev/null || true)"
+    if [[ -z "$PMA_HASH" ]]; then
+        warn "Could not hash the phpMyAdmin basic-auth password."
+        return 1
+    fi
 
-    chown -R www-data:www-data /var/www/phpmyadmin /var/lib/phpmyadmin
-    chmod 640 /var/www/phpmyadmin/config.inc.php
-    chmod 700 /var/lib/phpmyadmin/tmp
+    chown -R www-data:www-data /var/www/phpmyadmin /var/lib/phpmyadmin \
+        || { warn "Could not set phpMyAdmin ownership."; return 1; }
+    chmod 640 /var/www/phpmyadmin/config.inc.php || { warn "Could not set phpMyAdmin config permissions."; return 1; }
+    chmod 700 /var/lib/phpmyadmin/tmp || { warn "Could not set phpMyAdmin temp permissions."; return 1; }
 
     save_credentials "$creds" \
         "phpMyAdmin" \
         "Basic user: ${PMA_USER}" \
         "Basic pass: ${PMA_PASS}" \
         "MySQL user: ${MYSQL_WEB_USER}" \
-        "MySQL pass: ${MYSQL_WEB_PASS}"
+        "MySQL pass: ${MYSQL_WEB_PASS}" \
+        || { warn "Could not save phpMyAdmin credentials."; return 1; }
 
     ok "phpMyAdmin files ready (credentials: ${creds})"
 }
@@ -1103,12 +1681,18 @@ install_powerdns() {
     step "Installing PowerDNS"
 
     if ! have pdns_server; then
-        apt-get install -y -qq pdns-server pdns-backend-mysql >/dev/null
+        apt_install pdns-server pdns-backend-mysql \
+            || { warn "Could not install PowerDNS packages."; return 1; }
     fi
-    have pdns_server || die "PowerDNS installation failed."
+    have pdns_server || { warn "PowerDNS installation failed."; return 1; }
 
     local conf="/etc/powerdns/pdns.conf"
-    [[ -f "$conf" ]] || touch "$conf"
+    [[ -f "$conf" ]] || touch "$conf" || { warn "Could not create ${conf}."; return 1; }
+
+    if ! mysql_admin_ok; then
+        warn "PowerDNS needs a working MySQL admin login; skipping PowerDNS."
+        return 1
+    fi
 
     local pdns_db pdns_user pdns_pass pdns_pass_sql schema has_tables
     pdns_db="$(awk -F= '/^gmysql-dbname=/{print $2; exit}' "$conf" 2>/dev/null || true)"
@@ -1116,11 +1700,10 @@ install_powerdns() {
     pdns_pass="$(awk -F= '/^gmysql-password=/{print $2; exit}' "$conf" 2>/dev/null || true)"
     pdns_db="${pdns_db:-pdns}"
     pdns_user="${pdns_user:-pdns_user}"
+    [[ -n "$pdns_pass" ]] || pdns_pass="$(random_password)"
+    pdns_pass_sql="$(sql_escape "$pdns_pass")"
 
-    if mysql_admin_ok; then
-        [[ -n "$pdns_pass" ]] || pdns_pass="$(random_password)"
-        pdns_pass_sql="$(sql_escape "$pdns_pass")"
-        mysql_admin <<SQL
+    mysql_admin <<SQL || { warn "Could not prepare the PowerDNS database/user."; return 1; }
 CREATE DATABASE IF NOT EXISTS \`${pdns_db}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS '${pdns_user}'@'localhost' IDENTIFIED BY '${pdns_pass_sql}';
 CREATE USER IF NOT EXISTS '${pdns_user}'@'127.0.0.1' IDENTIFIED BY '${pdns_pass_sql}';
@@ -1130,27 +1713,27 @@ GRANT ALL PRIVILEGES ON \`${pdns_db}\`.* TO '${pdns_user}'@'localhost';
 GRANT ALL PRIVILEGES ON \`${pdns_db}\`.* TO '${pdns_user}'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
-        has_tables="$(mysql_admin -N -B -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='${pdns_db}' AND TABLE_NAME='domains'" 2>/dev/null || echo 0)"
-        if [[ "${has_tables:-0}" == "0" ]]; then
-            schema="$(dpkg -L pdns-backend-mysql 2>/dev/null | grep -E 'schema\.mysql\.sql(\.gz)?$' | head -1 || true)"
-            if [[ -n "$schema" ]]; then
-                if [[ "$schema" == *.gz ]]; then
-                    gzip -dc "$schema" | mysql_admin "$pdns_db"
-                else
-                    mysql_admin "$pdns_db" < "$schema"
-                fi
-                ok "PowerDNS database schema loaded into '${pdns_db}'"
+
+    has_tables="$(mysql_admin -N -B -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='${pdns_db}' AND TABLE_NAME='domains'" 2>/dev/null || echo 0)"
+    if [[ "${has_tables:-0}" == "0" ]]; then
+        schema="$(dpkg -L pdns-backend-mysql 2>/dev/null | grep -E 'schema\.mysql\.sql(\.gz)?$' | head -1 || true)"
+        if [[ -n "$schema" ]]; then
+            if [[ "$schema" == *.gz ]]; then
+                gzip -dc "$schema" | mysql_admin "$pdns_db" \
+                    || { warn "Could not load the PowerDNS schema."; return 1; }
             else
-                warn "Could not locate the PowerDNS MySQL schema; import it manually."
+                mysql_admin "$pdns_db" < "$schema" \
+                    || { warn "Could not load the PowerDNS schema."; return 1; }
             fi
+            ok "PowerDNS database schema loaded into '${pdns_db}'"
+        else
+            warn "Could not locate the PowerDNS MySQL schema; skipping PowerDNS."
+            return 1
         fi
-    elif [[ -z "$pdns_pass" ]]; then
-        warn "MySQL admin login unavailable; configure the PowerDNS backend manually."
     fi
 
     if ! grep -qE '^launch=' "$conf"; then
-        if [[ -n "$pdns_pass" ]] && mysql_admin_ok; then
-            cat >> "$conf" <<PDNSCONF
+        cat >> "$conf" <<PDNSCONF || { warn "Could not configure the PowerDNS backend."; return 1; }
 launch=gmysql
 gmysql-host=127.0.0.1
 gmysql-port=3306
@@ -1158,15 +1741,24 @@ gmysql-user=${pdns_user}
 gmysql-password=${pdns_pass}
 gmysql-dbname=${pdns_db}
 PDNSCONF
-            ok "Configured the PowerDNS gmysql backend"
-        else
-            warn "PowerDNS has no launch= backend; configure ${conf} before creating zones."
+        ok "Configured the PowerDNS gmysql backend"
+    fi
+
+    local api_port api_key reserved_pma=""
+    if [[ "$EXISTING_PDNS_PORT" =~ ^[0-9]{1,5}$ ]] \
+        && (( EXISTING_PDNS_PORT >= 1 && EXISTING_PDNS_PORT <= 65535 )); then
+        api_port="$EXISTING_PDNS_PORT"
+    else
+        if (( WITH_PHPMYADMIN )) && (( ! TLS )); then
+            reserved_pma="$PMA_PORT"
+        fi
+        api_port="$(pick_free_port 8081 8100 "$PORT" "$reserved_pma" || true)"
+        if [[ -z "$api_port" ]]; then
+            warn "No free loopback port found for the PowerDNS API."
+            return 1
         fi
     fi
 
-    local api_port api_key
-    api_port="$(read_env PDNS_API_URL | sed -n 's|.*:\([0-9]\{2,5\}\)/*$|\1|p')"
-    api_port="${api_port:-8081}"
     api_key="$(read_env PDNS_API_KEY)"
     if [[ -z "$api_key" ]]; then
         api_key="$(awk -F= '/^api-key=/{print $2; exit}' "$conf" 2>/dev/null || true)"
@@ -1183,68 +1775,109 @@ PDNSCONF
             printf '%s=%s\n' "$k" "$v" >> "$conf"
         fi
     }
-    pdns_set api yes
-    pdns_set api-key "$api_key"
-    pdns_set webserver yes
-    pdns_set webserver-address 127.0.0.1
-    pdns_set webserver-port "$api_port"
-    pdns_set webserver-allow-from "127.0.0.1,::1"
+    pdns_set api yes || { warn "Could not write PowerDNS API settings."; return 1; }
+    pdns_set api-key "$api_key" || return 1
+    pdns_set webserver yes || return 1
+    pdns_set webserver-address 127.0.0.1 || return 1
+    pdns_set webserver-port "$api_port" || return 1
+    pdns_set webserver-allow-from "127.0.0.1,::1" || return 1
 
-    set_env PDNS_API_URL "http://127.0.0.1:${api_port}"
-    set_env PDNS_API_KEY "$api_key"
-    [[ -z "$(read_env PDNS_SERVER_ID)" ]] && set_env PDNS_SERVER_ID localhost
+    set_env PDNS_API_URL "http://127.0.0.1:${api_port}" || { warn "Could not write PDNS_API_URL to .env."; return 1; }
+    set_env PDNS_API_KEY "$api_key" || { warn "Could not write PDNS_API_KEY to .env."; return 1; }
+    [[ -n "$(read_env PDNS_SERVER_ID)" ]] || set_env PDNS_SERVER_ID localhost || return 1
     if [[ -z "$(read_env PDNS_DEFAULT_NAMESERVERS)" ]]; then
-        local ns_base="${DOMAIN#*.}"
-        [[ -n "$ns_base" ]] || ns_base="$DOMAIN"
-        set_env PDNS_DEFAULT_NAMESERVERS "ns1.${ns_base},ns2.${ns_base}"
+        if (( IS_IP )); then
+            info "IP mode: set PDNS_DEFAULT_NAMESERVERS in .env before creating DNS zones."
+        else
+            local ns_base
+            ns_base="$(default_domain_base "$DOMAIN")"
+            set_env PDNS_DEFAULT_NAMESERVERS "ns1.${ns_base},ns2.${ns_base}" \
+                || { warn "Could not write PDNS_DEFAULT_NAMESERVERS to .env."; return 1; }
+        fi
     fi
 
     save_credentials /root/powerdns-api.txt \
         "PowerDNS API (loopback only)" \
         "URL: http://127.0.0.1:${api_port}" \
-        "API key: ${api_key}"
+        "API key: ${api_key}" \
+        || { warn "Could not save PowerDNS credentials."; return 1; }
 
     systemctl enable pdns >/dev/null 2>&1 || true
     if systemctl restart pdns; then
         ok "PowerDNS restarted with API on 127.0.0.1:${api_port}"
     else
         warn "PowerDNS failed to restart: journalctl -u pdns -n 50"
+        return 1
     fi
 }
 
 install_fail2ban() {
     step "Installing fail2ban"
 
-    apt-get install -y -qq fail2ban python3-systemd >/dev/null
+    apt_install fail2ban python3-systemd || { warn "Could not install fail2ban."; return 1; }
 
-    local banaction="iptables-multiport"
-    if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
+    local ssh_port banaction="iptables-multiport"
+    ssh_port="$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2; exit }' || true)"
+    ssh_port="${ssh_port:-22}"
+    if ! [[ "$ssh_port" =~ ^[0-9]{1,5}$ ]]; then
+        ssh_port=22
+    fi
+
+    if have ufw && [[ -f /etc/fail2ban/action.d/ufw.conf ]] \
+        && ufw status 2>/dev/null | grep -q "Status: active"; then
         banaction="ufw"
     fi
 
-    cat > /etc/fail2ban/jail.d/panel-sshd.local <<EOF
+    mkdir -p /etc/fail2ban/jail.d || { warn "Could not create fail2ban jail directory."; return 1; }
+    cat > /etc/fail2ban/jail.d/panel-sshd.local <<EOF || { warn "Could not write the fail2ban sshd jail."; return 1; }
 [sshd]
 enabled = true
 backend = systemd
+port = ${ssh_port}
 maxretry = 5
 findtime = 10m
 bantime = 1h
 banaction = ${banaction}
 EOF
-    chmod 644 /etc/fail2ban/jail.d/panel-sshd.local
+    chmod 644 /etc/fail2ban/jail.d/panel-sshd.local || return 1
 
     systemctl enable fail2ban >/dev/null 2>&1 || true
     if systemctl restart fail2ban; then
-        ok "fail2ban is running with an sshd jail (banaction: ${banaction})"
+        ok "fail2ban is running with an sshd jail on port ${ssh_port} (banaction: ${banaction})"
     else
         warn "fail2ban could not start; check: journalctl -u fail2ban -n 50"
+        return 1
     fi
 }
 
-(( WITH_MYSQL )) && install_mysql
-(( WITH_PHPMYADMIN )) && install_phpmyadmin
-(( WITH_POWERDNS )) && install_powerdns
-(( WITH_FAIL2BAN )) && install_fail2ban
+if (( WITH_MYSQL )); then
+    if ! install_mysql; then
+        warn "MySQL setup incomplete; the panel will continue without the MySQL/phpMyAdmin features."
+        WITH_MYSQL=0
+    fi
+fi
+if (( WITH_PHPMYADMIN )) && (( ! WITH_MYSQL )); then
+    warn "Skipping phpMyAdmin because MySQL is not available."
+    WITH_PHPMYADMIN=0
+fi
+if (( WITH_PHPMYADMIN )); then
+    if ! install_phpmyadmin; then
+        warn "phpMyAdmin setup incomplete; continuing without phpMyAdmin."
+        WITH_PHPMYADMIN=0
+    fi
+fi
+if (( WITH_POWERDNS )); then
+    if ! install_powerdns; then
+        warn "PowerDNS setup incomplete; continuing without the DNS panel features."
+        WITH_POWERDNS=0
+    fi
+fi
+if (( WITH_FAIL2BAN )); then
+    if ! install_fail2ban; then
+        warn "fail2ban setup incomplete; continuing without fail2ban."
+        WITH_FAIL2BAN=0
+    fi
+fi
 
 # Components may have appended to .env; keep it readable only by root and the
 # web group.
@@ -1271,39 +1904,77 @@ ok "PHP-FPM restarted (process execution disabled in FPM; CLI keeps it for the s
 # ----------------------------------------------------------------- caddy ----
 step "Configuring Caddy"
 
-[[ -f /etc/caddy/Caddyfile ]] || mkdir -p /etc/caddy && touch /etc/caddy/Caddyfile
+mkdir -p /etc/caddy || die "Could not create /etc/caddy."
+[[ -f /etc/caddy/Caddyfile ]] || touch /etc/caddy/Caddyfile || die "Could not create /etc/caddy/Caddyfile."
 
-if ! grep -qE '^[[:space:]]*[^#[:space:]].*\{' /etc/caddy/Caddyfile 2>/dev/null; then
-    cat > /etc/caddy/Caddyfile <<CADDYEOF
-{
-    email ${ACME_EMAIL:-admin@${DOMAIN}}
+caddy_backup_dir="$TMP_DIR/caddy-original"
+rm -rf "$caddy_backup_dir"
+mkdir -p "$caddy_backup_dir" || die "Could not create temporary Caddy backup directory."
+for caddy_file in Caddyfile panel.caddy phpmyadmin.caddy; do
+    if [[ -f "/etc/caddy/$caddy_file" ]]; then
+        cp -a "/etc/caddy/$caddy_file" "$caddy_backup_dir/$caddy_file" \
+            || die "Could not back up /etc/caddy/$caddy_file."
+    fi
+done
+
+restore_caddy_files() {
+    local caddy_file
+    for caddy_file in Caddyfile panel.caddy phpmyadmin.caddy; do
+        if [[ -f "$caddy_backup_dir/$caddy_file" ]]; then
+            cp -a "$caddy_backup_dir/$caddy_file" "/etc/caddy/$caddy_file" \
+                || warn "Could not restore /etc/caddy/$caddy_file."
+        else
+            rm -f "/etc/caddy/$caddy_file" || true
+        fi
+    done
 }
-CADDYEOF
+
+caddyfile_has_content() {
+    [[ -f /etc/caddy/Caddyfile ]] \
+        && grep -qE '^[[:space:]]*[^#[:space:]]' /etc/caddy/Caddyfile 2>/dev/null
+}
+
+caddyfile_is_stock() {
+    [[ -f /etc/caddy/Caddyfile ]] || return 1
+    grep -q 'import /etc/caddy/panel.caddy' /etc/caddy/Caddyfile 2>/dev/null && return 1
+
+    local active
+    active="$(sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' /etc/caddy/Caddyfile \
+        | grep -v '^$' || true)"
+    [[ -n "$active" ]] || return 1
+
+    # The distro package ships a stock :80 site serving /usr/share/caddy (or
+    # an equivalent "Hello, world!" response). Only replace it when every
+    # active line belongs to that stock block.
+    printf '%s\n' "$active" | grep -qE '^(root[[:space:]]+\*[[:space:]]+/usr/share/caddy|respond[[:space:]]+"Hello, world!")$' \
+        || return 1
+    ! printf '%s\n' "$active" | grep -qvE '^(\{|:80[[:space:]]*\{|\}|root[[:space:]]+\*[[:space:]]+/usr/share/caddy|file_server|respond[[:space:]]+"Hello, world!")$'
+}
+
+write_caddy_header() {
+    {
+        printf '# Managed by the VPS Panel installer.\n'
+        if [[ -n "$ACME_EMAIL" ]]; then
+            printf '{\n    email %s\n}\n' "$ACME_EMAIL"
+        fi
+    } > /etc/caddy/Caddyfile
+}
+
+if ! caddyfile_has_content; then
+    write_caddy_header || die "Could not write /etc/caddy/Caddyfile."
     ok "Created a minimal Caddyfile"
-elif grep -qE '^[[:space:]]*(:80|:443)[[:space:]]*\{' /etc/caddy/Caddyfile 2>/dev/null; then
-    die "The Caddyfile already defines a :80/:443 site. Remove or comment that block in /etc/caddy/Caddyfile, then re-run."
+elif caddyfile_is_stock; then
+    stock_backup="/etc/caddy/Caddyfile.stock.$(date -u +%Y%m%d%H%M%S)"
+    cp -a /etc/caddy/Caddyfile "$stock_backup" || die "Could not back up the stock Caddyfile."
+    write_caddy_header || die "Could not write /etc/caddy/Caddyfile."
+    info "Replaced the stock Caddyfile (backup: ${stock_backup})"
 fi
 
-if [[ -n "$PORT" ]]; then
-    if ! [[ "$PORT" =~ ^[0-9]{1,5}$ ]] || (( PORT < 1 || PORT > 65535 )); then
-        die "Invalid port: $PORT"
-    fi
-
-    if port_busy "$PORT"; then
-        if (( PORT_SET )); then
-            die "Port ${PORT} is already in use."
-        fi
-
-        busy_port="$PORT"
-        for candidate in 8080 8081 8082 8083 8084 8085 8086 8087 8088 8089; do
-            if ! port_busy "$candidate"; then
-                PORT="$candidate"
-                break
-            fi
-        done
-
-        [[ "$PORT" == "$busy_port" ]] && die "No free port found around ${busy_port}."
-        info "Port ${busy_port} is busy — using ${PORT} instead"
+# A bare :80/:443 site only conflicts when we need those ports (TLS or
+# domain-on-port-80 mode). IP + port installs can coexist with one.
+if (( TLS )) || [[ -z "$PORT" ]]; then
+    if grep -qE '^[[:space:]]*(:80|:443)[[:space:]]*\{' /etc/caddy/Caddyfile 2>/dev/null; then
+        die "The Caddyfile already defines a :80/:443 site. Move your site out of the way or use IP + port mode, then re-run."
     fi
 fi
 
@@ -1314,10 +1985,6 @@ elif [[ -n "$PORT" ]]; then
 else
     site_addr=":80"
 fi
-
-# phpMyAdmin: under /phpmyadmin on the TLS site, or on its own port without TLS.
-PMA_URL=""
-pma_handle=""
 
 # Detect a pre-existing site for this domain that the installer did not write
 # (for example a hand-maintained Caddyfile on a live server). In that case we
@@ -1333,6 +2000,15 @@ fi
 # phpMyAdmin: under /phpmyadmin on the TLS site, or on its own port without TLS.
 PMA_URL=""
 pma_handle=""
+
+if (( ! WITH_PHPMYADMIN )) && (( ! custom_panel_site )) \
+    && [[ "${OPT_PHPMYADMIN:-}" == "0" || "${OPT_MYSQL:-}" == "0" ]]; then
+    if grep -q '^import /etc/caddy/phpmyadmin.caddy$' /etc/caddy/Caddyfile 2>/dev/null; then
+        rm -f /etc/caddy/phpmyadmin.caddy
+        sed -i '\|^import /etc/caddy/phpmyadmin.caddy$|d' /etc/caddy/Caddyfile 2>/dev/null || true
+        info "Removed the installer-managed phpMyAdmin Caddy site"
+    fi
+fi
 
 if (( WITH_PHPMYADMIN )); then
     if (( custom_panel_site )); then
@@ -1362,35 +2038,8 @@ CADDYEOF
 )"
             PMA_URL="https://${DOMAIN}/phpmyadmin/"
         else
-            if ! [[ "$PMA_PORT" =~ ^[0-9]{1,5}$ ]] || (( PMA_PORT < 1 || PMA_PORT > 65535 )); then
-                die "Invalid --phpmyadmin-port: $PMA_PORT"
-            fi
-
-            if [[ -n "$PORT" && "$PMA_PORT" == "$PORT" ]]; then
-                if (( PMA_PORT_SET )); then
-                    die "phpMyAdmin port must differ from the panel port (${PORT})."
-                fi
-                for candidate in 8082 8083 8084 8085 8086 8087 8088 8089 8090; do
-                    if [[ "$candidate" != "$PORT" ]] && ! port_busy "$candidate"; then
-                        PMA_PORT="$candidate"
-                        break
-                    fi
-                done
-            fi
-
-            if port_busy "$PMA_PORT"; then
-                if (( PMA_PORT_SET )); then
-                    die "Port ${PMA_PORT} is already in use for phpMyAdmin."
-                fi
-                busy_pma="$PMA_PORT"
-                for candidate in 8081 8082 8083 8084 8085 8086 8087 8088 8089 8090; do
-                    if ! port_busy "$candidate"; then
-                        PMA_PORT="$candidate"
-                        break
-                    fi
-                done
-                [[ "$PMA_PORT" == "$busy_pma" ]] && die "No free port found for phpMyAdmin."
-                info "Port ${busy_pma} is busy — phpMyAdmin uses ${PMA_PORT}"
+            if [[ "$PMA_PORT" == "${PORT:-80}" ]]; then
+                die "phpMyAdmin port must differ from the panel port (${PORT:-80})."
             fi
 
             cat > /etc/caddy/phpmyadmin.caddy <<CADDYEOF
@@ -1413,8 +2062,14 @@ CADDYEOF
     fi
 fi
 
-if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" && -z "$(read_env PHPMYADMIN_URL)" ]]; then
-    set_env PHPMYADMIN_URL "$PMA_URL"
+if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" ]]; then
+    existing_pma_url="$(read_env PHPMYADMIN_URL)"
+    if [[ "$existing_pma_url" != "$PMA_URL" ]]; then
+        set_env PHPMYADMIN_URL "$PMA_URL" || die "Could not write PHPMYADMIN_URL to .env."
+        if [[ -n "$existing_pma_url" ]]; then
+            info "Updated PHPMYADMIN_URL to $PMA_URL"
+        fi
+    fi
 fi
 
 if (( custom_panel_site )); then
@@ -1468,11 +2123,17 @@ fi
 caddy fmt --overwrite /etc/caddy/Caddyfile >/dev/null 2>&1 || true
 if ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
     caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || true
-    die "Caddyfile is invalid; fix /etc/caddy/Caddyfile"
+    restore_caddy_files
+    die "Caddyfile is invalid; previous Caddy configuration was restored."
 fi
 
 systemctl enable --now caddy >/dev/null 2>&1 || true
-systemctl restart caddy
+if ! systemctl restart caddy; then
+    journalctl -u caddy -n 30 --no-pager >&2 || true
+    restore_caddy_files
+    systemctl restart caddy >/dev/null 2>&1 || true
+    die "Caddy failed to restart; previous Caddy configuration was restored."
+fi
 ok "Caddy restarted"
 
 # ---------------------------------------------------------------- scheduler -
@@ -1486,7 +2147,19 @@ rm -f "$cron_tmp"
 ok "Cron runs the scheduler every minute as www-data"
 
 # ---------------------------------------------------------------- firewall --
-if (( ! SKIP_FIREWALL )) && have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
+ufw_active=0
+if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
+    ufw_active=1
+fi
+
+if [[ -n "$ALLOW_FROM" ]]; then
+    [[ "$ALLOW_FROM" =~ ^[0-9a-fA-F.:/]+$ ]] || die "Invalid --allow-from value: $ALLOW_FROM"
+    if (( SKIP_FIREWALL )) || (( ! ufw_active )); then
+        warn "--allow-from has no effect because UFW is not active (or --skip-firewall was used)."
+    fi
+fi
+
+if (( ! SKIP_FIREWALL )) && (( ufw_active )); then
     step "Configuring UFW"
 
     if [[ -n "$ALLOW_FROM" ]] && (( TLS )); then
@@ -1494,9 +2167,8 @@ if (( ! SKIP_FIREWALL )) && have ufw && ufw status 2>/dev/null | grep -q "Status
     fi
 
     if [[ -n "$ALLOW_FROM" ]] && (( ! TLS )); then
-        [[ "$ALLOW_FROM" =~ ^[0-9a-fA-F.:/]+$ ]] || die "Invalid --allow-from value: $ALLOW_FROM"
         ufw allow from "$ALLOW_FROM" to any port "${PORT:-80}" proto tcp >/dev/null 2>&1 || true
-        if (( WITH_PHPMYADMIN )); then
+        if (( WITH_PHPMYADMIN )) && (( ! TLS )); then
             ufw allow from "$ALLOW_FROM" to any port "$PMA_PORT" proto tcp >/dev/null 2>&1 || true
         fi
         ok "UFW allows only ${ALLOW_FROM} to the panel / phpMyAdmin ports"
@@ -1507,6 +2179,12 @@ if (( ! SKIP_FIREWALL )) && have ufw && ufw status 2>/dev/null | grep -q "Status
             ufw allow "$PMA_PORT"/tcp >/dev/null 2>&1 || true
         fi
         ok "UFW allows the web ports (SSH untouched)"
+    fi
+
+    if (( WITH_POWERDNS )); then
+        ufw allow 53/udp >/dev/null 2>&1 || true
+        ufw allow 53/tcp >/dev/null 2>&1 || true
+        ok "UFW allows DNS (53/udp and 53/tcp) for PowerDNS"
     fi
 fi
 
@@ -1524,7 +2202,14 @@ step "Verifying the panel"
 
 local_port="${PORT:-80}"
 local_url="http://127.0.0.1:${local_port}/admin/login"
-code="$(curl -sS -o /dev/null -m 10 -w '%{http_code}' -H "Host: ${DOMAIN}" "$local_url" || true)"
+code=""
+for _ in $(seq 1 10); do
+    code="$(curl -sS -o /dev/null -m 10 -w '%{http_code}' -H "Host: ${DOMAIN}" "$local_url" 2>/dev/null || true)"
+    if [[ "$code" == "200" || "$code" == "301" || "$code" == "302" || "$code" == "308" ]]; then
+        break
+    fi
+    sleep 1
+done
 
 if [[ "$code" != "200" && "$code" != "301" && "$code" != "302" && "$code" != "308" ]]; then
     warn "Local check returned ${code:-no response}. Check: journalctl -u caddy -n 50"
@@ -1563,7 +2248,12 @@ else
 fi
 
 if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" ]]; then
-    pma_code="$(curl -sS -o /dev/null -m 8 -w '%{http_code}' "$PMA_URL" 2>/dev/null || true)"
+    pma_code=""
+    for _ in $(seq 1 5); do
+        pma_code="$(curl -sS -o /dev/null -m 8 -w '%{http_code}' "$PMA_URL" 2>/dev/null || true)"
+        [[ "$pma_code" == "401" || "$pma_code" == "200" ]] && break
+        sleep 1
+    done
     case "$pma_code" in
         401) ok "phpMyAdmin: 401 (basic auth required)" ;;
         200) warn "phpMyAdmin answered 200 without basic auth — check /etc/caddy/phpmyadmin.caddy" ;;
@@ -1600,7 +2290,7 @@ fi
 echo "  App dir:  $APP_DIR"
 echo "  Log:      $LOG_FILE"
 
-if (( WITH_MYSQL )); then
+if (( WITH_MYSQL )) && [[ -f /root/panel-db-readonly.txt ]]; then
     echo "  MySQL:    read-only panel user in /root/panel-db-readonly.txt"
 fi
 if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" ]]; then

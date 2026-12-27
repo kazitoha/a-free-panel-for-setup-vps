@@ -2,7 +2,15 @@
 
 ## Fresh VPS — one command
 
-Brand-new Ubuntu 24.04/22.04 (or Debian) server, root shell — one line:
+Brand-new Ubuntu 24.04/22.04 (or Debian) server, root shell. No domain needed —
+this detects the public IP, installs everything without prompting and prints
+the one-time admin login:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash -s -- --yes
+```
+
+Interactive with a domain prompt:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash
@@ -39,12 +47,20 @@ email and the admin login, then installs and starts everything:
   full-privilege MySQL user for its login. Credentials:
   `/root/phpmyadmin-credentials.txt`. In IP mode it is plain HTTP, so use
   `--allow-from` or add a domain before leaving it exposed.
-- **fail2ban** — sshd jail (5 tries / 10 min → 1 h ban), using the UFW action
-  when UFW is active.
+- **PowerDNS** — authoritative DNS with its API bound to loopback and a MySQL
+  backend; on a fresh install the API takes the next free loopback port after
+  the panel/phpMyAdmin ports. In IP mode set `PDNS_DEFAULT_NAMESERVERS` in
+  `.env` to your real nameservers before creating zones. UFW opens 53/udp and
+  53/tcp when it is active.
+- **fail2ban** — sshd jail on the detected SSH port (5 tries / 10 min → 1 h
+  ban), using the UFW action only when UFW is active.
 
-Opt out with `--no-mysql`, `--no-phpmyadmin`, `--no-fail2ban`. On an existing
-installation the three are **off** unless you pass `--with-*` again, so
-re-running the installer never adds services you did not ask for.
+Opt out with `--no-mysql`, `--no-phpmyadmin`, `--no-powerdns`,
+`--no-fail2ban`. On an existing installation the optional components are
+**off** unless they are already installed or you pass `--with-*`, so
+re-running the installer never adds services you did not ask for. Optional
+component failures warn and the panel continues without that component; check
+the log for details.
 
 Fully unattended:
 
@@ -86,8 +102,16 @@ The generated admin password is printed once and saved to
 `/var/log/panel-install.log`.
 
 Re-running the same command updates the code in place: an existing `.env`,
-database and admin password are kept; the admin is only reset with
-`--reset-password`.
+database, storage and admin password are kept; the admin is only reset with
+`--reset-password`. Upgrades work with or without a `.git` checkout (server
+code is synced from GitHub when needed) and preserve files under `public/`
+such as verification pages.
+
+Switching an IP install to HTTPS with a later run also updates `APP_URL`,
+`SESSION_SECURE_COOKIE` and `PHPMYADMIN_URL` to the new URLs. A stock distro
+Caddyfile (`:80` serving `/usr/share/caddy` or `Hello, world!`) is backed up to
+`/etc/caddy/Caddyfile.stock.<timestamp>` and replaced; a custom Caddyfile is
+never overwritten, and an invalid or failing Caddy config is rolled back.
 
 > The live panel on 103.159.2.229 is deployed with `panel-deploy`; this
 > installer is for fresh servers. It detects an existing `.env` and upgrades
