@@ -34,9 +34,11 @@
                 </div>
 
                 <div class="panel-actions">
-                    <a href="{{ \App\Filament\Pages\ManageDatabase::getUrl() }}" class="btn btn-secondary" wire:navigate>
-                        Database
-                    </a>
+                    @if (auth()->user()?->isAdmin())
+                        <a href="{{ \App\Filament\Pages\ManageDatabases::getUrl(['tab' => 'health']) }}" class="btn btn-secondary" wire:navigate>
+                            Database
+                        </a>
+                    @endif
                     <button type="button" wire:click="refreshSnapshot" class="btn btn-secondary">
                         Refresh view
                     </button>

@@ -44,7 +44,6 @@ class UserRolesTest extends TestCase
             '/admin/incidents',
             '/admin/health',
             '/admin/logs',
-            '/admin/database',
             '/admin/activity',
         ];
     }

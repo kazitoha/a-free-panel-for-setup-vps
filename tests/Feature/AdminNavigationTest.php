@@ -7,7 +7,7 @@ use App\Filament\Pages\Health;
 use App\Filament\Pages\LogViewer;
 use App\Filament\Pages\ManageBackups;
 use App\Filament\Pages\ManageConfig;
-use App\Filament\Pages\ManageDatabase;
+use App\Filament\Pages\ManageDatabases;
 use App\Filament\Pages\ManagePhpVersions;
 use App\Filament\Pages\ManagePorts;
 use App\Filament\Pages\ManageSettings;
@@ -58,7 +58,7 @@ class AdminNavigationTest extends TestCase
             ManagePhpVersions::class => ['Maintenance', 2],
             ManageBackups::class => ['Maintenance', 3],
             ScheduledTaskResource::class => ['Maintenance', 4],
-            ManageDatabase::class => ['Server', 1],
+            ManageDatabases::class => ['Server', 1],
             FileManager::class => ['Server', 2],
             ManagePorts::class => ['Server', 3],
             ManageConfig::class => ['Server', 4],
@@ -79,7 +79,7 @@ class AdminNavigationTest extends TestCase
     public function test_navigation_labels_use_the_clearer_names(): void
     {
         $this->assertSame('Health', Health::getNavigationLabel());
-        $this->assertSame('Database', ManageDatabase::getNavigationLabel());
+        $this->assertSame('Databases', ManageDatabases::getNavigationLabel());
         $this->assertSame('Firewall', ManagePorts::getNavigationLabel());
         $this->assertSame('Web server config', ManageConfig::getNavigationLabel());
     }

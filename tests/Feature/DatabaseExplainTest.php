@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\ManageDatabase;
+use App\Filament\Pages\ManageDatabases;
 use App\Models\User;
 use App\Services\DatabaseInspector;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -73,7 +73,8 @@ class DatabaseExplainTest extends TestCase
             $mock->shouldReceive('size')->andReturn('1 KB');
         });
 
-        Livewire::test(ManageDatabase::class)
+        Livewire::test(ManageDatabases::class)
+            ->call('setTab', 'health')
             ->call('explainSlowQuery', 0)
             ->assertSet('explainSql', 'SELECT 1')
             ->assertSet('explainRows.0.select_type', 'SIMPLE')
