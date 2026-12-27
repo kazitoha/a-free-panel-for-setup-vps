@@ -3,17 +3,69 @@
 namespace App\Filament\Resources\Domains\Pages;
 
 use App\Filament\Resources\Domains\DomainResource;
+use App\Services\DomainSyncer;
+use App\Services\PowerDnsClient;
+use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
+use Throwable;
 
 class ListDomains extends ListRecords
 {
     protected static string $resource = DomainResource::class;
 
+    public function mount(): void
+    {
+        parent::mount();
+
+        $this->syncPowerDns(notify: false);
+    }
+
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('syncPowerDns')
+                ->label('Sync PowerDNS zones')
+                ->icon('heroicon-m-arrow-path')
+                ->color('gray')
+                ->visible(fn (): bool => app(PowerDnsClient::class)->configured())
+                ->requiresConfirmation()
+                ->modalDescription('Imports PowerDNS zones that are missing from the Domains list as inactive entries. Existing domains and the Caddy config are not touched.')
+                ->action(fn () => $this->syncPowerDns()),
+
             CreateAction::make(),
         ];
+    }
+
+    public function syncPowerDns(bool $notify = true): void
+    {
+        try {
+            $result = app(DomainSyncer::class)->syncFromPowerDns();
+        } catch (Throwable $exception) {
+            if ($notify) {
+                Notification::make()
+                    ->title('Could not sync PowerDNS zones')
+                    ->body($exception->getMessage())
+                    ->danger()
+                    ->send();
+            }
+
+            return;
+        }
+
+        if (! $notify) {
+            return;
+        }
+
+        Notification::make()
+            ->title('PowerDNS zones synced')
+            ->body(sprintf(
+                '%d new domain(s) imported as inactive, %d existing domain(s) linked to their zone.',
+                $result['imported'],
+                $result['linked'],
+            ))
+            ->success()
+            ->send();
     }
 }

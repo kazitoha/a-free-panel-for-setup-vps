@@ -50,6 +50,7 @@ class ActivityLog extends Model
         'php.update' => 'PHP patch updates queued',
         'domain.deploy.request' => 'Deploy queued',
         'domain.deploy' => 'Deploy finished',
+        'domain.sync' => 'Domains synced from PowerDNS',
         'task.request' => 'Scheduled task queued',
         'task.run' => 'Scheduled task ran',
         'task.create' => 'Scheduled task created',
