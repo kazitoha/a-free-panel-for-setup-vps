@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# panel-service — restricted service control & schedule helper for the VPS panel.
+#
+# Installed at /usr/local/bin/panel-service (root-owned) and invoked by www-data:
+#   sudo -n /usr/local/bin/panel-service reload <unit>
+#   sudo -n /usr/local/bin/panel-service restart <unit>
+#   sudo -n /usr/local/bin/panel-service schedules
+#   sudo -n /usr/local/bin/panel-service mail-queue
+#
+# Only allowlisted systemd units can be reloaded/restarted. Every call is
+# logged to syslog under the "panel-service" tag.
+set -u
+
+json_escape() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' '
+}
+
+ok() {
+    printf '{"ok":true,"message":"%s","output":"%s"}\n' \
+        "$(json_escape "${1:-}")" "$(json_escape "${2:-}")"
+}
+
+fail() {
+    printf '{"ok":false,"error":"%s","output":"%s"}\n' \
+        "$(json_escape "$1")" "$(json_escape "${2:-}")"
+    exit "${3:-1}"
+}
+
+usage() {
+    fail "usage: panel-service reload|restart <unit> | schedules | mail-queue" 2
+}
+
+[ -n "${1:-}" ] || usage
+
+action="${1:-}"
+
+case "$action" in
+    reload|restart)
+        [ -n "${2:-}" ] || usage
+        unit="$2"
+
+        case "$unit" in
+            caddy|mysql|mariadb|postgresql|redis-server|redis|docker|fail2ban|pdns|nginx|supervisor)
+                ;;
+            php*-fpm)
+                if ! printf '%s' "$unit" | grep -Eq '^php[0-9]+\.[0-9]+-fpm$'; then
+                    fail "unit is not allowlisted: $unit" "" 4
+                fi
+                ;;
+            *)
+                fail "unit is not allowlisted: $unit" "" 4
+                ;;
+        esac
+
+        ! command -v systemctl >/dev/null 2>&1 && fail "systemctl not found"
+
+        logger -t panel-service "$action $unit requested by ${SUDO_USER:-unknown}"
+
+        output=$(systemctl "$action" "$unit" 2>&1)
+        status=$?
+
+        if [ "$status" -ne 0 ]; then
+            logger -t panel-service "FAILED $action $unit (exit $status)"
+            fail "systemctl $action $unit failed" "$output" 5
+        fi
+
+        logger -t panel-service "OK $action $unit"
+        ok "$action $unit completed" "$output"
+        ;;
+
+    schedules)
+        logger -t panel-service "root crontab read requested by ${SUDO_USER:-unknown}"
+
+        if ! command -v crontab >/dev/null 2>&1; then
+            ok "crontab not installed" ""
+            exit 0
+        fi
+
+        output=$(crontab -l -u root 2>&1)
+        status=$?
+
+        if [ "$status" -ne 0 ]; then
+            case "$output" in
+                *"no crontab for root"*)
+                    ok "root has no crontab" ""
+                    ;;
+                *)
+                    fail "could not read the root crontab" "$output" 6
+                    ;;
+            esac
+            exit $?
+        fi
+
+        ok "root crontab" "$output"
+        ;;
+
+    mail-queue)
+        logger -t panel-service "mail queue read requested by ${SUDO_USER:-unknown}"
+
+        command -v docker >/dev/null 2>&1 || fail "docker is not installed"
+
+        container=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -i 'postfix' | head -n 1)
+
+        [ -n "$container" ] || fail "no Mailu postfix container is running"
+
+        output=$(docker exec "$container" postqueue -p 2>&1)
+        status=$?
+
+        # postqueue -p returns 69 when the queue is empty on some Postfix builds.
+        if [ "$status" -ne 0 ] && ! printf '%s' "$output" | grep -q 'Mail queue is empty'; then
+            fail "postqueue -p failed in $container" "$output" 7
+        fi
+
+        ok "Mail queue from $container" "$output"
+        ;;
+
+    *)
+        usage
+        ;;
+esac

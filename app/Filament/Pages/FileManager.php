@@ -51,6 +51,10 @@ class FileManager extends Page
 
     public string $newName = '';
 
+    public ?string $creating = null;
+
+    public bool $uploadOpen = false;
+
     public bool $editorOpen = false;
 
     public string $editorPath = '';
@@ -107,6 +111,7 @@ class FileManager extends Page
     {
         $this->path = '';
         $this->closeEditor();
+        $this->closePanels();
         $this->resetSelection();
         $this->refreshEntries($files);
     }
@@ -120,6 +125,7 @@ class FileManager extends Page
     {
         $this->path = $path;
         $this->cancelRename();
+        $this->closePanels();
         $this->resetSelection();
         $this->refreshEntries($files);
     }
@@ -146,8 +152,14 @@ class FileManager extends Page
 
     public function goUp(FileManagerService $files): void
     {
+        if ($this->path === '') {
+            return;
+        }
+
         $this->path = $files->parentDirectory($this->path);
         $this->cancelRename();
+        $this->closePanels();
+        $this->resetSelection();
         $this->refreshEntries($files);
     }
 
@@ -155,6 +167,36 @@ class FileManager extends Page
     {
         $this->refreshEntries($files);
         $this->refreshTrash($files);
+    }
+
+    public function beginCreate(string $type): void
+    {
+        if (! in_array($type, ['file', 'folder'], true)) {
+            return;
+        }
+
+        $this->creating = $type;
+        $this->uploadOpen = false;
+        $this->newName = '';
+        $this->cancelRename();
+        $this->resetValidation();
+    }
+
+    public function cancelCreate(): void
+    {
+        $this->creating = null;
+        $this->newName = '';
+        $this->resetValidation();
+    }
+
+    public function toggleUpload(): void
+    {
+        $this->uploadOpen = ! $this->uploadOpen;
+
+        if ($this->uploadOpen) {
+            $this->creating = null;
+            $this->resetValidation();
+        }
     }
 
     public function createFile(FileManagerService $files): void
@@ -174,6 +216,7 @@ class FileManager extends Page
         $this->audit('file.create', 'Created file '.$relative);
 
         $this->newName = '';
+        $this->creating = null;
         $this->resetValidation();
         $this->refreshEntries($files);
         $this->openFile($relative, $files);
@@ -196,6 +239,7 @@ class FileManager extends Page
         $this->audit('file.create_directory', 'Created folder '.$relative);
 
         $this->newName = '';
+        $this->creating = null;
         $this->resetValidation();
         $this->refreshEntries($files);
 
@@ -228,6 +272,7 @@ class FileManager extends Page
         }
 
         $this->uploads = [];
+        $this->uploadOpen = false;
         $this->resetValidation('uploads');
         $this->refreshEntries($files);
 
@@ -267,6 +312,7 @@ class FileManager extends Page
 
         $this->editorPath = $path;
         $this->editorOpen = true;
+        $this->closePanels();
         $this->cancelRename();
     }
 
@@ -440,7 +486,46 @@ class FileManager extends Page
 
         $this->transferAction = $action;
         $this->destinationPath = $this->path;
+        $this->closePanels();
         $this->refreshDestinationFolders($files);
+    }
+
+    public function beginEntryTransfer(int $index, string $action, FileManagerService $files): void
+    {
+        $entry = $this->entries[$index] ?? null;
+
+        if ($entry === null || $entry['protected']) {
+            return;
+        }
+
+        $this->selected = [$entry['path']];
+        $this->cancelRename();
+        $this->beginTransfer($action, $files);
+    }
+
+    public function toggleSelectAll(FileManagerService $files): void
+    {
+        if ($this->allSelected()) {
+            $this->clearSelection();
+
+            return;
+        }
+
+        $this->selectAll($files);
+    }
+
+    public function allSelected(): bool
+    {
+        $paths = array_values(array_map(
+            fn (array $entry): string => $entry['path'],
+            array_filter($this->entries, fn (array $entry): bool => ! $entry['protected']),
+        ));
+
+        if ($paths === [] || $this->selected === []) {
+            return false;
+        }
+
+        return array_diff($paths, $this->selected) === [] && count($this->selected) >= count($paths);
     }
 
     public function cancelTransfer(): void
@@ -664,6 +749,12 @@ class FileManager extends Page
     public function toggleTrash(FileManagerService $files): void
     {
         $this->trashOpen = ! $this->trashOpen;
+
+        if ($this->trashOpen) {
+            $this->closePanels();
+            $this->cancelRename();
+        }
+
         $this->refreshTrash($files);
     }
 
@@ -749,6 +840,31 @@ class FileManager extends Page
         return implode('/', array_slice($this->breadcrumbs(), 0, $index + 1));
     }
 
+    /**
+     * Maps a directory entry to an icon and colour tone for the listing.
+     *
+     * @param  array<string, mixed>  $entry
+     * @return array{icon: string, tone: string}
+     */
+    public function entryVisual(array $entry): array
+    {
+        if ($entry['is_directory']) {
+            return ['icon' => 'heroicon-s-folder', 'tone' => 'folder'];
+        }
+
+        $extension = strtolower(pathinfo((string) $entry['name'], PATHINFO_EXTENSION));
+
+        return match (true) {
+            in_array($extension, ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'ico', 'bmp', 'avif'], true) => ['icon' => 'heroicon-s-photo', 'tone' => 'image'],
+            in_array($extension, ['zip', 'tar', 'gz', 'tgz', 'rar', '7z', 'bz2', 'xz'], true) => ['icon' => 'heroicon-s-archive-box', 'tone' => 'archive'],
+            in_array($extension, ['php', 'phtml', 'js', 'mjs', 'cjs', 'ts', 'jsx', 'tsx', 'vue', 'py', 'rb', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'sh', 'bash', 'css', 'scss', 'json', 'yml', 'yaml', 'xml'], true) => ['icon' => 'heroicon-s-code-bracket', 'tone' => 'code'],
+            in_array($extension, ['mp4', 'mkv', 'mov', 'webm', 'avi'], true) => ['icon' => 'heroicon-s-film', 'tone' => 'media'],
+            in_array($extension, ['mp3', 'wav', 'ogg', 'flac', 'm4a'], true) => ['icon' => 'heroicon-s-musical-note', 'tone' => 'media'],
+            in_array($extension, ['csv', 'tsv', 'xls', 'xlsx'], true) => ['icon' => 'heroicon-s-table-cells', 'tone' => 'table'],
+            default => ['icon' => 'heroicon-s-document-text', 'tone' => 'file'],
+        };
+    }
+
     public function editorLanguage(): string
     {
         return match (strtolower(pathinfo($this->editorPath, PATHINFO_EXTENSION))) {
@@ -795,6 +911,14 @@ class FileManager extends Page
         $this->cancelTransfer();
     }
 
+    private function closePanels(): void
+    {
+        $this->creating = null;
+        $this->uploadOpen = false;
+        $this->newName = '';
+        $this->uploads = [];
+    }
+
     private function refreshDestinationFolders(FileManagerService $files): void
     {
         try {
@@ -825,6 +949,9 @@ class FileManager extends Page
             $this->entries = [];
             $this->notifyError($exception);
         }
+
+        $visiblePaths = array_column($this->entries, 'path');
+        $this->selected = array_values(array_intersect($this->selected, $visiblePaths));
     }
 
     private function refreshTrash(FileManagerService $files): void

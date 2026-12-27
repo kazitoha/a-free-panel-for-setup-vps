@@ -5,8 +5,10 @@ namespace App\Filament\Resources\Domains\Tables;
 use App\Filament\Pages\ManageDns;
 use App\Filament\Resources\Domains\DomainResource;
 use App\Models\Domain;
+use App\Services\ServiceActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
+use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
@@ -145,6 +147,37 @@ class DomainsTable
                     ->tooltip('Open this domain in DNS zones')
                     ->authorize('update')
                     ->url(fn (Domain $record): string => ManageDns::getUrl(['zone' => $record->domain])),
+                Action::make('reloadTls')
+                    ->label('Reload Caddy / TLS')
+                    ->icon('heroicon-m-arrow-path-rounded-square')
+                    ->color('gray')
+                    ->iconButton()
+                    ->tooltip('Queue a Caddy reload to pick up certificates and config (Caddy also auto-renews)')
+                    ->authorize('update')
+                    ->requiresConfirmation()
+                    ->modalHeading(fn (Domain $record): string => "Reload Caddy for {$record->domain}?")
+                    ->modalDescription('Caddy auto-renews certificates before expiry. Reloading applies any queued config and reloads TLS certificates; it does not delete or re-issue a valid certificate.')
+                    ->action(function (Domain $record): void {
+                        try {
+                            app(ServiceActionRunner::class)->request(
+                                'caddy',
+                                'reload',
+                                (string) (auth()->user()?->email ?? 'panel'),
+                            );
+
+                            Notification::make()
+                                ->title('Caddy reload queued')
+                                ->body('The scheduler reloads Caddy within a minute.')
+                                ->success()
+                                ->send();
+                        } catch (\Throwable $exception) {
+                            Notification::make()
+                                ->title('Could not queue the reload')
+                                ->body($exception->getMessage())
+                                ->danger()
+                                ->send();
+                        }
+                    }),
                 Action::make('sync')
                     ->label('Apply config')
                     ->icon(Heroicon::OutlinedArrowPath)

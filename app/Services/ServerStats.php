@@ -12,6 +12,14 @@ class ServerStats
     private const SERVICE_NAMES = ['caddy', 'php8.4-fpm', 'mysql', 'pdns', 'docker', 'fail2ban'];
 
     /**
+     * @return list<string>
+     */
+    public static function serviceNames(): array
+    {
+        return self::SERVICE_NAMES;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function snapshot(): array

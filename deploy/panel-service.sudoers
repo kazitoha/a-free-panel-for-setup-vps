@@ -1,0 +1,2 @@
+# The panel may reload/restart allowlisted services and read root cron / mail queue.
+www-data ALL=(root) NOPASSWD: /usr/local/bin/panel-service reload *, /usr/local/bin/panel-service restart *, /usr/local/bin/panel-service schedules, /usr/local/bin/panel-service mail-queue

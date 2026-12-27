@@ -60,6 +60,18 @@ Schedule::command('domains:deploy')
     ->everyMinute()
     ->withoutOverlapping(20);
 
+Schedule::command('services:run')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+Schedule::command('system:schedules')
+    ->everyTenMinutes()
+    ->withoutOverlapping(5);
+
+Schedule::command('mail:queue')
+    ->everyMinute()
+    ->withoutOverlapping(2);
+
 try {
     if (Schema::hasTable('scheduled_tasks')) {
         Schedule::call(fn () => app(ScheduledTaskRunner::class)->runRequested())

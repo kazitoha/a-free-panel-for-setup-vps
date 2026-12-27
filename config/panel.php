@@ -116,6 +116,34 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Restricted Service Helper
+    |--------------------------------------------------------------------------
+    |
+    | Root-owned helper used by the CLI scheduler to reload/restart allowlisted
+    | services, read root's crontab and inspect the Mailu postfix queue.
+    |
+    */
+
+    'service_agent' => (string) env('PANEL_SERVICE_AGENT', '/usr/local/bin/panel-service'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Mailu API (mail management)
+    |--------------------------------------------------------------------------
+    |
+    | Mailu exposes its REST API under /api/v1 and authenticates with the
+    | Bearer API_TOKEN from mailu.env. Enable the API in mailu.env first.
+    |
+    */
+
+    'mailu_api_url' => (string) env('MAILU_API_URL', ''),
+
+    'mailu_api_token' => (string) env('MAILU_API_TOKEN', ''),
+
+    'mailu_web_url' => (string) env('MAILU_WEB_URL', ''),
+
+    /*
+    |--------------------------------------------------------------------------
     | PowerDNS (DNS management)
     |--------------------------------------------------------------------------
     |

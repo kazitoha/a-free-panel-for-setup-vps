@@ -6,6 +6,7 @@ use App\Models\CaddyConfigChange;
 use App\Models\FirewallRuleChange;
 use App\Models\GoogleDriveBackup;
 use App\Models\PackageUpdate;
+use App\Models\ServiceAction;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -103,6 +104,7 @@ class BackgroundQueue
             ['model' => GoogleDriveBackup::class, 'type' => 'backup', 'label' => fn (Model $row): string => 'Google Drive backup', 'url' => '/admin/backups'],
             ['model' => FirewallRuleChange::class, 'type' => 'firewall', 'label' => fn (Model $row): string => $this->firewallLabel($row), 'url' => '/admin/ports'],
             ['model' => CaddyConfigChange::class, 'type' => 'caddy', 'label' => fn (Model $row): string => 'Apply Caddy config', 'url' => '/admin/caddy'],
+            ['model' => ServiceAction::class, 'type' => 'service', 'label' => fn (Model $row): string => (string) $row->label(), 'url' => '/admin/services'],
         ];
 
         $jobs = collect();

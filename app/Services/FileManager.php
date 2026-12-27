@@ -67,7 +67,7 @@ class FileManager
     }
 
     /**
-     * @return list<array{name: string, path: string, is_directory: bool, is_link: bool, size: int|null, modified_at: string, editable: bool, protected: bool}>
+     * @return list<array{name: string, path: string, is_directory: bool, is_link: bool, size: int|null, permissions: string, modified_at: string, editable: bool, protected: bool}>
      */
     public function entries(string $root, string $relative = '', bool $showHidden = false): array
     {
@@ -106,6 +106,7 @@ class FileManager
                 'is_directory' => $isDirectory,
                 'is_link' => is_link($absolutePath),
                 'size' => $size,
+                'permissions' => $this->permissions($absolutePath),
                 'modified_at' => $modifiedAt === false ? '—' : date('Y-m-d H:i', $modifiedAt),
                 'editable' => ! $isDirectory && $size !== null && $size <= self::MAX_EDITABLE_BYTES,
                 'protected' => $this->isProtected($path) || $this->isTrashPath($absolutePath),
@@ -1096,6 +1097,17 @@ class FileManager
         }
 
         return $directory;
+    }
+
+    private function permissions(string $path): string
+    {
+        $perms = @fileperms($path);
+
+        if ($perms === false) {
+            return '—';
+        }
+
+        return substr(sprintf('%o', $perms), -4);
     }
 
     private function isTrashPath(string $path): bool
