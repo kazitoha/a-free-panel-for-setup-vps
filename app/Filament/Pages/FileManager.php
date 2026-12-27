@@ -196,6 +196,9 @@ class FileManager extends Page
         if ($this->uploadOpen) {
             $this->creating = null;
             $this->resetValidation();
+        } else {
+            $this->uploads = [];
+            $this->resetValidation();
         }
     }
 

@@ -129,6 +129,60 @@ class FileManagerPageTest extends TestCase
         $this->assertFileDoesNotExist($this->root."/note's.txt");
     }
 
+    public function test_it_opens_and_cancels_the_create_and_upload_panels(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        Livewire::test(FileManager::class)
+            ->call('beginCreate', 'folder')
+            ->assertSet('creating', 'folder')
+            ->assertSee('Create a new folder')
+            ->call('cancelCreate')
+            ->assertSet('creating', null)
+            ->call('toggleUpload')
+            ->assertSet('uploadOpen', true)
+            ->call('toggleUpload')
+            ->assertSet('uploadOpen', false);
+    }
+
+    public function test_it_uses_the_header_checkbox_to_select_and_clear_all_items(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        file_put_contents($this->root.'/a.txt', 'a');
+        mkdir($this->root.'/folder');
+        file_put_contents($this->root.'/.env', 'SECRET=1');
+
+        $component = Livewire::test(FileManager::class)->set('showHidden', true);
+
+        $component->call('toggleSelectAll')->assertCount('selected', 2);
+        $component->call('toggleSelectAll')->assertCount('selected', 0);
+    }
+
+    public function test_it_copies_a_single_entry_through_the_row_transfer_action(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        file_put_contents($this->root.'/one.txt', 'one');
+        mkdir($this->root.'/archive');
+
+        $component = Livewire::test(FileManager::class);
+
+        $component
+            ->call('beginEntryTransfer', $this->indexOf($component, 'one.txt'), 'copy')
+            ->assertSet('selected', ['one.txt'])
+            ->assertSet('transferAction', 'copy')
+            ->call('browseDestination', 'archive')
+            ->call('confirmTransfer')
+            ->assertHasNoErrors();
+
+        $this->assertSame('one', file_get_contents($this->root.'/archive/one.txt'));
+        $this->assertFileExists($this->root.'/one.txt');
+    }
+
     public function test_it_uploads_multiple_files_and_can_restore_them_from_the_trash(): void
     {
         $user = User::factory()->create();

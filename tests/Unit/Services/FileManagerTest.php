@@ -74,6 +74,16 @@ class FileManagerTest extends TestCase
         $this->assertCount(3, $this->files->entries($this->root, showHidden: true));
     }
 
+    public function test_entries_include_unix_permissions(): void
+    {
+        file_put_contents($this->root.'/script.sh', 'echo hi');
+        chmod($this->root.'/script.sh', 0640);
+
+        $entry = collect($this->files->entries($this->root))->firstWhere('name', 'script.sh');
+
+        $this->assertSame('0640', $entry['permissions']);
+    }
+
     public function test_it_rejects_path_traversal(): void
     {
         file_put_contents($this->root.'/inside.txt', 'inside');
