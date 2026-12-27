@@ -85,9 +85,9 @@ case "$action" in
 
         logger -t panel-update "pull requested for branch $branch by ${SUDO_USER:-unknown}"
 
-        dirty="$(git_app status --porcelain 2>&1)" || fail "git status failed: $dirty"
+        dirty="$(git_app status --porcelain --untracked-files=no 2>&1)" || fail "git status failed: $dirty"
         if [ -n "$dirty" ]; then
-            fail "The panel checkout has local uncommitted changes; refusing to update. Commit or remove them first."
+            fail "The panel checkout has local uncommitted changes to tracked files; refusing to update. Commit or remove them first."
         fi
 
         before="$(git_app rev-parse HEAD 2>/dev/null)" || fail "Could not read the current panel commit."
