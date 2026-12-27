@@ -55,18 +55,30 @@ email and the admin login, then installs and starts everything:
 - **fail2ban** — sshd jail on the detected SSH port (5 tries / 10 min → 1 h
   ban), using the UFW action only when UFW is active.
 
-- **Mailu** — if Mailu is already installed (`/mailu/mailu.env` or `/opt/mailu/mailu.env`),
-  the installer enables its REST API, generates an API token, restarts Mailu's
-  admin/front containers and writes `MAILU_API_URL`, `MAILU_API_TOKEN` and
+- **Mailu** — on fresh installs the installer installs Docker (official repo,
+  with a distro-package fallback) and deploys Mailu (`2.0.38` by default) in
+  `/mailu` with Roundcube, Dovecot, Postfix, rspamd and Redis, local data
+  volumes, Caddy-proxied webmail/admin (`https://mail.<base domain>/`), UFW
+  mail ports, and an initial admin account. Credentials and the DNS checklist
+  go to `/root/mailu-credentials.txt`; the panel `.env` gets SMTP settings for
+  local delivery plus `MAILU_*` via `panel:mailu-connect`. Use
+  `--mail-hostname`, `--mail-domain`, `--mail-admin-password`,
+  `--mailu-version`, `--mailu-dir` and `--mailu-subnet` to override defaults,
+  or `--no-mailu` to skip. The mail hostname's DNS A record must point at the
+  server before Caddy can issue its TLS certificate.
+- **Existing Mailu** — if Mailu is already installed (`/mailu/mailu.env` or
+  `/opt/mailu/mailu.env`), the installer keeps its data/compose files,
+  enables its REST API, generates an API token, restarts Mailu's admin/front
+  containers and writes `MAILU_API_URL`, `MAILU_API_TOKEN` and
   `MAILU_WEB_URL` into the panel `.env` automatically. You can also run this
   on demand as root: `php artisan panel:mailu-connect`.
 
 Opt out with `--no-mysql`, `--no-phpmyadmin`, `--no-powerdns`,
-`--no-fail2ban`. On an existing installation the optional components are
-**off** unless they are already installed or you pass `--with-*`, so
-re-running the installer never adds services you did not ask for. Optional
-component failures warn and the panel continues without that component; check
-the log for details.
+`--no-fail2ban`, `--no-mailu`. On an existing installation the optional
+components are **off** unless they are already installed or you pass
+`--with-*`, so re-running the installer never adds services you did not ask
+for. Optional component failures warn and the panel continues without that
+component; check the log for details.
 
 Fully unattended:
 

@@ -53,10 +53,22 @@ WITH_MYSQL=0
 WITH_PHPMYADMIN=0
 WITH_FAIL2BAN=0
 WITH_POWERDNS=0
+WITH_MAILU=0
 OPT_MYSQL=""
 OPT_PHPMYADMIN=""
 OPT_FAIL2BAN=""
 OPT_POWERDNS=""
+OPT_MAILU=""
+MAIL_HOSTNAME=""
+MAIL_DOMAIN=""
+MAIL_ADMIN_PASSWORD=""
+MAILU_VERSION=""
+MAILU_SUBNET=""
+MAILU_DIR=""
+MAILU_ENV_FILE=""
+EXISTING_MAILU=0
+MAILU_DEFAULT_VERSION="2.0.38"
+MAILU_DEFAULT_SUBNET="172.28.90.0/24"
 PMA_PORT="8081"
 PMA_PORT_SET=0
 PMA_USER="dbadmin"
@@ -121,6 +133,14 @@ Usage: bash install.sh [options]
   --no-powerdns            Do not install PowerDNS
   --with-fail2ban          Install fail2ban with an sshd jail (default on fresh installs)
   --no-fail2ban            Do not install fail2ban
+  --with-mailu             Install Mailu mail server with Docker (default on fresh installs with a domain)
+  --no-mailu               Do not install Mailu / skip Mailu auto-connect
+  --mail-hostname <host>   Mailu webmail/admin hostname (default mail.<base domain>)
+  --mail-domain <domain>   Mail domain handled by Mailu (default derived from the mail hostname)
+  --mail-admin-password <pw> Initial Mailu admin password (default: random)
+  --mailu-version <ver>    Mailu image tag (default: 2.0.38)
+  --mailu-dir <path>       Mailu install directory (default: /mailu)
+  --mailu-subnet <cidr>    Docker subnet for Mailu (default: 172.28.90.0/24)
   --reset-password         Reset the password when the admin already exists
   --skip-firewall          Do not open web ports in UFW
   --yes, -y                Accept defaults, no prompts (generates a random admin password)
@@ -337,6 +357,26 @@ save_credentials() {
     chmod 600 "$file"
 }
 
+find_mailu_env() {
+    local candidate
+    for candidate in /mailu/mailu.env /opt/mailu/mailu.env /srv/mailu/mailu.env \
+        /etc/mailu/mailu.env /mailu/.env /opt/mailu/.env /srv/mailu/.env; do
+        if [[ -f "$candidate" ]]; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+mailu_env_value() {
+    local key="$1" file="$2" value
+    value="$(sed -n "s/^${key}=//p" "$file" 2>/dev/null | head -1 | tr -d '\r')"
+    value="${value#\"}"; value="${value%\"}"
+    value="${value#\'}"; value="${value%\'}"
+    printf '%s' "$value"
+}
+
 run_as_www() { ( cd "$APP_DIR" && sudo -u www-data "$PHP_BIN" artisan "$@" ); }
 
 # --------------------------------------------------------------- options ----
@@ -363,6 +403,14 @@ while (( $# )); do
         --no-powerdns)     OPT_POWERDNS=0; shift ;;
         --with-fail2ban)   OPT_FAIL2BAN=1; shift ;;
         --no-fail2ban)     OPT_FAIL2BAN=0; shift ;;
+        --with-mailu)      OPT_MAILU=1; shift ;;
+        --no-mailu)        OPT_MAILU=0; shift ;;
+        --mail-hostname)   MAIL_HOSTNAME="${2:-}"; shift 2 ;;
+        --mail-domain)     MAIL_DOMAIN="${2:-}"; shift 2 ;;
+        --mail-admin-password) MAIL_ADMIN_PASSWORD="${2:-}"; shift 2 ;;
+        --mailu-version)   MAILU_VERSION="${2:-}"; shift 2 ;;
+        --mailu-dir)       MAILU_DIR="${2:-}"; shift 2 ;;
+        --mailu-subnet)    MAILU_SUBNET="${2:-}"; shift 2 ;;
         --reset-password)  RESET_PASSWORD=1; shift ;;
         --skip-firewall)   SKIP_FIREWALL=1; shift ;;
         --yes|-y)          ASSUME_YES=1; shift ;;
@@ -458,6 +506,14 @@ elif [[ -f "$APP_DIR/.env" ]]; then
     warn "$APP_DIR has an .env but no artisan file; it will be backed up before installing."
 fi
 
+existing_mailu_env="$(find_mailu_env || true)"
+if [[ -n "$existing_mailu_env" ]]; then
+    EXISTING_MAILU=1
+    MAILU_ENV_FILE="$existing_mailu_env"
+    [[ -n "$MAILU_DIR" ]] || MAILU_DIR="$(dirname "$existing_mailu_env")"
+fi
+MAILU_DIR="${MAILU_DIR:-/mailu}"
+
 # Optional components: on by default for fresh installs, untouched on upgrades
 # unless explicitly requested with --with-* / --no-*.
 if (( UPGRADE )); then
@@ -465,6 +521,7 @@ if (( UPGRADE )); then
     WITH_PHPMYADMIN="${OPT_PHPMYADMIN:-0}"
     WITH_FAIL2BAN="${OPT_FAIL2BAN:-0}"
     WITH_POWERDNS="${OPT_POWERDNS:-0}"
+    WITH_MAILU="${OPT_MAILU:-0}"
 
     # On an existing server keep already-installed services in the run unless
     # the user explicitly turned them off.
@@ -480,11 +537,15 @@ if (( UPGRADE )); then
     if [[ -z "$OPT_POWERDNS" ]] && have pdns_server; then
         WITH_POWERDNS=1
     fi
+    if [[ -z "$OPT_MAILU" ]] && (( EXISTING_MAILU )); then
+        WITH_MAILU=1
+    fi
 else
     WITH_MYSQL="${OPT_MYSQL:-1}"
     WITH_PHPMYADMIN="${OPT_PHPMYADMIN:-1}"
     WITH_FAIL2BAN="${OPT_FAIL2BAN:-1}"
     WITH_POWERDNS="${OPT_POWERDNS:-1}"
+    WITH_MAILU="${OPT_MAILU:-1}"
 fi
 
 # phpMyAdmin cannot work without a MySQL server. Respect an explicit
@@ -613,6 +674,56 @@ else
 fi
 
 valid_timezone "$TIMEZONE" || die "Unknown timezone: $TIMEZONE"
+
+# --------------------------------------------------------------- mailu ------
+MAIL_HOSTNAME="$(printf '%s' "$MAIL_HOSTNAME" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+MAIL_DOMAIN="$(printf '%s' "$MAIL_DOMAIN" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+
+if (( EXISTING_MAILU )); then
+    if [[ -z "$MAIL_HOSTNAME" ]]; then
+        MAIL_HOSTNAME="$(mailu_env_value HOSTNAMES "$MAILU_ENV_FILE")"
+        MAIL_HOSTNAME="${MAIL_HOSTNAME%%,*}"
+    fi
+    [[ -n "$MAIL_HOSTNAME" ]] || MAIL_HOSTNAME="$(mailu_env_value HOSTNAME "$MAILU_ENV_FILE")"
+    [[ -n "$MAIL_DOMAIN" ]] || MAIL_DOMAIN="$(mailu_env_value DOMAIN "$MAILU_ENV_FILE")"
+    [[ -n "$MAILU_VERSION" ]] || MAILU_VERSION="$(mailu_env_value VERSION "$MAILU_ENV_FILE")"
+    [[ -n "$MAILU_SUBNET" ]] || MAILU_SUBNET="$(mailu_env_value SUBNET "$MAILU_ENV_FILE")"
+    [[ -n "$MAIL_ADMIN_PASSWORD" ]] || MAIL_ADMIN_PASSWORD="$(mailu_env_value INITIAL_ADMIN_PW "$MAILU_ENV_FILE")"
+fi
+
+if (( WITH_MAILU )); then
+    if [[ -z "$MAIL_HOSTNAME" ]] && (( ! IS_IP )) && [[ -n "$DOMAIN" ]] && valid_domain "$DOMAIN"; then
+        MAIL_HOSTNAME="mail.$(default_domain_base "$DOMAIN")"
+    fi
+
+    if [[ -z "$MAIL_HOSTNAME" ]] || ! valid_domain "$MAIL_HOSTNAME"; then
+        if [[ "${OPT_MAILU:-}" == "1" ]]; then
+            die "Mailu needs a valid mail hostname: pass --mail-hostname mail.example.com with a DNS A record pointing here."
+        fi
+        warn "Mailu skipped: no mail hostname available (pass --mail-hostname mail.example.com to enable it)."
+        WITH_MAILU=0
+    fi
+fi
+
+if (( WITH_MAILU )); then
+    [[ -n "$MAIL_DOMAIN" ]] || MAIL_DOMAIN="$(default_domain_base "$MAIL_HOSTNAME")"
+    valid_domain "$MAIL_DOMAIN" || die "Invalid Mailu mail domain: $MAIL_DOMAIN"
+    [[ -n "$MAILU_VERSION" ]] || MAILU_VERSION="$MAILU_DEFAULT_VERSION"
+    [[ -n "$MAILU_SUBNET" ]] || MAILU_SUBNET="$MAILU_DEFAULT_SUBNET"
+    [[ "$MAILU_VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || die "Invalid Mailu version: $MAILU_VERSION"
+    [[ "$MAILU_SUBNET" =~ ^[0-9./]+$ ]] || die "Invalid Mailu subnet: $MAILU_SUBNET"
+    if [[ -z "$MAIL_ADMIN_PASSWORD" ]]; then
+        MAIL_ADMIN_PASSWORD="$(random_password)"
+    fi
+    if (( ! EXISTING_MAILU )); then
+        if (( ${#MAIL_ADMIN_PASSWORD} < 8 )); then
+            die "The Mailu admin password must be at least 8 characters."
+        fi
+        [[ "$MAIL_ADMIN_PASSWORD" =~ ^[A-Za-z0-9._-]+$ ]] || die "The Mailu admin password may only contain letters, digits, dots, dashes and underscores."
+    fi
+    MAILU_ENV_FILE="${MAILU_ENV_FILE:-${MAILU_DIR}/mailu.env}"
+    ok "Mailu: ${MAIL_HOSTNAME} (domain ${MAIL_DOMAIN})"
+fi
 
 # DNS preflight (warning only; DNS may still be propagating).
 if (( TLS )) && [[ -n "$PUBLIC_IP" ]]; then
@@ -1850,21 +1961,291 @@ EOF
     fi
 }
 
+install_docker() {
+    step "Installing Docker"
+
+    if ! have docker; then
+        local docker_distro="${ID:-ubuntu}"
+        local codename="${VERSION_CODENAME:-}"
+        [[ -n "$codename" ]] || { warn "Cannot detect the OS codename for Docker."; return 1; }
+
+        install -m 0755 -d /etc/apt/keyrings || return 1
+        if ! curl_retry "https://download.docker.com/linux/${docker_distro}/gpg" -o /etc/apt/keyrings/docker.asc; then
+            warn "Could not download the Docker repository key."
+            return 1
+        fi
+        chmod a+r /etc/apt/keyrings/docker.asc
+        printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
+            "$(dpkg --print-architecture)" "$docker_distro" "$codename" \
+            > /etc/apt/sources.list.d/docker.list
+
+        if ! apt_update || ! apt_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
+            warn "Docker CE packages could not be installed from the official repository; trying distribution packages."
+            if ! apt_install docker.io docker-compose-v2 && ! apt_install docker.io docker-compose; then
+                warn "Could not install Docker."
+                return 1
+            fi
+        fi
+    fi
+
+    systemctl enable --now docker >/dev/null 2>&1 || true
+    if ! docker compose version >/dev/null 2>&1; then
+        apt_install docker-compose-plugin >/dev/null 2>&1 || true
+    fi
+    if ! docker compose version >/dev/null 2>&1; then
+        warn "Docker Compose plugin is not available."
+        return 1
+    fi
+    ok "Docker $(docker --version 2>/dev/null | awk '{print $3}' | tr -d ',') ready"
+}
+
+install_mailu() {
+    if (( ! WITH_MAILU )); then
+        return 0
+    fi
+
+    step "Installing Mailu mail server"
+
+    if (( EXISTING_MAILU )); then
+        if have docker; then
+            systemctl enable --now docker >/dev/null 2>&1 || true
+        fi
+        ok "Existing Mailu installation kept at ${MAILU_DIR}"
+        return 0
+    fi
+
+    local p
+    for p in 25 143 465 587 993 8090 8443; do
+        if port_busy "$p"; then
+            warn "Port ${p} is already in use; Mailu needs it."
+            return 1
+        fi
+    done
+
+    if ! install_docker; then
+        return 1
+    fi
+
+    local cert_dir="/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/${MAIL_HOSTNAME}"
+    local mailu_secret
+    mailu_secret="$(random_password)$(random_password)"
+
+    mkdir -p "$MAILU_DIR"/{data,dkim,filter,mail,mailqueue,redis,webmail} \
+        "$MAILU_DIR"/overrides/{nginx,dovecot,postfix,rspamd,roundcube} \
+        || { warn "Could not create the Mailu directories."; return 1; }
+
+    # Docker must not create the certificate bind-mount as root before Caddy
+    # can write the certificate for the mail hostname into it.
+    mkdir -p "$cert_dir" 2>/dev/null || true
+    if id caddy >/dev/null 2>&1; then
+        chown caddy:caddy "$cert_dir" 2>/dev/null || true
+        chmod 700 "$cert_dir" 2>/dev/null || true
+    fi
+
+    cat > "$MAILU_DIR/docker-compose.yml" <<COMPOSEEOF || { warn "Could not write the Mailu compose file."; return 1; }
+services:
+
+  front:
+    image: ghcr.io/mailu/nginx:\${VERSION}
+    restart: always
+    env_file: .env
+    logging:
+      driver: journald
+      options:
+        tag: mailu-front
+    ports:
+      - "25:25"
+      - "143:143"
+      - "465:465"
+      - "587:587"
+      - "993:993"
+      - "127.0.0.1:8090:80"
+      - "127.0.0.1:8443:443"
+    volumes:
+      - "${cert_dir}:/certs:ro"
+      - "./overrides/nginx:/overrides:ro"
+
+  redis:
+    image: redis:alpine
+    restart: always
+    volumes:
+      - "./redis:/data"
+
+  imap:
+    image: ghcr.io/mailu/dovecot:\${VERSION}
+    restart: always
+    env_file: .env
+    logging:
+      driver: journald
+      options:
+        tag: mailu-imap
+    volumes:
+      - "./mail:/mail"
+      - "./overrides/dovecot:/overrides:ro"
+    depends_on:
+      - front
+
+  smtp:
+    image: ghcr.io/mailu/postfix:\${VERSION}
+    restart: always
+    env_file: .env
+    logging:
+      driver: journald
+      options:
+        tag: mailu-smtp
+    volumes:
+      - "./mailqueue:/queue"
+      - "./overrides/postfix:/overrides:ro"
+    depends_on:
+      - front
+
+  antispam:
+    image: ghcr.io/mailu/rspamd:\${VERSION}
+    restart: always
+    env_file: .env
+    logging:
+      driver: journald
+      options:
+        tag: mailu-antispam
+    volumes:
+      - "./filter:/var/lib/rspamd"
+      - "./dkim:/dkim:ro"
+      - "./overrides/rspamd:/etc/rspamd/override.d:ro"
+    depends_on:
+      - front
+
+  admin:
+    image: ghcr.io/mailu/admin:\${VERSION}
+    restart: always
+    env_file: .env
+    logging:
+      driver: journald
+      options:
+        tag: mailu-admin
+    volumes:
+      - "./data:/data"
+      - "./dkim:/dkim"
+    depends_on:
+      - redis
+
+  webmail:
+    image: ghcr.io/mailu/webmail:\${VERSION}
+    restart: always
+    env_file: .env
+    volumes:
+      - "./webmail:/data"
+      - "./overrides/roundcube:/overrides:ro"
+    depends_on:
+      - imap
+
+networks:
+  default:
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: \${SUBNET}
+COMPOSEEOF
+
+    cat > "$MAILU_DIR/mailu.env" <<ENVEOF || { warn "Could not write the Mailu env file."; return 1; }
+VERSION=${MAILU_VERSION}
+SUBNET=${MAILU_SUBNET}
+
+DOMAIN=${MAIL_DOMAIN}
+HOSTNAMES=${MAIL_HOSTNAME}
+POSTMASTER=postmaster
+
+SECRET_KEY=${mailu_secret}
+TLS_FLAVOR=mail
+TLS_CERT_FILENAME=${MAIL_HOSTNAME}.crt
+TLS_KEYPAIR_FILENAME=${MAIL_HOSTNAME}.key
+
+WEB_ADMIN=/admin
+WEB_WEBMAIL=/webmail
+WEB_API=/api
+WEBROOT_REDIRECT=/webmail
+SITENAME=Mail
+WEBSITE=https://${MAIL_DOMAIN}
+WEBMAIL=roundcube
+WEBDAV=none
+ANTIVIRUS=none
+ANTISPAM=true
+ADMIN=true
+
+REAL_IP_HEADER=X-Forwarded-For
+REAL_IP_FROM=${MAILU_SUBNET}
+
+TZ=${TIMEZONE}
+MESSAGE_SIZE_LIMIT=52428800
+LOG_LEVEL=WARNING
+
+INITIAL_ADMIN_ACCOUNT=admin
+INITIAL_ADMIN_DOMAIN=${MAIL_DOMAIN}
+INITIAL_ADMIN_PW=${MAIL_ADMIN_PASSWORD}
+INITIAL_ADMIN_MODE=ifmissing
+ENVEOF
+
+    cp -a "$MAILU_DIR/mailu.env" "$MAILU_DIR/.env" || return 1
+    chmod 600 "$MAILU_DIR/mailu.env" "$MAILU_DIR/.env" || true
+
+    set_env MAIL_MAILER smtp
+    set_env MAIL_HOST 127.0.0.1
+    set_env MAIL_PORT 25
+    set_env MAIL_AUTO_TLS false
+    set_env MAIL_FROM_ADDRESS "panel@${MAIL_DOMAIN}"
+
+    save_credentials /root/mailu-credentials.txt \
+        "Mailu mail server" \
+        "Admin URL:  https://${MAIL_HOSTNAME}/admin" \
+        "Webmail:    https://${MAIL_HOSTNAME}/webmail" \
+        "Admin user: admin@${MAIL_DOMAIN}" \
+        "Admin pass: ${MAIL_ADMIN_PASSWORD}" \
+        "DNS: point ${MAIL_HOSTNAME} (A), @ (MX), SPF/DKIM/DMARC at your DNS provider" \
+        || warn "Could not save Mailu credentials."
+
+    local cert_file="${cert_dir}/${MAIL_HOSTNAME}.crt"
+    info "Waiting for the Caddy certificate for ${MAIL_HOSTNAME} (up to 60s)"
+    local cert_ready=0
+    for _ in $(seq 1 30); do
+        if [[ -f "$cert_file" ]]; then
+            cert_ready=1
+            break
+        fi
+        sleep 2
+    done
+    if (( cert_ready )); then
+        ok "TLS certificate ready for ${MAIL_HOSTNAME}"
+    else
+        warn "Caddy has not issued the certificate for ${MAIL_HOSTNAME} yet."
+        warn "Make sure its DNS A record points here; Mailu front will recover once the certificate exists."
+    fi
+
+    if ! ( cd "$MAILU_DIR" && docker compose pull ); then
+        warn "Could not pull the Mailu images."
+        return 1
+    fi
+    if ! ( cd "$MAILU_DIR" && docker compose up -d ); then
+        warn "Could not start the Mailu containers."
+        return 1
+    fi
+
+    sleep 3
+    ok "Mailu containers started in ${MAILU_DIR}"
+}
+
 # Connect the panel to an existing Mailu installation automatically. The
 # artisan command enables Mailu's REST API, generates a token when missing,
 # restarts Mailu admin/front and writes MAILU_* into the panel .env. It is a
 # no-op when Mailu is not installed on the server.
 connect_mailu() {
-    local found=""
-    local candidate
-    for candidate in /mailu/mailu.env /opt/mailu/mailu.env /srv/mailu/mailu.env \
-        /etc/mailu/mailu.env /mailu/.env /opt/mailu/.env /srv/mailu/.env; do
-        [[ -f "$candidate" ]] && { found="$candidate"; break; }
-    done
-    [[ -n "$found" ]] || return 0
+    local env_file="${MAILU_ENV_FILE:-}"
+    if [[ -z "$env_file" ]]; then
+        env_file="$(find_mailu_env || true)"
+    fi
+    [[ -n "$env_file" && -f "$env_file" ]] || return 0
 
     step "Connecting Mailu mail server"
-    if ( cd "$APP_DIR" && "$PHP_BIN" artisan panel:mailu-connect --no-interaction ); then
+    if ( cd "$APP_DIR" && "$PHP_BIN" artisan panel:mailu-connect --no-interaction --env-file="$env_file" ); then
         ok "Mailu connection configured"
     else
         warn "Mailu auto-connect did not finish; check the output above."
@@ -1900,8 +2281,6 @@ if (( WITH_FAIL2BAN )); then
     fi
 fi
 
-connect_mailu || warn "Mailu auto-connect skipped; set MAILU_* in .env manually if you use Mailu."
-
 # Components may have appended to .env; keep it readable only by root and the
 # web group.
 if [[ -f "$APP_DIR/.env" ]]; then
@@ -1933,7 +2312,7 @@ mkdir -p /etc/caddy || die "Could not create /etc/caddy."
 caddy_backup_dir="$TMP_DIR/caddy-original"
 rm -rf "$caddy_backup_dir"
 mkdir -p "$caddy_backup_dir" || die "Could not create temporary Caddy backup directory."
-for caddy_file in Caddyfile panel.caddy phpmyadmin.caddy; do
+for caddy_file in Caddyfile panel.caddy phpmyadmin.caddy mailu.caddy; do
     if [[ -f "/etc/caddy/$caddy_file" ]]; then
         cp -a "/etc/caddy/$caddy_file" "$caddy_backup_dir/$caddy_file" \
             || die "Could not back up /etc/caddy/$caddy_file."
@@ -1942,7 +2321,7 @@ done
 
 restore_caddy_files() {
     local caddy_file
-    for caddy_file in Caddyfile panel.caddy phpmyadmin.caddy; do
+    for caddy_file in Caddyfile panel.caddy phpmyadmin.caddy mailu.caddy; do
         if [[ -f "$caddy_backup_dir/$caddy_file" ]]; then
             cp -a "$caddy_backup_dir/$caddy_file" "/etc/caddy/$caddy_file" \
                 || warn "Could not restore /etc/caddy/$caddy_file."
@@ -2143,6 +2522,29 @@ CADDYEOF
     fi
 fi
 
+if (( WITH_MAILU )); then
+    mail_domain_re="${MAIL_HOSTNAME//./\\.}"
+    if grep -q "import /etc/caddy/mailu.caddy" /etc/caddy/Caddyfile 2>/dev/null; then
+        cat > /etc/caddy/mailu.caddy <<CADDYEOF
+${MAIL_HOSTNAME} {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8090
+}
+CADDYEOF
+    elif grep -qE "^[[:space:]]*(https?://)?${mail_domain_re}([[:space:],{]|$)" /etc/caddy/Caddyfile 2>/dev/null; then
+        ok "Keeping the existing Caddy site for ${MAIL_HOSTNAME} unchanged"
+    else
+        cat > /etc/caddy/mailu.caddy <<CADDYEOF
+${MAIL_HOSTNAME} {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8090
+}
+CADDYEOF
+        printf '\nimport /etc/caddy/mailu.caddy\n' >> /etc/caddy/Caddyfile
+        ok "Added the Mailu web/admin proxy for ${MAIL_HOSTNAME} to the Caddyfile"
+    fi
+fi
+
 caddy fmt --overwrite /etc/caddy/Caddyfile >/dev/null 2>&1 || true
 if ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
     caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || true
@@ -2209,6 +2611,32 @@ if (( ! SKIP_FIREWALL )) && (( ufw_active )); then
         ufw allow 53/tcp >/dev/null 2>&1 || true
         ok "UFW allows DNS (53/udp and 53/tcp) for PowerDNS"
     fi
+
+    if (( WITH_MAILU )); then
+        ufw allow 80/tcp >/dev/null 2>&1 || true
+        ufw allow 443/tcp >/dev/null 2>&1 || true
+        for mail_port in 25 143 465 587 993; do
+            ufw allow "${mail_port}/tcp" >/dev/null 2>&1 || true
+        done
+        ok "UFW allows mail ports (25, 143, 465, 587, 993) and 80/443 for Mailu"
+    fi
+fi
+
+# ------------------------------------------------------------------ mailu ---
+if (( WITH_MAILU )); then
+    if ! install_mailu; then
+        warn "Mailu setup incomplete; continuing without the mail server."
+        WITH_MAILU=0
+    fi
+fi
+
+if (( WITH_MAILU )); then
+    connect_mailu || warn "Mailu auto-connect skipped; set MAILU_* in .env manually if you use Mailu."
+fi
+
+if [[ -f "$APP_DIR/.env" ]]; then
+    chown root:www-data "$APP_DIR/.env" 2>/dev/null || true
+    chmod 640 "$APP_DIR/.env" 2>/dev/null || true
 fi
 
 # ---------------------------------------------------------------- optimize --
@@ -2322,6 +2750,9 @@ fi
 if (( WITH_FAIL2BAN )); then
     echo "  fail2ban: sshd jail (fail2ban-client status sshd)"
 fi
+if (( WITH_MAILU )) && [[ -f /root/mailu-credentials.txt ]]; then
+    echo "  Mailu:    https://${MAIL_HOSTNAME}/admin (admin + DNS checklist in /root/mailu-credentials.txt)"
+fi
 
 if (( ! TLS )); then
     echo
@@ -2332,6 +2763,9 @@ fi
 echo
 echo "Next steps:"
 echo "  1. Log in and open Settings to add Telegram / email alerts."
-echo "  2. Add sites on the Sites page."
-echo "  3. Optional: configure Google Drive backups in .env and re-run 'php artisan optimize'."
-echo "  4. Re-run this script any time to update the panel."
+echo "  2. Add sites on the Domains page (or sync them from PowerDNS)."
+if (( WITH_MAILU )); then
+    echo "  3. For mail: point the A record for ${MAIL_HOSTNAME}, MX and SPF/DKIM/DMARC records at this server."
+fi
+echo "  4. Optional: configure Google Drive backups in .env and re-run 'php artisan optimize'."
+echo "  5. Re-run this script any time to update the panel."

@@ -88,7 +88,15 @@ class ConnectMailu extends Command
         }
 
         $domain = trim((string) $this->envValue($envFile, 'DOMAIN'));
-        $host = trim((string) $this->envValue($envFile, 'HOSTNAME'));
+        $host = trim((string) $this->envValue($envFile, 'HOSTNAMES'));
+
+        if ($host === '') {
+            $host = trim((string) $this->envValue($envFile, 'HOSTNAME'));
+        }
+
+        if (str_contains($host, ',')) {
+            $host = trim(explode(',', $host)[0]);
+        }
 
         if ($host === '') {
             $host = $domain !== ''

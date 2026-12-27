@@ -32,7 +32,7 @@ class MailuAutoConnectTest extends TestCase
         $dotEnv = $this->base.'/.env';
         $panelEnv = $this->base.'/panel.env';
 
-        file_put_contents($mailuEnv, "DOMAIN=example.com\nAPI=false\nAPI_TOKEN=\nSECRET_KEY=keepme\n");
+        file_put_contents($mailuEnv, "DOMAIN=example.com\nHOSTNAMES=mail.example.com\nAPI=false\nAPI_TOKEN=\nSECRET_KEY=keepme\n");
         file_put_contents($dotEnv, "DOMAIN=example.com\nAPI=false\nAPI_TOKEN=\n");
         file_put_contents($panelEnv, "APP_NAME=Panel\n");
 
