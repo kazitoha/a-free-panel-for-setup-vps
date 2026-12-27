@@ -1,0 +1,292 @@
+<x-filament-panels::page>
+    @php
+        $configured = $this->configured();
+        $domains = $configured ? $this->domains() : [];
+        $selected = $configured && $this->domain ? $this->selectedDomain() : [];
+        $users = $configured && $this->domain ? $this->users() : [];
+        $aliases = $configured && $this->domain ? $this->aliases() : [];
+        $queue = $this->queue();
+        $dns = [
+            'MX' => $selected['dns_mx'] ?? null,
+            'SPF' => $selected['dns_spf'] ?? null,
+            'DKIM' => $selected['dns_dkim'] ?? null,
+            'DMARC' => $selected['dns_dmarc'] ?? null,
+            'DMARC report' => $selected['dns_dmarc_report'] ?? null,
+            'TLSA' => isset($selected['dns_tlsa']) && is_array($selected['dns_tlsa']) ? implode("\n", $selected['dns_tlsa']) : ($selected['dns_tlsa'] ?? null),
+        ];
+    @endphp
+
+    <div class="panel-stack">
+        @if (! $configured)
+            <div class="panel-notice panel-notice--warning">
+                <p class="panel-notice-title">Mailu API is not configured</p>
+                <p>
+                    Enable the Mailu REST API (<code>API=true</code> and an <code>API_TOKEN</code> in <code>mailu.env</code>)
+                    and add <code>MAILU_API_URL</code> and <code>MAILU_API_TOKEN</code> to the panel's server <code>.env</code>.
+                    Optionally set <code>MAILU_WEB_URL</code> for the admin/webmail links.
+                </p>
+            </div>
+        @else
+            <div class="panel-row panel-row--between">
+                <div>
+                    <h2 class="panel-title">Domains, mailboxes &amp; aliases</h2>
+                    <p class="panel-subtle">Managed through the Mailu REST API. Every change is recorded in the activity log.</p>
+                </div>
+                <div class="panel-actions">
+                    @if ($this->webUrl() !== '')
+                        <a href="{{ $this->webUrl() }}" target="_blank" rel="noopener" class="btn btn-secondary">Open Mailu</a>
+                    @endif
+                    @if ($this->domain)
+                        <a href="{{ \App\Filament\Pages\ManageDns::getUrl(['zone' => $this->domain]) }}" class="btn btn-secondary" wire:navigate>DNS zone</a>
+                    @endif
+                </div>
+            </div>
+
+            @if ($error)
+                <div class="panel-notice panel-notice--warning">
+                    <p class="panel-notice-title">Mailu API error</p>
+                    <p>{{ $error }}</p>
+                </div>
+            @endif
+
+            @if ($credentials)
+                <div class="panel-notice panel-notice--success">
+                    <p class="panel-notice-title">{{ $credentials['label'] }}</p>
+                    <p class="panel-mono">Email: {{ $credentials['email'] }}</p>
+                    <p class="panel-mono">Password: {{ $credentials['password'] }}</p>
+                    <div class="panel-actions">
+                        <button type="button" wire:click="$set('credentials', null)" class="btn btn-secondary btn--small">Hide</button>
+                    </div>
+                </div>
+            @endif
+
+            <div class="panel-grid-2">
+                <section class="panel-card panel-card--padded panel-stack--tight">
+                    <div>
+                        <h3 class="panel-title">Select domain</h3>
+                        <p class="panel-subtle">{{ count($domains) }} mail domain(s) in Mailu.</p>
+                    </div>
+                    <label class="panel-field">
+                        <span class="panel-label">Mail domain</span>
+                        <select wire:model.live="domain" class="panel-input">
+                            @forelse ($domains as $item)
+                                <option value="{{ $item['name'] ?? '' }}">{{ $item['name'] ?? '' }}</option>
+                            @empty
+                                <option value="">No domains yet</option>
+                            @endforelse
+                        </select>
+                    </label>
+                </section>
+
+                <section class="panel-card panel-card--padded panel-stack--tight">
+                    <div>
+                        <h3 class="panel-title">Add domain</h3>
+                        <p class="panel-subtle">Create the domain here, then add the DNS records below to your zone.</p>
+                    </div>
+                    <form wire:submit="createDomain" class="panel-form-grid">
+                        <label class="panel-field panel-field--wide">
+                            <span class="panel-label">Domain name</span>
+                            <input type="text" wire:model="newDomain" class="panel-input" placeholder="example.com">
+                        </label>
+                        <div class="panel-actions">
+                            <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Add domain</button>
+                        </div>
+                    </form>
+                </section>
+            </div>
+
+            @if ($selected !== [])
+                <section class="panel-card panel-card--padded panel-stack--tight">
+                    <div>
+                        <h3 class="panel-title">DNS records for {{ $selected['name'] ?? $domain }}</h3>
+                        <p class="panel-subtle">Values reported by Mailu (MX, SPF, DKIM, DMARC). Publish them in the DNS zone.</p>
+                    </div>
+                    <div class="panel-stack--tight">
+                        @foreach ($dns as $label => $value)
+                            @if (is_string($value) && trim($value) !== '')
+                                <div>
+                                    <p class="panel-label">{{ $label }}</p>
+                                    <pre class="panel-code-block panel-code-block--wrap">{{ trim($value) }}</pre>
+                                </div>
+                            @endif
+                        @endforeach
+                    </div>
+                </section>
+            @endif
+
+            <section class="panel-card panel-card--clip">
+                <div class="panel-card-header">
+                    <h3 class="panel-title">Mailboxes{{ $domain ? ' · '.$domain : '' }}</h3>
+                </div>
+                <div class="panel-table-wrap">
+                    <table class="panel-table">
+                        <thead>
+                            <tr>
+                                <th>Email</th>
+                                <th>Name</th>
+                                <th>Quota</th>
+                                <th>Status</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse ($users as $user)
+                                @php
+                                    $quota = (int) ($user['quota_bytes'] ?? 0);
+                                    $used = (int) ($user['quota_bytes_used'] ?? 0);
+                                @endphp
+                                <tr wire:key="mu-{{ $user['email'] ?? '' }}">
+                                    <td><span class="panel-mono">{{ $user['email'] ?? '' }}</span></td>
+                                    <td>{{ $user['displayed_name'] ?? '—' }}</td>
+                                    <td>
+                                        {{ $this->humanBytes($used) }}
+                                        @if ($quota > 0)
+                                            / {{ $this->humanBytes($quota) }}
+                                        @endif
+                                    </td>
+                                    <td>
+                                        <span @class([
+                                            'panel-badge',
+                                            'panel-badge--ok' => (bool) ($user['enabled'] ?? true),
+                                            'panel-badge--gray' => ! (bool) ($user['enabled'] ?? true),
+                                        ])>{{ ($user['enabled'] ?? true) ? 'enabled' : 'disabled' }}</span>
+                                    </td>
+                                    <td>
+                                        <div class="panel-actions">
+                                            <button type="button"
+                                                    wire:click="resetUserPassword('{{ $user['email'] ?? '' }}')"
+                                                    wire:confirm="Reset the password for {{ $user['email'] ?? '' }}? A new random password will be shown once."
+                                                    wire:loading.attr="disabled"
+                                                    class="btn btn-secondary btn--small">
+                                                Reset password
+                                            </button>
+                                            <button type="button"
+                                                    wire:click="deleteUser('{{ $user['email'] ?? '' }}')"
+                                                    wire:confirm="Delete mailbox {{ $user['email'] ?? '' }}? Mail stays on disk but the account is removed."
+                                                    wire:loading.attr="disabled"
+                                                    class="btn btn-danger btn--small">
+                                                Delete
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="5" class="panel-table-empty">No mailboxes in this domain yet.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="panel-card panel-card--padded panel-stack">
+                <div>
+                    <h3 class="panel-title">Create mailbox</h3>
+                    <p class="panel-subtle">Leave the password blank to generate one (shown once after creation).</p>
+                </div>
+                <form wire:submit="createUser" class="panel-form-grid">
+                    <label class="panel-field">
+                        <span class="panel-label">Mailbox (before @)</span>
+                        <input type="text" wire:model="newUser.local" class="panel-input" placeholder="info">
+                    </label>
+                    <label class="panel-field">
+                        <span class="panel-label">Display name</span>
+                        <input type="text" wire:model="newUser.name" class="panel-input" placeholder="Info">
+                    </label>
+                    <label class="panel-field">
+                        <span class="panel-label">Password (optional)</span>
+                        <input type="text" wire:model="newUser.password" class="panel-input" placeholder="Generate if blank">
+                    </label>
+                    <label class="panel-field">
+                        <span class="panel-label">Quota (MB, 0 = unlimited)</span>
+                        <input type="number" min="0" wire:model="newUser.quota_mb" class="panel-input">
+                    </label>
+                    <div class="panel-actions">
+                        <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Create mailbox</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="panel-card panel-card--clip">
+                <div class="panel-card-header">
+                    <h3 class="panel-title">Aliases{{ $domain ? ' · '.$domain : '' }}</h3>
+                </div>
+                <div class="panel-table-wrap">
+                    <table class="panel-table">
+                        <thead>
+                            <tr>
+                                <th>Alias</th>
+                                <th>Destination(s)</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse ($aliases as $alias)
+                                <tr wire:key="ma-{{ $alias['email'] ?? '' }}">
+                                    <td><span class="panel-mono">{{ $alias['email'] ?? '' }}</span></td>
+                                    <td>{{ implode(', ', (array) ($alias['destination'] ?? [])) }}</td>
+                                    <td>
+                                        <button type="button"
+                                                wire:click="deleteAlias('{{ $alias['email'] ?? '' }}')"
+                                                wire:confirm="Delete alias {{ $alias['email'] ?? '' }}?"
+                                                wire:loading.attr="disabled"
+                                                class="btn btn-danger btn--small">
+                                            Delete
+                                        </button>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="3" class="panel-table-empty">No aliases in this domain yet.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="panel-card panel-card--padded panel-stack">
+                <div>
+                    <h3 class="panel-title">Create alias</h3>
+                    <p class="panel-subtle">Destinations must be existing mailboxes or external addresses; separate multiple with commas.</p>
+                </div>
+                <form wire:submit="createAlias" class="panel-form-grid">
+                    <label class="panel-field">
+                        <span class="panel-label">Alias (before @)</span>
+                        <input type="text" wire:model="newAlias.local" class="panel-input" placeholder="sales">
+                    </label>
+                    <label class="panel-field panel-field--wide">
+                        <span class="panel-label">Destinations</span>
+                        <input type="text" wire:model="newAlias.destinations" class="panel-input" placeholder="info@{{ $domain ?? 'example.com' }}, owner@example.com">
+                    </label>
+                    <div class="panel-actions">
+                        <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Create alias</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="panel-card panel-card--padded panel-stack--tight">
+                <div>
+                    <h3 class="panel-title">Mail queue</h3>
+                    <p class="panel-subtle">
+                        Cached output of <code>postqueue -p</code> from the Mailu postfix container, refreshed every minute
+                        @if ($queue['at'])
+                            · last refresh {{ \Illuminate\Support\Carbon::parse($queue['at'])->timezone(config('app.timezone'))->diffForHumans() }}
+                        @endif
+                    </p>
+                </div>
+                @if ($queue['available'] === null)
+                    <p class="panel-subtle">No queue snapshot yet — wait for the next scheduler tick.</p>
+                @elseif ($queue['error'])
+                    <div class="panel-notice panel-notice--warning">
+                        <p class="panel-notice-title">Could not read the mail queue</p>
+                        <p>{{ $queue['error'] }}</p>
+                    </div>
+                @else
+                    <pre class="panel-code-block panel-code-block--wrap">{{ $queue['output'] !== '' ? $queue['output'] : 'The mail queue is empty.' }}</pre>
+                @endif
+            </section>
+        @endif
+    </div>
+</x-filament-panels::page>
