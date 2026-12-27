@@ -23,48 +23,68 @@ A self-hosted Laravel + Filament control panel for an Ubuntu/Debian VPS. It give
 - **OS:** Ubuntu 24.04 / 22.04 or Debian (64-bit)
 - **Access:** root shell (SSH)
 - **Resources:** ~1 GB+ RAM is workable; 2 GB+ recommended. At least 2 GB free disk.
-- **Domain:** a hostname such as `panel.example.com` with its **A record pointing to the server IP before you run the installer** (needed for the Let's Encrypt certificate)
-- **Firewall:** ports `80` and `443` open at your VPS provider
+- **Domain:** optional. With no domain the installer serves the panel on the server's public IP over plain HTTP (`http://<server-ip>:8080`). With a domain, point its **A record at the server IP before running the installer**.
+- **Firewall:** open the port you use at your VPS provider — `8080` (and `8081` if using phpMyAdmin) for IP mode, or `80`/`443` for a domain with HTTPS. Open `53/tcp` and `53/udp` if you use PowerDNS.
 
 ## Install — fresh VPS, one command
 
-Log in as root and run:
+### No domain? IP + port mode (zero prompts)
+
+Log in as root and run this one line. It auto-detects the server's public IP, generates an admin password, installs everything and prints the login URL:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash -s -- --yes
+```
+
+The panel comes up at `http://<server-public-ip>:8080/admin` (if `8080` is busy, the installer picks the next free port and prints it). The generated admin login is also saved to `/root/panel-admin-credentials.txt`.
+
+### With a domain
+
+Log in as root and run interactively:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash
 ```
 
-If your terminal cannot show the prompts, download the script first and run it:
+Or fully unattended after pointing your domain's A record at the server:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
+sudo bash install.sh --domain panel.example.com --email me@example.com --yes
+```
+
+If your terminal cannot show prompts, download the script first and run it:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
 sudo bash install.sh
 ```
 
-The installer asks for:
+The interactive installer asks for:
 
-1. **Panel domain** (blank = serve over plain HTTP on `http://<server-ip>:8080` instead)
-2. **Email for Let's Encrypt notices**
+1. **Panel domain** (leave blank for plain-HTTP IP mode on `http://<server-ip>:8080`)
+2. **Email for Let's Encrypt notices** (domain mode only)
 3. **Admin login email**, **password** (blank = generated), and **display name**
 
 Then it installs and starts everything:
 
 - PHP 8.4 (or 8.3+) with FPM and required extensions (`mbstring`, `xml`, `curl`, `zip`, `sqlite3`, `mysql`, `intl`, `bcmath`, `gd`)
-- Composer, Node.js (only when front-end assets need building), and Caddy with automatic HTTPS
+- Composer, Node.js (only when front-end assets need building), and Caddy with automatic HTTPS in domain mode
 - The panel in `/var/www/panel` with a generated `.env` and **SQLite** database
 - Migrations and the first admin account (`php artisan panel:install`)
 - Caddy site config and PHP-FPM hardening (process execution disabled in FPM; kept for the CLI scheduler)
 - `www-data` cron entry for `php artisan schedule:run` every minute
-- Restricted helpers `/usr/local/bin/panel-upgrade`, `/usr/local/bin/panel-firewall`, `/usr/local/bin/panel-caddy` with their sudoers rules
-- UFW rules for `80`/`443` when UFW is already active (SSH is never touched)
+- Restricted helpers `/usr/local/bin/panel-upgrade`, `/usr/local/bin/panel-firewall`, `/usr/local/bin/panel-caddy`, `/usr/local/bin/panel-service` with their sudoers rules
+- UFW rules for the panel/phpMyAdmin ports when UFW is already active (SSH is never touched)
 
 ### Optional components (enabled by default on fresh installs)
 
 - **MySQL** — installs `mysql-server`, creates a read-only `panel_ro` user (`SELECT, SHOW VIEW, PROCESS`), and writes `DB_READONLY_*` into `.env` so the Database/Health pages work immediately. Credentials: `/root/panel-db-readonly.txt`.
 - **phpMyAdmin 5.2** — `https://<domain>/phpmyadmin/` behind Caddy basic auth, with a full-privilege MySQL user for its login. Credentials: `/root/phpmyadmin-credentials.txt`. In IP mode it listens on plain HTTP (`:8081` by default) — use `--allow-from` or add a domain before leaving it exposed.
-- **fail2ban** — sshd jail (5 tries / 10 min → 1 hour ban), using the UFW action when UFW is active.
+- **PowerDNS** — authoritative DNS with its API bound to loopback and a MySQL backend. On a fresh install its API takes the next free loopback port after the panel/phpMyAdmin ports. In IP mode set real nameservers in `PDNS_DEFAULT_NAMESERVERS` inside `.env` before creating zones. When UFW is active, `53/udp` and `53/tcp` are opened.
+- **fail2ban** — sshd jail on the detected SSH port (5 tries / 10 min → 1 hour ban), using the UFW action only when UFW is active.
 
-Opt out with `--no-mysql`, `--no-phpmyadmin`, `--no-fail2ban`. On an existing installation these three stay off unless you pass `--with-*` again, so re-running the installer never adds services you did not ask for.
+Opt out with `--no-mysql`, `--no-phpmyadmin`, `--no-powerdns`, `--no-fail2ban`. On an existing installation optional components stay off unless already installed or requested with `--with-*`, so re-running the installer never adds services you did not ask for. Optional component failures warn and the panel continues without that component.
 
 ### Unattended install
 
@@ -72,11 +92,11 @@ Opt out with `--no-mysql`, `--no-phpmyadmin`, `--no-fail2ban`. On an existing in
 sudo bash install.sh --domain panel.example.com --email me@example.com --yes
 ```
 
-Lean install without MySQL / phpMyAdmin / fail2ban:
+Lean install without MySQL / phpMyAdmin / PowerDNS / fail2ban:
 
 ```bash
 sudo bash install.sh --domain panel.example.com --yes \
-  --no-mysql --no-phpmyadmin --no-fail2ban
+  --no-mysql --no-phpmyadmin --no-powerdns --no-fail2ban
 ```
 
 Useful flags:
@@ -95,6 +115,7 @@ Useful flags:
 | `--no-tls` | Serve plain HTTP (local/IP testing) |
 | `--with-mysql` / `--no-mysql` | Enable/disable MySQL |
 | `--with-phpmyadmin` / `--no-phpmyadmin` | Enable/disable phpMyAdmin |
+| `--with-powerdns` / `--no-powerdns` | Enable/disable PowerDNS |
 | `--with-fail2ban` / `--no-fail2ban` | Enable/disable fail2ban |
 | `--phpmyadmin-port <port>` | phpMyAdmin port in IP mode (default `8081`) |
 | `--reset-password` | Set a new admin password on an existing install |
@@ -102,22 +123,23 @@ Useful flags:
 | `--yes`, `-y` | Accept defaults, no prompts |
 | `--non-interactive` | Never prompt; missing values must come from flags |
 
-See `bash install.sh --help` for the full list.
+See `bash install.sh --help` for the full list. Environment overrides: `PANEL_REPO_URL`, `PANEL_BRANCH`, `PANEL_PUBLIC_IP`.
 
 ### No domain? IP + port mode
 
-Leave the domain blank (or omit `--domain`). The installer detects the public IP (or you can type `1.2.3.4:9090` at the prompt) and serves the panel over plain HTTP:
+Omit `--domain` (or leave the domain blank). The installer detects the public IP (or you can pass `PANEL_PUBLIC_IP=203.0.113.10`, or type `1.2.3.4:9090` at the prompt) and serves the panel over plain HTTP:
 
 ```
 http://203.0.113.10:8080/admin
 ```
 
 - Default port is `8080`; change with `--port` (if busy, the next free port is picked automatically)
-- No certificate, so `SESSION_SECURE_COOKIE=false`
-- UFW opens only that port
-- phpMyAdmin (if enabled) uses the next port, `8081` by default
-- Restrict access to your own IP with `--allow-from 203.0.113.50`
-- Add a domain later by re-running with `--domain`; Caddy then gets a certificate and the panel moves to HTTPS
+- No certificate, so `SESSION_SECURE_COOKIE=false` — plain HTTP is not encrypted; use it for setup/testing or add a domain for production
+- UFW opens the panel port, and phpMyAdmin's port if enabled
+- phpMyAdmin (if enabled) gets the next free port, `8081` by default
+- Restrict access to your own IP with `--allow-from 203.0.113.50` (requires UFW active)
+- Add a domain later by re-running with `--domain`; Caddy gets a certificate and the panel moves to HTTPS, updating `APP_URL`, `SESSION_SECURE_COOKIE` and `PHPMYADMIN_URL`
+- Provider firewall/security group must allow the chosen port; the installer warns if the public check fails
 
 ## After installation
 
