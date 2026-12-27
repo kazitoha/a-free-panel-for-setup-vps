@@ -1,39 +1,27 @@
 <?php
 
-namespace App\Filament\Pages;
+namespace App\Livewire;
 
+use App\Models\Domain;
 use App\Services\ActivityLogger;
+use App\Services\DomainProvisioner;
 use App\Services\PowerDnsClient;
-use BackedEnum;
 use Filament\Notifications\Notification;
-use Filament\Pages\Page;
-use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\View\View;
 use Illuminate\Validation\Rule;
+use Livewire\Component;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Throwable;
-use UnitEnum;
 
-class ManageDns extends Page
+/**
+ * Per-domain DNS record editor. Rendered inside the Domains table DNS modal,
+ * so admins can view and change records without a separate DNS zones page.
+ */
+class DomainDnsPanel extends Component
 {
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedGlobeAlt;
+    public Domain $domain;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Sites';
-
-    protected static ?string $navigationLabel = 'DNS zones';
-
-    protected static ?string $title = 'DNS zones';
-
-    protected static ?string $slug = 'dns';
-
-    protected static ?int $navigationSort = 3;
-
-    protected string $view = 'filament.pages.manage-dns';
-
-    public ?string $zone = null;
-
-    /**
-     * @var array{name: string, nameservers: string}
-     */
-    public array $newZone = ['name' => '', 'nameservers' => ''];
+    public string $zone = '';
 
     /**
      * @var array{name: string, type: string, ttl: int|string, content: string, priority: string}
@@ -60,27 +48,16 @@ class ManageDns extends Page
      */
     private ?array $recordsCache = null;
 
-    /**
-     * @var list<array{id: string, name: string, kind: string, serial: ?string}>|null
-     */
-    private ?array $zonesCache = null;
-
-    public function mount(): void
+    public function mount(Domain $domain): void
     {
-        $requested = trim((string) request()->query('zone', ''));
+        $this->authorizeAdmin();
 
-        if ($requested !== '' && preg_match('/^[a-z0-9.-]+$/i', $requested) === 1) {
-            $this->zone = $requested;
+        $this->domain = $domain;
+        $this->zone = $this->resolveZone();
+
+        if ($domain->dns_zone === null) {
+            $this->ensureZone();
         }
-
-        if (filled(config('panel.pdns_default_nameservers'))) {
-            $this->newZone['nameservers'] = implode(', ', (array) config('panel.pdns_default_nameservers'));
-        }
-    }
-
-    public static function canAccess(): bool
-    {
-        return auth()->user()?->isAdmin() ?? false;
     }
 
     public function configured(): bool
@@ -89,27 +66,54 @@ class ManageDns extends Page
     }
 
     /**
-     * @return list<array{id: string, name: string, kind: string, serial: ?string}>
+     * Make sure the domain has a PowerDNS zone before showing records. When
+     * no zone exists yet the panel creates one with default A records so the
+     * DNS button works without a separate zone setup step.
      */
-    public function zones(): array
+    public function ensureZone(): void
     {
-        $client = app(PowerDnsClient::class);
+        $this->authorizeAdmin();
 
-        if (! $client->configured()) {
-            return [];
-        }
+        $this->error = null;
+        $this->recordsCache = null;
 
-        if ($this->zonesCache !== null) {
-            return $this->zonesCache;
+        if (! $this->configured()) {
+            return;
         }
 
         try {
-            return $this->zonesCache = $client->zones();
+            $client = app(PowerDnsClient::class);
+
+            if ($this->domain->dns_zone === null) {
+                $existing = $client->findZone($this->zone);
+
+                if ($existing === null) {
+                    app(DomainProvisioner::class)->createDnsZone($this->domain);
+                    $this->domain->refresh();
+                } else {
+                    $this->domain->forceFill(['dns_zone' => $this->zone])->saveQuietly();
+                }
+            }
+
+            $this->zone = $this->resolveZone();
         } catch (Throwable $exception) {
             $this->error = $exception->getMessage();
-
-            return [];
         }
+    }
+
+    public function recreateZone(): void
+    {
+        $this->authorizeAdmin();
+
+        $this->domain->forceFill(['dns_zone' => null])->saveQuietly();
+        $this->zone = $this->resolveZone();
+        $this->ensureZone();
+    }
+
+    public function refreshRecords(): void
+    {
+        $this->error = null;
+        $this->recordsCache = null;
     }
 
     /**
@@ -117,7 +121,7 @@ class ManageDns extends Page
      */
     public function records(): array
     {
-        if ($this->zone === null) {
+        if (! $this->configured() || $this->zone === '') {
             return [];
         }
 
@@ -134,82 +138,11 @@ class ManageDns extends Page
         }
     }
 
-    public function openZone(string $zone): void
-    {
-        $this->zone = rtrim(strtolower($zone), '.');
-        $this->error = null;
-        $this->recordsCache = null;
-        $this->cancelEdit();
-    }
-
-    public function backToZones(): void
-    {
-        $this->zone = null;
-        $this->error = null;
-        $this->recordsCache = null;
-        $this->zonesCache = null;
-        $this->cancelEdit();
-    }
-
-    public function createZone(): void
-    {
-        $validated = $this->validate([
-            'newZone.name' => ['required', 'string', 'max:253', 'regex:/^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/'],
-            'newZone.nameservers' => ['nullable', 'string', 'max:500'],
-        ], [], ['newZone.name' => 'domain', 'newZone.nameservers' => 'nameservers']);
-
-        $client = app(PowerDnsClient::class);
-        $name = strtolower(trim($validated['newZone']['name']));
-        $nameservers = array_values(array_filter(array_map('trim', explode(',', (string) ($validated['newZone']['nameservers'] ?? '')))));
-
-        try {
-            $client->createZone($name, $nameservers);
-
-            $ip = trim((string) config('panel.server_ip'));
-
-            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
-                $client->addRecord($name, '@', 'A', $ip, 3600);
-                $client->addRecord($name, 'www', 'A', $ip, 3600);
-            }
-
-            app(ActivityLogger::class)->log('dns.zone.create', "Created DNS zone {$name}", ['zone' => $name, 'nameservers' => $nameservers]);
-
-            Notification::make()
-                ->title('DNS zone created')
-                ->body($name.' is now managed by PowerDNS.')
-                ->success()
-                ->send();
-
-            $this->newZone = ['name' => '', 'nameservers' => implode(', ', (array) config('panel.pdns_default_nameservers', []))];
-            $this->zonesCache = null;
-            $this->openZone($name);
-        } catch (Throwable $exception) {
-            Notification::make()->title('Could not create the DNS zone')->body($exception->getMessage())->danger()->send();
-        }
-    }
-
-    public function deleteZone(): void
-    {
-        if ($this->zone === null) {
-            return;
-        }
-
-        $zone = $this->zone;
-
-        try {
-            app(PowerDnsClient::class)->deleteZone($zone);
-            app(ActivityLogger::class)->log('dns.zone.delete', "Deleted DNS zone {$zone}", ['zone' => $zone]);
-
-            Notification::make()->title('DNS zone deleted')->body($zone.' was removed from PowerDNS.')->success()->send();
-            $this->backToZones();
-        } catch (Throwable $exception) {
-            Notification::make()->title('Could not delete the DNS zone')->body($exception->getMessage())->danger()->send();
-        }
-    }
-
     public function createRecord(): void
     {
-        if ($this->zone === null) {
+        $this->authorizeAdmin();
+
+        if ($this->zone === '') {
             return;
         }
 
@@ -245,11 +178,12 @@ class ManageDns extends Page
                 'zone' => $this->zone,
                 'name' => $validated['newRecord']['name'],
                 'type' => $validated['newRecord']['type'],
-            ]);
+            ], subject: $this->domain);
 
             Notification::make()->title('DNS record added')->success()->send();
             $this->newRecord = ['name' => '@', 'type' => 'A', 'ttl' => 3600, 'content' => '', 'priority' => ''];
             $this->recordsCache = null;
+            $this->error = null;
         } catch (Throwable $exception) {
             Notification::make()->title('Could not add the DNS record')->body($exception->getMessage())->danger()->send();
         }
@@ -257,6 +191,8 @@ class ManageDns extends Page
 
     public function startEdit(int $index): void
     {
+        $this->authorizeAdmin();
+
         $record = $this->records()[$index] ?? null;
 
         if ($record === null) {
@@ -281,7 +217,9 @@ class ManageDns extends Page
 
     public function saveEdit(): void
     {
-        if ($this->zone === null || $this->editingIndex === null || $this->editRecord === null) {
+        $this->authorizeAdmin();
+
+        if ($this->zone === '' || $this->editingIndex === null || $this->editRecord === null) {
             return;
         }
 
@@ -328,11 +266,12 @@ class ManageDns extends Page
                 'zone' => $this->zone,
                 'from' => $original,
                 'to' => $validated['editRecord'],
-            ]);
+            ], subject: $this->domain);
 
             Notification::make()->title('DNS record updated')->success()->send();
             $this->cancelEdit();
             $this->recordsCache = null;
+            $this->error = null;
         } catch (Throwable $exception) {
             Notification::make()->title('Could not update the DNS record')->body($exception->getMessage())->danger()->send();
         }
@@ -340,7 +279,9 @@ class ManageDns extends Page
 
     public function deleteRecord(int $index): void
     {
-        if ($this->zone === null) {
+        $this->authorizeAdmin();
+
+        if ($this->zone === '') {
             return;
         }
 
@@ -358,19 +299,41 @@ class ManageDns extends Page
 
         try {
             app(PowerDnsClient::class)->deleteRecord($this->zone, $record['name'], $record['type'], $record['content']);
+
             app(ActivityLogger::class)->log('dns.record.delete', "Deleted {$record['type']} record from {$this->zone}", [
                 'zone' => $this->zone,
                 'record' => $record,
-            ]);
+            ], subject: $this->domain);
 
             Notification::make()->title('DNS record deleted')->success()->send();
             $this->recordsCache = null;
+            $this->error = null;
 
             if ($this->editingIndex === $index) {
                 $this->cancelEdit();
             }
         } catch (Throwable $exception) {
             Notification::make()->title('Could not delete the DNS record')->body($exception->getMessage())->danger()->send();
+        }
+    }
+
+    public function render(): View
+    {
+        return view('livewire.domain-dns-panel', [
+            'configured' => $this->configured(),
+            'records' => $this->records(),
+        ]);
+    }
+
+    private function resolveZone(): string
+    {
+        return rtrim(strtolower((string) ($this->domain->dns_zone ?: $this->domain->domain)), '.');
+    }
+
+    private function authorizeAdmin(): void
+    {
+        if (! (auth()->user()?->isAdmin() ?? false)) {
+            throw new HttpException(403);
         }
     }
 }

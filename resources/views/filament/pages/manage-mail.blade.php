@@ -37,7 +37,7 @@
                         <a href="{{ $this->webUrl() }}" target="_blank" rel="noopener" class="btn btn-secondary">Open Mailu</a>
                     @endif
                     @if ($this->domain)
-                        <a href="{{ \App\Filament\Pages\ManageDns::getUrl(['zone' => $this->domain]) }}" class="btn btn-secondary" wire:navigate>DNS zone</a>
+                        <a href="{{ \App\Filament\Resources\Domains\DomainResource::getUrl() }}" class="btn btn-secondary" wire:navigate>Domains DNS</a>
                     @endif
                 </div>
             </div>

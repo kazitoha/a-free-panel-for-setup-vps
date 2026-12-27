@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\Domains\Tables;
 
-use App\Filament\Pages\ManageDns;
 use App\Filament\Resources\Domains\DomainResource;
 use App\Models\Domain;
 use App\Services\ServiceActionRunner;
@@ -13,6 +12,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\HtmlString;
 
 class DomainsTable
@@ -173,11 +173,13 @@ class DomainsTable
                 Action::make('dns')
                     ->label('DNS')
                     ->icon(Heroicon::OutlinedGlobeAlt)
-                    ->color('gray')
-                    ->iconButton()
-                    ->tooltip('Open this domain in DNS zones')
+                    ->color('primary')
                     ->authorize('update')
-                    ->url(fn (Domain $record): string => ManageDns::getUrl(['zone' => $record->domain])),
+                    ->modalHeading(fn (Domain $record): string => 'DNS · '.$record->domain)
+                    ->modalWidth('6xl')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close')
+                    ->modalContent(fn (Domain $record): View => view('filament.domain-dns-modal', ['domain' => $record])),
                 Action::make('reloadTls')
                     ->label('Reload Caddy / TLS')
                     ->icon('heroicon-m-arrow-path-rounded-square')
