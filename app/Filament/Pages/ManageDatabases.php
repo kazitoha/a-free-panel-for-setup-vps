@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Services\ActivityLogger;
 use App\Services\DatabaseManager;
+use App\Services\LocalBackupManager;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -128,6 +129,21 @@ class ManageDatabases extends Page
             $this->newDatabase['name'] = '';
         } catch (Throwable $exception) {
             Notification::make()->title('Could not create the database')->body($exception->getMessage())->danger()->send();
+        }
+    }
+
+    public function backupDatabase(string $name, LocalBackupManager $backups): void
+    {
+        try {
+            $backups->requestDatabase($name, (string) (auth()->user()?->email ?? 'Admin'));
+
+            Notification::make()
+                ->title("Backup queued for {$name}")
+                ->body('The scheduler writes a local backup within a minute. See Backups for download and restore.')
+                ->success()
+                ->send();
+        } catch (Throwable $exception) {
+            Notification::make()->title('Could not queue the backup')->body($exception->getMessage())->danger()->send();
         }
     }
 

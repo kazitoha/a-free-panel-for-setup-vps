@@ -155,16 +155,24 @@
                                 <td>{{ $database['tables'] }}</td>
                                 <td>{{ $this->humanSize($database['bytes']) }}</td>
                                 <td>
-                                    @if (! $database['protected'])
+                                    <div class="panel-actions">
                                         <button type="button"
-                                                wire:click="dropDatabase('{{ $database['name'] }}')"
-                                                wire:confirm="Drop database {{ $database['name'] }}? All tables and data in it will be permanently deleted."
-                                                class="btn btn-danger btn--small">
-                                            Drop
+                                                wire:click="backupDatabase('{{ $database['name'] }}')"
+                                                wire:loading.attr="disabled"
+                                                class="btn btn-secondary btn--small">
+                                            Backup
                                         </button>
-                                    @else
-                                        <span class="panel-subtle">Locked</span>
-                                    @endif
+                                        @if (! $database['protected'])
+                                            <button type="button"
+                                                    wire:click="dropDatabase('{{ $database['name'] }}')"
+                                                    wire:confirm="Drop database {{ $database['name'] }}? All tables and data in it will be permanently deleted."
+                                                    class="btn btn-danger btn--small">
+                                                Drop
+                                            </button>
+                                        @else
+                                            <span class="panel-subtle">Locked</span>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty

@@ -178,6 +178,13 @@
                                     <div class="panel-actions">
                                         @if ($backup->status === 'success' && $backup->file_name)
                                             <a href="{{ route('admin.local-backups.download', $backup) }}" class="btn btn-secondary btn--small">Download</a>
+                                            <button type="button"
+                                                    wire:click="restoreLocalBackup({{ $backup->getKey() }})"
+                                                    wire:confirm="Restore {{ $backup->file_name }}? Current data is saved as a safety backup first, then overwritten."
+                                                    wire:loading.attr="disabled"
+                                                    class="btn btn-secondary btn--small">
+                                                Restore
+                                            </button>
                                         @endif
                                         @if (! in_array($backup->status, ['requested', 'running'], true))
                                             <button type="button"
@@ -199,6 +206,50 @@
                 </table>
             </div>
         </section>
+
+        @php($restores = $this->recentRestores())
+        @if ($restores->isNotEmpty())
+            <section class="panel-card panel-card--clip">
+                <div class="panel-card-header">
+                    <h2 class="panel-title">Restore history</h2>
+                </div>
+                <div class="panel-table-wrap">
+                    <table class="panel-table">
+                        <thead>
+                            <tr>
+                                <th>Backup</th>
+                                <th>Type</th>
+                                <th>Target</th>
+                                <th>Status</th>
+                                <th>Requested by</th>
+                                <th>Message</th>
+                                <th>When</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($restores as $restore)
+                                <tr>
+                                    <td>{{ $restore->file_name ?? '—' }}</td>
+                                    <td>{{ $restore->type }}</td>
+                                    <td><span class="panel-mono">{{ $restore->target }}</span></td>
+                                    <td>
+                                        <span @class([
+                                            'panel-badge',
+                                            'panel-badge--ok' => $restore->status === 'success',
+                                            'panel-badge--bad' => $restore->status === 'failed',
+                                            'panel-badge--gray' => in_array($restore->status, ['requested', 'running'], true),
+                                        ])>{{ $restore->status }}</span>
+                                    </td>
+                                    <td>{{ $restore->requested_by ?: '—' }}</td>
+                                    <td class="panel-truncate" title="{{ $restore->message }}">{{ \Illuminate\Support\Str::limit((string) $restore->message, 100) ?: '—' }}</td>
+                                    <td>{{ $restore->created_at?->diffForHumans() }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        @endif
 
         <section class="panel-card panel-card--clip">
             <div class="panel-card-header">

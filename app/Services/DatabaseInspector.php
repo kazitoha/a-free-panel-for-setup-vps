@@ -104,6 +104,33 @@ class DatabaseInspector
     }
 
     /**
+     * Run EXPLAIN on a read-only SELECT statement (e.g. from the slow log).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function explain(string $sql): array
+    {
+        if (! $this->supported()) {
+            throw new \RuntimeException('Read-only database access is not configured.');
+        }
+
+        $sql = trim($sql);
+        $sql = rtrim($sql, "; \t\n\r\0\x0B");
+
+        if (preg_match('/^(select|with)\b/i', $sql) !== 1) {
+            throw new \RuntimeException('Only SELECT statements can be explained.');
+        }
+
+        if (str_contains($sql, ';') || strlen($sql) > 10000) {
+            throw new \RuntimeException('The statement is too long or contains multiple statements.');
+        }
+
+        $rows = $this->connection()->select('EXPLAIN '.$sql);
+
+        return array_map(fn (object $row): array => (array) $row, $rows);
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     public function rows(string $database, string $table, int $limit = 50): array

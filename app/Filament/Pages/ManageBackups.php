@@ -2,10 +2,12 @@
 
 namespace App\Filament\Pages;
 
+use App\Models\BackupRestore;
 use App\Models\GoogleDriveBackup;
 use App\Models\LocalBackup;
 use App\Services\ActivityLogger;
 use App\Services\Alerting\AlertService;
+use App\Services\BackupRestoreManager;
 use App\Services\BackupVerifier;
 use App\Services\DatabaseManager;
 use App\Services\GoogleDrive;
@@ -242,6 +244,37 @@ class ManageBackups extends Page
                 ->send();
         } catch (Throwable $exception) {
             Notification::make()->title('Could not queue the backup')->body($exception->getMessage())->danger()->send();
+        }
+    }
+
+    /**
+     * @return Collection<int, BackupRestore>
+     */
+    public function recentRestores(): Collection
+    {
+        return BackupRestore::query()->latest('id')->limit(10)->get();
+    }
+
+    public function restoreLocalBackup(int $id, BackupRestoreManager $restores): void
+    {
+        $backup = LocalBackup::query()->find($id);
+
+        if ($backup === null) {
+            return;
+        }
+
+        try {
+            $restores->request($backup, (string) (auth()->user()?->email ?? 'Admin'));
+
+            Notification::make()
+                ->title('Restore queued')
+                ->body('The scheduler creates a pre-restore safety backup and then restores this backup within a minute.')
+                ->success()
+                ->send();
+
+            $this->dispatch('$refresh');
+        } catch (Throwable $exception) {
+            Notification::make()->title('Could not queue the restore')->body($exception->getMessage())->danger()->send();
         }
     }
 

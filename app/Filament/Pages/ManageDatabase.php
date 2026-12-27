@@ -45,6 +45,43 @@ class ManageDatabase extends Page implements HasTable
 
     public ?string $tableName = null;
 
+    /**
+     * @var list<array<string, mixed>>
+     */
+    public array $explainRows = [];
+
+    public ?string $explainSql = null;
+
+    public ?string $explainError = null;
+
+    public function explainSlowQuery(int $index): void
+    {
+        $this->explainRows = [];
+        $this->explainSql = null;
+        $this->explainError = null;
+
+        $query = app(DatabaseInspector::class)->slowQueries()[$index] ?? null;
+
+        if ($query === null) {
+            return;
+        }
+
+        $this->explainSql = (string) $query['sql_text'];
+
+        try {
+            $this->explainRows = app(DatabaseInspector::class)->explain((string) $query['sql_text']);
+        } catch (\Throwable $exception) {
+            $this->explainError = $exception->getMessage();
+        }
+    }
+
+    public function closeExplain(): void
+    {
+        $this->explainRows = [];
+        $this->explainSql = null;
+        $this->explainError = null;
+    }
+
     public function setTab(string $tab): void
     {
         if (in_array($tab, self::TABS, true)) {

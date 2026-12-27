@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\BackupRestore;
 use App\Models\CaddyConfigChange;
 use App\Models\FirewallRuleChange;
 use App\Models\GoogleDriveBackup;
@@ -105,6 +106,7 @@ class BackgroundQueue
             ['model' => FirewallRuleChange::class, 'type' => 'firewall', 'label' => fn (Model $row): string => $this->firewallLabel($row), 'url' => '/admin/ports'],
             ['model' => CaddyConfigChange::class, 'type' => 'caddy', 'label' => fn (Model $row): string => 'Apply Caddy config', 'url' => '/admin/caddy'],
             ['model' => ServiceAction::class, 'type' => 'service', 'label' => fn (Model $row): string => (string) $row->label(), 'url' => '/admin/services'],
+            ['model' => BackupRestore::class, 'type' => 'restore', 'label' => fn (Model $row): string => (string) $row->label(), 'url' => '/admin/backups'],
         ];
 
         $jobs = collect();

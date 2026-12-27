@@ -83,8 +83,54 @@
                                     {{ $query['start_time'] }} · {{ $query['user_host'] }}
                                 </span>
                                 <span class="panel-value">{{ number_format($query['query_time'], 2) }}s</span>
+                                <button type="button"
+                                        wire:click="explainSlowQuery({{ $loop->index }})"
+                                        wire:loading.attr="disabled"
+                                        class="btn btn-secondary btn--small">
+                                    Explain
+                                </button>
                             </div>
                         @endforeach
+                    </div>
+                @endif
+
+                @if ($explainSql !== null)
+                    <div class="panel-stack--tight" style="margin-top:12px">
+                        <div class="panel-row panel-row--between">
+                            <p class="panel-label">EXPLAIN</p>
+                            <button type="button" wire:click="closeExplain" class="btn btn-secondary btn--small">Close</button>
+                        </div>
+                        <pre class="panel-code-block panel-code-block--wrap">{{ $explainSql }}</pre>
+                        @if ($explainError)
+                            <div class="panel-notice panel-notice--warning">
+                                <p class="panel-notice-title">Could not explain this statement</p>
+                                <p>{{ $explainError }}</p>
+                            </div>
+                        @elseif ($explainRows !== [])
+                            @php($explainColumns = array_keys($explainRows[0]))
+                            <div class="panel-table-wrap">
+                                <table class="panel-table">
+                                    <thead>
+                                        <tr>
+                                            @foreach ($explainColumns as $column)
+                                                <th>{{ $column }}</th>
+                                            @endforeach
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach ($explainRows as $row)
+                                            <tr>
+                                                @foreach ($explainColumns as $column)
+                                                    <td class="panel-truncate" title="{{ is_scalar($row[$column] ?? null) ? $row[$column] : '' }}">
+                                                        {{ is_scalar($row[$column] ?? null) ? $row[$column] : '—' }}
+                                                    </td>
+                                                @endforeach
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        @endif
                     </div>
                 @endif
             </section>
