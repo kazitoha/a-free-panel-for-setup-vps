@@ -40,7 +40,6 @@ class AdminPanelProvider extends PanelProvider
             ->brandLogo(fn (): View => view('filament.brand-logo'))
             ->brandLogoHeight('2.25rem')
             ->favicon(asset('favicon.svg'))
-            ->darkMode(false)
             ->defaultThemeMode(ThemeMode::Light)
             ->sidebarWidth('14.5rem')
             ->maxContentWidth(Width::Full)
@@ -109,6 +108,14 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::USER_MENU_BEFORE,
                 fn (): View => view('filament.topbar.background-jobs'),
+            )
+            ->renderHook(
+                PanelsRenderHook::USER_MENU_BEFORE,
+                fn (): View => view('filament.topbar.theme-toggle'),
+            )
+            ->renderHook(
+                PanelsRenderHook::SIMPLE_LAYOUT_END,
+                fn (): View => view('filament.simple-theme-toggle'),
             )
             ->renderHook(
                 PanelsRenderHook::BODY_END,
