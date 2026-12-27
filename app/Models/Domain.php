@@ -36,6 +36,7 @@ class Domain extends Model
         'domain',
         'type',
         'document_root',
+        'app_root',
         'php_version',
         'proxy_target',
         'is_active',
@@ -43,12 +44,32 @@ class Domain extends Model
         'dns_zone',
         'database_name',
         'database_user',
+        'scheduler_enabled',
+        'queue_worker_enabled',
+        'runtime_state',
+        'deploy_command',
+        'deploy_requested_at',
+        'deploy_requested_by',
+        'deploy_started_at',
+        'deploy_finished_at',
+        'deploy_status',
+        'deploy_exit_code',
+        'deploy_output',
+        'deploy_duration_ms',
     ];
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'scheduler_enabled' => 'boolean',
+            'queue_worker_enabled' => 'boolean',
+            'runtime_state' => 'array',
+            'deploy_requested_at' => 'datetime',
+            'deploy_started_at' => 'datetime',
+            'deploy_finished_at' => 'datetime',
+            'deploy_exit_code' => 'integer',
+            'deploy_duration_ms' => 'integer',
         ];
     }
 
@@ -57,9 +78,73 @@ class Domain extends Model
         return in_array($this->type, [self::TYPE_LARAVEL, self::TYPE_PHP], true);
     }
 
+    public function isLaravel(): bool
+    {
+        return $this->type === self::TYPE_LARAVEL;
+    }
+
     public function isProxy(): bool
     {
         return $this->type === self::TYPE_PROXY;
+    }
+
+    /**
+     * Directory the deploy command and artisan runtime run in. Laravel sites
+     * default to the parent of public/; other types fall back to the document
+     * root (or the explicit app_root for reverse-proxy apps).
+     */
+    public function resolvedAppRoot(): ?string
+    {
+        if (is_string($this->app_root) && trim($this->app_root) !== '') {
+            return self::isValidDocumentRoot($this->app_root)
+                ? '/'.trim($this->app_root, '/')
+                : null;
+        }
+
+        if (! is_string($this->document_root) || trim($this->document_root) === '') {
+            return null;
+        }
+
+        if (! $this->isProxy() && ! self::isValidDocumentRoot($this->document_root)) {
+            return null;
+        }
+
+        $root = '/'.trim($this->document_root, '/');
+
+        if ($this->isLaravel() && basename($root) === 'public') {
+            $parent = dirname($root);
+
+            return self::isValidDocumentRoot($parent) ? $parent : null;
+        }
+
+        return $root;
+    }
+
+    public function runtimeHasFailures(): bool
+    {
+        if (! $this->isLaravel()) {
+            return false;
+        }
+
+        return ($this->scheduler_enabled && $this->runtimeStatus('scheduler')['status'] === 'failed')
+            || ($this->queue_worker_enabled && $this->runtimeStatus('worker')['status'] === 'failed');
+    }
+
+    /**
+     * @return array{status: ?string, at: ?string}
+     */
+    public function runtimeStatus(string $task): array
+    {
+        $state = $this->runtime_state[$task] ?? null;
+
+        if (! is_array($state)) {
+            return ['status' => null, 'at' => null];
+        }
+
+        return [
+            'status' => is_string($state['status'] ?? null) ? $state['status'] : null,
+            'at' => is_string($state['at'] ?? null) ? $state['at'] : null,
+        ];
     }
 
     public function fpmSocket(): string

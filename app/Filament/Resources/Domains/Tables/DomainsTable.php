@@ -11,6 +11,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
+use Illuminate\Support\HtmlString;
 
 class DomainsTable
 {
@@ -50,6 +51,46 @@ class DomainsTable
                     ->placeholder('—')
                     ->toggleable(),
 
+                TextColumn::make('runtime')
+                    ->label('Runtime')
+                    ->state(function (Domain $record): ?string {
+                        $parts = [];
+
+                        if ($record->scheduler_enabled) {
+                            $status = $record->runtimeStatus('scheduler')['status'];
+                            $parts[] = 'Scheduler'.($status === 'failed' ? ' (failed)' : ($status === 'success' ? ' (ok)' : ''));
+                        }
+
+                        if ($record->queue_worker_enabled) {
+                            $status = $record->runtimeStatus('worker')['status'];
+                            $parts[] = 'Worker'.($status === 'failed' ? ' (failed)' : ($status === 'success' ? ' (ok)' : ''));
+                        }
+
+                        return $parts === [] ? null : implode(' · ', $parts);
+                    })
+                    ->color(fn (Domain $record): string => $record->runtimeHasFailures() ? 'danger' : 'success')
+                    ->placeholder('Off')
+                    ->toggleable(),
+
+                TextColumn::make('deploy_status')
+                    ->label('Deploy')
+                    ->badge()
+                    ->formatStateUsing(fn (?string $state): string => match ($state) {
+                        'queued' => 'queued',
+                        'running' => 'running',
+                        'success' => 'success',
+                        'failed' => 'failed',
+                        default => (string) $state,
+                    })
+                    ->color(fn (?string $state): string => match ($state) {
+                        'queued', 'running' => 'warning',
+                        'success' => 'success',
+                        'failed' => 'danger',
+                        default => 'gray',
+                    })
+                    ->placeholder('—')
+                    ->toggleable(),
+
                 ToggleColumn::make('is_active')
                     ->label('Active')
                     ->onColor('success')
@@ -63,6 +104,39 @@ class DomainsTable
                     ->sortable(),
             ])
             ->recordActions([
+                Action::make('deploy')
+                    ->label('Deploy')
+                    ->icon('heroicon-m-play')
+                    ->color('primary')
+                    ->iconButton()
+                    ->tooltip('Queue the deploy command')
+                    ->authorize('update')
+                    ->visible(fn (Domain $record): bool => filled($record->deploy_command))
+                    ->requiresConfirmation()
+                    ->modalHeading(fn (Domain $record): string => "Deploy {$record->domain}?")
+                    ->modalDescription('The scheduler runs the deploy command as www-data inside the application root within a minute.')
+                    ->action(fn (Domain $record) => DomainResource::queueDeploy($record)),
+
+                Action::make('deployLog')
+                    ->label('Deploy log')
+                    ->icon('heroicon-m-command-line')
+                    ->color('gray')
+                    ->iconButton()
+                    ->tooltip('View the last deploy output')
+                    ->authorize('update')
+                    ->visible(fn (Domain $record): bool => filled($record->deploy_output) || in_array($record->deploy_status, ['queued', 'running'], true))
+                    ->modalHeading(fn (Domain $record): string => 'Deploy · '.$record->domain)
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close')
+                    ->modalContent(fn (Domain $record): HtmlString => new HtmlString(
+                        '<p style="margin-bottom:8px;font-size:12px;color:#666;">Status: '
+                        .e((string) ($record->deploy_status ?? 'never')).' · Exit code: '
+                        .e((string) ($record->deploy_exit_code ?? '-')).'</p>'
+                        .'<pre style="white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 420px; overflow: auto;">'
+                        .e($record->deploy_output ?: 'No output recorded yet.')
+                        .'</pre>'
+                    )),
+
                 Action::make('dns')
                     ->label('DNS')
                     ->icon(Heroicon::OutlinedGlobeAlt)

@@ -10,6 +10,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 
@@ -51,6 +52,25 @@ class DomainForm
                         ],
                     ]),
 
+                TextInput::make('app_root')
+                    ->label('Application root')
+                    ->placeholder('/var/www/example.com')
+                    ->helperText('Optional. Working directory for the deploy command and artisan runtime. Defaults to the parent of public/ for Laravel sites; required for reverse-proxy apps that use a deploy command.')
+                    ->rules([
+                        fn (): array => [
+                            function (string $attribute, mixed $value, Closure $fail): void {
+                                if ($value === null || trim((string) $value) === '') {
+                                    return;
+                                }
+
+                                if (! Domain::isValidDocumentRoot(is_string($value) ? $value : null)) {
+                                    $fail('The application root must be an absolute path under '.implode(', ', (array) config('panel.domain_roots', ['/var/www'])).'.');
+                                }
+                            },
+                        ],
+                    ])
+                    ->required(fn (Get $get): bool => $get('type') === Domain::TYPE_PROXY && filled($get('deploy_command'))),
+
                 Select::make('php_version')
                     ->label('PHP version')
                     ->options(fn (): array => collect(DomainResource::phpVersionOptions())
@@ -73,6 +93,33 @@ class DomainForm
                             'max:255',
                             'regex:~^https?://[^\s{}"\'#;]+$~',
                         ] : [],
+                    ]),
+
+                Section::make('Laravel runtime')
+                    ->description('Runs every minute by the CLI scheduler as www-data, so each Laravel app gets its own scheduler and queue worker without a long-running daemon.')
+                    ->visible(fn (Get $get): bool => $get('type') === Domain::TYPE_LARAVEL)
+                    ->schema([
+                        Toggle::make('scheduler_enabled')
+                            ->label('Run schedule:run every minute')
+                            ->helperText('Runs php artisan schedule:run in the application root.')
+                            ->default(false),
+
+                        Toggle::make('queue_worker_enabled')
+                            ->label('Run a queue worker')
+                            ->helperText('Drains the queue every minute with queue:work --stop-when-empty --max-time=25. A long-running worker is not kept resident.')
+                            ->default(false),
+                    ])
+                    ->columns(2),
+
+                Section::make('Deploy')
+                    ->description('Queued deploy command. The CLI scheduler runs it as www-data inside the application root (10 minute timeout) and stores the output here.')
+                    ->schema([
+                        Textarea::make('deploy_command')
+                            ->label('Deploy command')
+                            ->rows(3)
+                            ->columnSpanFull()
+                            ->helperText('Example: git pull --ff-only && composer install --no-dev --optimize-autoloader && php artisan migrate --force && php artisan optimize. The command is shell-interpreted, so only paste commands you trust.')
+                            ->nullable(),
                     ]),
 
                 Toggle::make('is_active')

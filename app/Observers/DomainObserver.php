@@ -15,6 +15,7 @@ class DomainObserver
         'domain',
         'type',
         'document_root',
+        'app_root',
         'php_version',
         'proxy_target',
         'is_active',
@@ -22,6 +23,9 @@ class DomainObserver
         'dns_zone',
         'database_name',
         'database_user',
+        'scheduler_enabled',
+        'queue_worker_enabled',
+        'deploy_command',
     ];
 
     public function __construct(private ActivityLogger $activity) {}

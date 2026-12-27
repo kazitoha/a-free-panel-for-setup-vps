@@ -48,6 +48,8 @@ class ActivityLog extends Model
         'update.run' => 'Package updates run',
         'php.install' => 'PHP version install queued',
         'php.update' => 'PHP patch updates queued',
+        'domain.deploy.request' => 'Deploy queued',
+        'domain.deploy' => 'Deploy finished',
         'task.request' => 'Scheduled task queued',
         'task.run' => 'Scheduled task ran',
         'task.create' => 'Scheduled task created',

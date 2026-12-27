@@ -8,6 +8,8 @@ use App\Filament\Resources\Domains\Pages\ListDomains;
 use App\Filament\Resources\Domains\Schemas\DomainForm;
 use App\Filament\Resources\Domains\Tables\DomainsTable;
 use App\Models\Domain;
+use App\Services\ActivityLogger;
+use App\Services\DomainDeployer;
 use App\Services\DomainManager;
 use App\Services\DomainProvisioner;
 use App\Services\PackageUpdates;
@@ -171,6 +173,18 @@ class DomainResource extends Resource
 
         $data['domain'] = Str::lower(trim((string) ($data['domain'] ?? '')));
 
+        $appRoot = trim((string) ($data['app_root'] ?? ''));
+
+        $data['app_root'] = $appRoot === '' ? null : '/'.trim($appRoot, '/');
+
+        $deployCommand = trim((string) ($data['deploy_command'] ?? ''));
+
+        $data['deploy_command'] = $deployCommand === '' ? null : $deployCommand;
+
+        $data['scheduler_enabled'] = $type === Domain::TYPE_LARAVEL && (bool) ($data['scheduler_enabled'] ?? false);
+
+        $data['queue_worker_enabled'] = $type === Domain::TYPE_LARAVEL && (bool) ($data['queue_worker_enabled'] ?? false);
+
         if ($type === Domain::TYPE_PROXY) {
             $data['document_root'] = null;
             $data['php_version'] = null;
@@ -185,5 +199,20 @@ class DomainResource extends Resource
         }
 
         return $data;
+    }
+
+    public static function queueDeploy(Domain $domain): void
+    {
+        app(DomainDeployer::class)->request(
+            $domain,
+            (string) (auth()->user()?->email ?? 'panel'),
+            app(ActivityLogger::class),
+        );
+
+        Notification::make()
+            ->title('Deploy queued')
+            ->body('The scheduler runs the deploy command within a minute and records the output on this domain.')
+            ->success()
+            ->send();
     }
 }

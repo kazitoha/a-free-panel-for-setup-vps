@@ -48,6 +48,18 @@ Schedule::command('backups:verify')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping(180);
 
+Schedule::command('domains:scheduler')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+Schedule::command('domains:worker')
+    ->everyMinute()
+    ->withoutOverlapping(10);
+
+Schedule::command('domains:deploy')
+    ->everyMinute()
+    ->withoutOverlapping(20);
+
 try {
     if (Schema::hasTable('scheduled_tasks')) {
         Schedule::call(fn () => app(ScheduledTaskRunner::class)->runRequested())
