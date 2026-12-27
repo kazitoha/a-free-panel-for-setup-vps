@@ -93,7 +93,7 @@ case "$action" in
         before="$(git_app rev-parse HEAD 2>/dev/null)" || fail "Could not read the current panel commit."
         [ -n "$before" ] || fail "Could not read the current panel commit."
 
-        fetch_output="$(timeout 120 git_app fetch origin "$branch" 2>&1)" \
+        fetch_output="$(GIT_TERMINAL_PROMPT=0 timeout 120 git -C "$APP_DIR" -c "safe.directory=$APP_DIR" fetch origin "$branch" 2>&1)" \
             || fail "git fetch failed: $(printf '%s' "$fetch_output" | tail -3)"
 
         after="$(git_app rev-parse "origin/$branch" 2>/dev/null)" || fail "Could not find origin/$branch after fetching."
