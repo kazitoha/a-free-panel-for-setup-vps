@@ -1,0 +1,50 @@
+<?php
+
+namespace App\Filament\Widgets;
+
+use App\Models\Site;
+use App\Models\SiteCheck;
+use App\Services\UptimeHistory;
+use Filament\Widgets\StatsOverviewWidget;
+use Filament\Widgets\StatsOverviewWidget\Stat;
+
+class SiteResponseTrend extends StatsOverviewWidget
+{
+    protected static ?int $sort = 3;
+
+    protected ?string $pollingInterval = '60s';
+
+    protected function getStats(): array
+    {
+        $history = app(UptimeHistory::class);
+        $series = $history->responseSeries(24, 24);
+
+        $checks = SiteCheck::query()->where('checked_at', '>=', now()->subDay());
+        $total = (clone $checks)->count();
+        $failures = (clone $checks)->where('is_up', false)->count();
+        $avg = $total > 0 ? (int) round((float) (clone $checks)->avg('response_ms')) : null;
+        $down = Site::query()->where('is_active', true)->get()->reject(fn (Site $site): bool => $site->isUp())->count();
+
+        $responseStat = Stat::make('Response time', $avg === null ? '—' : $avg.' ms')
+            ->description($total > 0
+                ? sprintf('Avg over 24h · %d checks · %d failed', $total, $failures)
+                : 'No checks in the last 24 hours')
+            ->descriptionIcon('heroicon-m-bolt')
+            ->color($failures > 0 ? 'warning' : 'success');
+
+        if ($series !== []) {
+            $responseStat->chart($series);
+        }
+
+        return [
+            $responseStat,
+
+            Stat::make('Site availability', $total > 0
+                ? number_format(($total - $failures) / $total * 100, 2).'%'
+                : '—')
+                ->description($down > 0 ? "{$down} active site(s) currently down" : 'All active sites responding')
+                ->descriptionIcon('heroicon-m-signal')
+                ->color($down > 0 ? 'danger' : 'success'),
+        ];
+    }
+}

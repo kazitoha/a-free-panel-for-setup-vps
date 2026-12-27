@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\SiteCheck;
+use App\Services\ServerHistory;
 use Illuminate\Console\Command;
 
 class PruneSiteChecks extends Command
@@ -34,6 +35,10 @@ class PruneSiteChecks extends Command
         } while ($batch > 0);
 
         $this->line("Deleted {$deleted} uptime sample(s) older than {$days} days.");
+
+        $statsDays = max(1, (int) config('panel.stats_retention_days', 7));
+        $prunedStats = app(ServerHistory::class)->prune($statsDays);
+        $this->line("Deleted {$prunedStats} server stats sample(s) older than {$statsDays} days.");
 
         return self::SUCCESS;
     }

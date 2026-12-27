@@ -264,6 +264,8 @@ return [
 
     'check_retention_days' => (int) env('PANEL_CHECK_RETENTION_DAYS', 30),
 
+    'stats_retention_days' => (int) env('PANEL_STATS_RETENTION_DAYS', 7),
+
     /*
     |--------------------------------------------------------------------------
     | Scheduler Heartbeat

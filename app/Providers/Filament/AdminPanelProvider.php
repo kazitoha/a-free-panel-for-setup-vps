@@ -6,6 +6,7 @@ use App\Filament\Auth\Login;
 use App\Filament\Widgets\HeartbeatStatus;
 use App\Filament\Widgets\NeedsAttention;
 use App\Filament\Widgets\ServerStats;
+use App\Filament\Widgets\SiteResponseTrend;
 use App\Filament\Widgets\SitesOverview;
 use App\Http\Middleware\EnforcePanelIpAllowlist;
 use Filament\Enums\ThemeMode;
@@ -88,6 +89,7 @@ class AdminPanelProvider extends PanelProvider
                 NeedsAttention::class,
                 ServerStats::class,
                 SitesOverview::class,
+                SiteResponseTrend::class,
                 HeartbeatStatus::class,
             ])
             ->middleware([

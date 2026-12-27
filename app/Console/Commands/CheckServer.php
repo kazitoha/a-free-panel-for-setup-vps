@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\Alerting\AlertService;
+use App\Services\ServerHistory;
 use App\Services\ServerStats;
 use Illuminate\Console\Command;
 
@@ -12,10 +13,11 @@ class CheckServer extends Command
 
     protected $description = 'Check disk usage and systemd services, then raise or resolve alerts';
 
-    public function handle(ServerStats $stats, AlertService $alerts): int
+    public function handle(ServerStats $stats, AlertService $alerts, ServerHistory $history): int
     {
         $snapshot = $stats->snapshot();
 
+        $history->record($snapshot);
         $alerts->serverChecked($snapshot);
 
         $this->line(sprintf(

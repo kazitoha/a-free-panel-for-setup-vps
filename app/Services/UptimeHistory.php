@@ -118,6 +118,45 @@ class UptimeHistory
     }
 
     /**
+     * Average response time across all sites, bucketed over a recent window.
+     *
+     * @return list<float>
+     */
+    public function responseSeries(int $hours = 24, int $points = 24): array
+    {
+        $start = now()->subHours($hours);
+        $spanSeconds = max(1, now()->getTimestamp() - $start->getTimestamp());
+
+        $checks = SiteCheck::query()
+            ->where('checked_at', '>=', $start)
+            ->whereNotNull('response_ms')
+            ->orderBy('checked_at')
+            ->get(['response_ms', 'checked_at']);
+
+        if ($checks->isEmpty()) {
+            return [];
+        }
+
+        $buckets = array_fill(0, $points, []);
+
+        foreach ($checks as $check) {
+            $offset = max(0, $check->checked_at->getTimestamp() - $start->getTimestamp());
+            $index = min($points - 1, (int) floor($offset / $spanSeconds * $points));
+            $buckets[$index][] = (int) $check->response_ms;
+        }
+
+        $series = [];
+
+        foreach ($buckets as $values) {
+            if ($values !== []) {
+                $series[] = round(array_sum($values) / count($values), 1);
+            }
+        }
+
+        return $series;
+    }
+
+    /**
      * @param  Collection<int, SiteCheck>  $checks
      * @return list<array{total: int, up: int, avg_ms: int|null}>
      */
