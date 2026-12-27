@@ -122,8 +122,7 @@ mysql_service() {
 }
 
 wait_mysql() {
-    local i
-    for i in $(seq 1 30); do
+    for _ in $(seq 1 30); do
         if mysql_admin -e 'SELECT 1' >/dev/null 2>&1; then
             return 0
         fi
@@ -305,7 +304,7 @@ run_mysql_replica() {
 
     local dump_file="${TMP_DIR}/master-${ts}.sql.gz"
     local err_file="${TMP_DIR}/dump-err"
-    local dump_flag="--source-data=2"
+    local source_flag="--source-data=2"
     local client_version server_version
     client_version="$(mysqldump --version 2>/dev/null | awk '{print $3}')"
     client_version="${client_version%%-*}"
@@ -313,34 +312,99 @@ run_mysql_replica() {
         --user="$master_user" --get-server-public-key -N -B -e 'SELECT VERSION()' 2>/dev/null | head -1)"
     server_version="$(printf '%s' "$server_version" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
 
-    # MySQL 8.4's mysqldump switched --source-data to SHOW BINARY LOG STATUS,
-    # which an 8.0 source does not understand. The deprecated alias still uses
-    # the old statement, and clients before 8.0.26 only know --master-data.
     if [[ "$client_version" =~ ^[0-9]+\.[0-9]+ ]] \
         && dpkg --compare-versions "$client_version" lt "8.0.26" 2>/dev/null; then
-        dump_flag="--master-data=2"
-    elif [[ "$server_version" =~ ^[0-9]+\.[0-9]+ ]] \
+        source_flag="--master-data=2"
+    fi
+
+    local source_file="" source_pos=""
+    local legacy_source=0
+    if [[ "$client_version" =~ ^[0-9]+\.[0-9]+ && "$server_version" =~ ^[0-9]+\.[0-9]+ ]] \
         && dpkg --compare-versions "$client_version" ge "8.4" 2>/dev/null \
         && dpkg --compare-versions "$server_version" lt "8.4" 2>/dev/null; then
-        dump_flag="--master-data=2"
+        legacy_source=1
     fi
 
-    set -o pipefail
-    MYSQL_PWD="$master_password" mysqldump --protocol=tcp --host="$master_host" --port="$master_port" --user="$master_user" \
-        --get-server-public-key --single-transaction --quick --skip-lock-tables --no-tablespaces \
-        --default-character-set=utf8mb4 "$dump_flag" --set-gtid-purged=OFF \
-        --databases "${db_list[@]}" 2>"$err_file" | gzip -c > "$dump_file"
-    local dump_status=$?
-    set +o pipefail
-    if [ "$dump_status" -ne 0 ] || [ ! -s "$dump_file" ]; then
-        rm -f "$dump_file"
-        fail "Could not dump the master databases: $(tail -3 "$err_file" 2>/dev/null)"
+    if [ "$legacy_source" -eq 1 ]; then
+        # A MySQL 8.4 mysqldump always asks an 8.0 source for SHOW BINARY LOG
+        # STATUS, which does not exist there. Hold a global read lock while
+        # the dump starts its consistent snapshot, record SHOW MASTER STATUS,
+        # then release the lock so writes are blocked only for a moment.
+        local lock_in="${TMP_DIR}/lock-${ts}.fifo"
+        local lock_out="${TMP_DIR}/lock-${ts}.out"
+        local lock_err="${TMP_DIR}/lock-${ts}.err"
+        local lock_pid dump_pid source_line
+        rm -f "$lock_in" "$lock_out" "$lock_err"
+        mkfifo "$lock_in" || fail "Could not create the replication lock pipe."
+        : > "$lock_out"
+        MYSQL_PWD="$master_password" mysql --protocol=tcp --host="$master_host" --port="$master_port" \
+            --user="$master_user" --get-server-public-key --batch --raw --skip-column-names --unbuffered \
+            < "$lock_in" > "$lock_out" 2>"$lock_err" &
+        lock_pid=$!
+        exec 9>"$lock_in"
+        printf 'FLUSH TABLES WITH READ LOCK;\nSHOW MASTER STATUS;\n' >&9
+        for _ in $(seq 1 300); do
+            [ -s "$lock_out" ] && break
+            kill -0 "$lock_pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        source_line="$(head -n 1 "$lock_out" 2>/dev/null || true)"
+        source_file="$(printf '%s' "$source_line" | awk -F '\t' '{print $1}')"
+        source_pos="$(printf '%s' "$source_line" | awk -F '\t' '{print $2}')"
+        if [ -z "$source_file" ] || [ -z "$source_pos" ]; then
+            printf 'UNLOCK TABLES;\n' >&9 2>/dev/null || true
+            exec 9>&-
+            wait "$lock_pid" 2>/dev/null || true
+            rm -f "$lock_in" "$lock_out" "$lock_err"
+            fail "Could not read the master binlog status: $(tail -3 "$lock_err" 2>/dev/null)"
+        fi
+
+        (
+            set -o pipefail
+            MYSQL_PWD="$master_password" mysqldump --protocol=tcp --host="$master_host" --port="$master_port" \
+                --user="$master_user" --get-server-public-key --single-transaction --quick \
+                --skip-lock-tables --no-tablespaces --default-character-set=utf8mb4 --set-gtid-purged=OFF \
+                --databases "${db_list[@]}" 2>"$err_file" | gzip -c > "$dump_file"
+        ) &
+        dump_pid=$!
+        for _ in $(seq 1 600); do
+            [ -s "$dump_file" ] && break
+            kill -0 "$dump_pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        printf 'UNLOCK TABLES;\n' >&9 2>/dev/null || true
+        exec 9>&-
+        wait "$lock_pid" 2>/dev/null || true
+        rm -f "$lock_in" "$lock_out" "$lock_err"
+        wait "$dump_pid"
+        local dump_status=$?
+        if [ "$dump_status" -ne 0 ] || [ ! -s "$dump_file" ]; then
+            rm -f "$dump_file"
+            fail "Could not dump the master databases: $(tail -3 "$err_file" 2>/dev/null)"
+        fi
+    else
+        (
+            set -o pipefail
+            MYSQL_PWD="$master_password" mysqldump --protocol=tcp --host="$master_host" --port="$master_port" \
+                --user="$master_user" --get-server-public-key --single-transaction --quick \
+                --skip-lock-tables --no-tablespaces --default-character-set=utf8mb4 \
+                "$source_flag" --set-gtid-purged=OFF --databases "${db_list[@]}" 2>"$err_file" \
+                | gzip -c > "$dump_file"
+        ) &
+        local dump_pid=$!
+        wait "$dump_pid"
+        local dump_status=$?
+        if [ "$dump_status" -ne 0 ] || [ ! -s "$dump_file" ]; then
+            rm -f "$dump_file"
+            fail "Could not dump the master databases: $(tail -3 "$err_file" 2>/dev/null)"
+        fi
+
+        local change_line
+        change_line="$(gzip -dc "$dump_file" | grep -m1 -E 'CHANGE (REPLICATION SOURCE|MASTER) TO' || true)"
+        source_file="$(printf '%s' "$change_line" | sed -n "s/.*LOG_FILE='\([^']*\)'.*/\1/p")"
+        source_pos="$(printf '%s' "$change_line" | sed -n "s/.*LOG_POS=\([0-9][0-9]*\).*/\1/p")"
     fi
 
-    local change_line source_file source_pos
-    change_line="$(gzip -dc "$dump_file" | grep -m1 -E 'CHANGE (REPLICATION SOURCE|MASTER) TO' || true)"
-    source_file="$(printf '%s' "$change_line" | sed -n "s/.*LOG_FILE='\([^']*\)'.*/\1/p")"
-    source_pos="$(printf '%s' "$change_line" | sed -n "s/.*LOG_POS=\([0-9][0-9]*\).*/\1/p")"
     if [ -z "$source_file" ] || [ -z "$source_pos" ]; then
         rm -f "$dump_file"
         fail "Could not determine the master binlog position from the dump."
@@ -412,8 +476,8 @@ CHANGE REPLICATION SOURCE TO
 START REPLICA;
 SQL
 
-    local i status_text io_run sql_run last_err=""
-    for i in $(seq 1 30); do
+    local status_text io_run sql_run last_err=""
+    for _ in $(seq 1 30); do
         status_text="$(mysql_admin -e 'SHOW REPLICA STATUS\G' 2>/dev/null || true)"
         io_run="$(printf '%s\n' "$status_text" | awk -F': ' '/Replica_IO_Running:/{print $2}' | head -1)"
         sql_run="$(printf '%s\n' "$status_text" | awk -F': ' '/Replica_SQL_Running:/{print $2}' | head -1)"
@@ -492,8 +556,8 @@ WantedBy=multi-user.target"
         systemctl start panel-syncthing >/dev/null 2>&1 || fail "Could not start panel-syncthing: $(systemctl status panel-syncthing --no-pager 2>&1 | tail -5)"
     fi
 
-    local config="${SYNCTHING_HOME}/config.xml" i
-    for i in $(seq 1 30); do
+    local config="${SYNCTHING_HOME}/config.xml"
+    for _ in $(seq 1 30); do
         [ -s "$config" ] && break
         sleep 1
     done
@@ -520,7 +584,7 @@ WantedBy=multi-user.target"
     fi
 
     local status_json="" device_id=""
-    for i in $(seq 1 30); do
+    for _ in $(seq 1 30); do
         status_json="$(curl -fsS --max-time 3 -H "X-API-Key: ${api_key}" http://127.0.0.1:8384/rest/system/status 2>/dev/null || true)"
         [ -n "$status_json" ] && break
         sleep 1
