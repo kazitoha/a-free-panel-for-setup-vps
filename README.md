@@ -12,7 +12,7 @@ A self-hosted Laravel + Filament control panel for an Ubuntu/Debian VPS. It give
 - **Sites & Incidents** — add sites to monitor, pause/resume checks, run a check on demand, review and resolve incidents.
 - **Domains** — add domains served by Caddy (Laravel, PHP, static HTML or reverse proxy), choose the document root and PHP version; changes are queued, validated and applied by the restricted helper.
 - **Server tools** — File manager (upload, extract zip, edit, copy/move, trash/restore), Caddy web-server config editor with validation/backup/rollback, read-only MySQL database inspector and browser, firewall & ports page.
-- **Mail** — Mailu domains, mailboxes, aliases, DKIM/SPF/DMARC record display and postfix queue snapshot via the Mailu REST API.
+- **Mail** — Mailu domains, mailboxes, aliases, DKIM/SPF/DMARC record display and postfix queue snapshot via the Mailu REST API. The installer auto-detects a local Mailu install (`panel:mailu-connect`) and wires the API token into the panel `.env`.
 - **Server control** — queued service reload/restart through the restricted `panel-service` helper, read-only host cron/systemd timer viewer, and Caddy reload/TLS action.
 - **Maintenance** — allowlisted package updates, PHP series installs, database/file backups with restore verification, one-click local restore with safety snapshot (Google Drive optional), DB-driven scheduled tasks that run as `www-data`.
 - **Security** — admin/operator roles, per-user access, IP allowlist for `/admin`, login throttling + per-IP lockout, audit/activity log with retention.

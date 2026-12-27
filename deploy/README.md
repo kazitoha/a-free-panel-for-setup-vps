@@ -55,6 +55,12 @@ email and the admin login, then installs and starts everything:
 - **fail2ban** — sshd jail on the detected SSH port (5 tries / 10 min → 1 h
   ban), using the UFW action only when UFW is active.
 
+- **Mailu** — if Mailu is already installed (`/mailu/mailu.env` or `/opt/mailu/mailu.env`),
+  the installer enables its REST API, generates an API token, restarts Mailu's
+  admin/front containers and writes `MAILU_API_URL`, `MAILU_API_TOKEN` and
+  `MAILU_WEB_URL` into the panel `.env` automatically. You can also run this
+  on demand as root: `php artisan panel:mailu-connect`.
+
 Opt out with `--no-mysql`, `--no-phpmyadmin`, `--no-powerdns`,
 `--no-fail2ban`. On an existing installation the optional components are
 **off** unless they are already installed or you pass `--with-*`, so
@@ -223,7 +229,7 @@ sudo -u www-data sudo -n /usr/local/bin/panel-firewall status       # → JSON U
 `panel-service` reloads/restarts allowlisted systemd units (`caddy`, `php*-fpm`,
 `mysql`, `mariadb`, `postgresql`, `redis-server`, `redis`, `pdns`, `docker`,
 `fail2ban`, `nginx`, `supervisor`), reads root's crontab for the Host schedules
-page, and reads the Mailu postfix queue (`docker exec <postfix> postqueue -p`).
+page, and reads the Mailu postfix/smtp queue (`docker exec <smtp> postqueue -p`).
 It never accepts arbitrary commands or units.
 
 ```bash

@@ -99,9 +99,10 @@ case "$action" in
 
         command -v docker >/dev/null 2>&1 || fail "docker is not installed"
 
-        container=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -i 'postfix' | head -n 1)
+        # Mailu 1.x names the container *postfix*, Mailu 2.x ships it as *smtp*.
+        container=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -Ei 'postfix|smtp' | head -n 1)
 
-        [ -n "$container" ] || fail "no Mailu postfix container is running"
+        [ -n "$container" ] || fail "no Mailu postfix/smtp container is running"
 
         output=$(docker exec "$container" postqueue -p 2>&1)
         status=$?

@@ -142,6 +142,8 @@ return [
 
     'mailu_web_url' => (string) env('MAILU_WEB_URL', ''),
 
+    'mailu_env_path' => (string) env('MAILU_ENV_PATH', ''),
+
     /*
     |--------------------------------------------------------------------------
     | PowerDNS (DNS management)

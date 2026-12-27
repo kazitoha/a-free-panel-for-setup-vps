@@ -1850,6 +1850,27 @@ EOF
     fi
 }
 
+# Connect the panel to an existing Mailu installation automatically. The
+# artisan command enables Mailu's REST API, generates a token when missing,
+# restarts Mailu admin/front and writes MAILU_* into the panel .env. It is a
+# no-op when Mailu is not installed on the server.
+connect_mailu() {
+    local found=""
+    local candidate
+    for candidate in /mailu/mailu.env /opt/mailu/mailu.env /srv/mailu/mailu.env \
+        /etc/mailu/mailu.env /mailu/.env /opt/mailu/.env /srv/mailu/.env; do
+        [[ -f "$candidate" ]] && { found="$candidate"; break; }
+    done
+    [[ -n "$found" ]] || return 0
+
+    step "Connecting Mailu mail server"
+    if ( cd "$APP_DIR" && "$PHP_BIN" artisan panel:mailu-connect --no-interaction ); then
+        ok "Mailu connection configured"
+    else
+        warn "Mailu auto-connect did not finish; check the output above."
+    fi
+}
+
 if (( WITH_MYSQL )); then
     if ! install_mysql; then
         warn "MySQL setup incomplete; the panel will continue without the MySQL/phpMyAdmin features."
@@ -1878,6 +1899,8 @@ if (( WITH_FAIL2BAN )); then
         WITH_FAIL2BAN=0
     fi
 fi
+
+connect_mailu || warn "Mailu auto-connect skipped; set MAILU_* in .env manually if you use Mailu."
 
 # Components may have appended to .env; keep it readable only by root and the
 # web group.

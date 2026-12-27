@@ -21,9 +21,10 @@
             <div class="panel-notice panel-notice--warning">
                 <p class="panel-notice-title">Mailu API is not configured</p>
                 <p>
-                    Enable the Mailu REST API (<code>API=true</code> and an <code>API_TOKEN</code> in <code>mailu.env</code>)
-                    and add <code>MAILU_API_URL</code> and <code>MAILU_API_TOKEN</code> to the panel's server <code>.env</code>.
-                    Optionally set <code>MAILU_WEB_URL</code> for the admin/webmail links.
+                    Re-run the installer to auto-detect a local Mailu installation and connect it
+                    (enables <code>API=true</code>, generates <code>API_TOKEN</code> and writes <code>MAILU_*</code> to the panel's <code>.env</code>).
+                    For a remote or custom Mailu, add <code>MAILU_API_URL</code> and <code>MAILU_API_TOKEN</code>
+                    (plus optional <code>MAILU_WEB_URL</code>) to the server <code>.env</code>.
                 </p>
             </div>
         @else
