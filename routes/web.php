@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\GoogleDriveOAuthController;
+use App\Http\Controllers\LocalBackupDownloadController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/admin');
@@ -16,3 +17,6 @@ Route::middleware('auth')
         Route::get('/connect', 'redirect')->name('connect');
         Route::get('/callback', 'callback')->name('callback');
     });
+
+Route::get('/admin/backups/local/{backup}/download', LocalBackupDownloadController::class)
+    ->name('admin.local-backups.download');

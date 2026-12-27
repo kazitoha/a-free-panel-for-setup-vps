@@ -48,8 +48,8 @@ return [
     | panel database. Falls back to the read-only and default connections.
     */
     'mysql_backup' => [
-        'username' => env('DB_BACKUP_USERNAME', env('DB_READONLY_USERNAME', env('DB_USERNAME'))),
-        'password' => env('DB_BACKUP_PASSWORD', env('DB_READONLY_PASSWORD', env('DB_PASSWORD'))),
+        'username' => env('DB_BACKUP_USERNAME', env('DB_ADMIN_USERNAME', env('DB_READONLY_USERNAME', env('DB_USERNAME')))),
+        'password' => env('DB_BACKUP_PASSWORD', env('DB_ADMIN_PASSWORD', env('DB_READONLY_PASSWORD', env('DB_PASSWORD')))),
     ],
 
 ];

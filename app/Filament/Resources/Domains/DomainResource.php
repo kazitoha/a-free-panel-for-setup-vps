@@ -9,6 +9,7 @@ use App\Filament\Resources\Domains\Schemas\DomainForm;
 use App\Filament\Resources\Domains\Tables\DomainsTable;
 use App\Models\Domain;
 use App\Services\DomainManager;
+use App\Services\DomainProvisioner;
 use App\Services\PackageUpdates;
 use BackedEnum;
 use Filament\Notifications\Notification;
@@ -76,6 +77,72 @@ class DomainResource extends Resource
             ->body('Change #'.$change->getKey().' is applied by the scheduler within a minute: validate → backup → reload.')
             ->success()
             ->send();
+    }
+
+    /**
+     * Run the optional one-click provisioning steps selected on the form.
+     *
+     * @param  array{document_root?: bool, dns?: bool, database?: bool}  $options
+     */
+    public static function provision(Domain $domain, array $options): void
+    {
+        $provisioner = app(DomainProvisioner::class);
+        $messages = [];
+        $errors = [];
+
+        if (! empty($options['document_root'])) {
+            try {
+                $messages[] = $provisioner->createDocumentRoot($domain);
+            } catch (Throwable $exception) {
+                $errors[] = $exception->getMessage();
+            }
+        }
+
+        if (! empty($options['dns'])) {
+            try {
+                if (! $provisioner->dnsAvailable()) {
+                    throw new \RuntimeException('PowerDNS API is not configured (PDNS_API_URL / PDNS_API_KEY).');
+                }
+
+                $messages[] = $provisioner->createDnsZone($domain)['message'];
+            } catch (Throwable $exception) {
+                $errors[] = $exception->getMessage();
+            }
+        }
+
+        if (! empty($options['database'])) {
+            try {
+                if (! $provisioner->databasesAvailable()) {
+                    throw new \RuntimeException('MySQL admin access is not configured (DB_ADMIN_USERNAME / DB_ADMIN_PASSWORD).');
+                }
+
+                $result = $provisioner->createDatabase($domain);
+
+                if ($result['created']) {
+                    $messages[] = "Database: {$result['database']} · User: {$result['user']} · Password: {$result['password']} (copy it now; it is not stored in plain text)";
+                } else {
+                    $messages[] = $result['message'];
+                }
+            } catch (Throwable $exception) {
+                $errors[] = $exception->getMessage();
+            }
+        }
+
+        if ($messages !== []) {
+            Notification::make()
+                ->title('Domain provisioning finished')
+                ->body(implode("\n", $messages))
+                ->success()
+                ->send();
+        }
+
+        if ($errors !== []) {
+            Notification::make()
+                ->title('Some provisioning steps failed')
+                ->body(implode("\n", $errors))
+                ->danger()
+                ->send();
+        }
     }
 
     /**

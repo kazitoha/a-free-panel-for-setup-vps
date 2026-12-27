@@ -19,6 +19,9 @@ class DomainObserver
         'proxy_target',
         'is_active',
         'notes',
+        'dns_zone',
+        'database_name',
+        'database_user',
     ];
 
     public function __construct(private ActivityLogger $activity) {}

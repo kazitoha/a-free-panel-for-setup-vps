@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Domains\Tables;
 
+use App\Filament\Pages\ManageDns;
 use App\Filament\Resources\Domains\DomainResource;
 use App\Models\Domain;
 use Filament\Actions\Action;
@@ -39,6 +40,16 @@ class DomainsTable
                     ->label('PHP')
                     ->placeholder('-'),
 
+                TextColumn::make('dns_zone')
+                    ->label('DNS zone')
+                    ->placeholder('—')
+                    ->toggleable(),
+
+                TextColumn::make('database_name')
+                    ->label('Database')
+                    ->placeholder('—')
+                    ->toggleable(),
+
                 ToggleColumn::make('is_active')
                     ->label('Active')
                     ->onColor('success')
@@ -52,6 +63,14 @@ class DomainsTable
                     ->sortable(),
             ])
             ->recordActions([
+                Action::make('dns')
+                    ->label('DNS')
+                    ->icon(Heroicon::OutlinedGlobeAlt)
+                    ->color('gray')
+                    ->iconButton()
+                    ->tooltip('Open this domain in DNS zones')
+                    ->authorize('update')
+                    ->url(fn (Domain $record): string => ManageDns::getUrl(['zone' => $record->domain])),
                 Action::make('sync')
                     ->label('Apply config')
                     ->icon(Heroicon::OutlinedArrowPath)

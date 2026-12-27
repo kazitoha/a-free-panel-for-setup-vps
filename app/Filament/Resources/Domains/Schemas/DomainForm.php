@@ -81,6 +81,22 @@ class DomainForm
                     ->default(true)
                     ->required(),
 
+                Toggle::make('provision_document_root')
+                    ->label('Create document root')
+                    ->helperText('Create the directory (and a starter index file) if it does not exist yet.')
+                    ->visible(fn (Get $get): bool => $get('type') !== Domain::TYPE_PROXY)
+                    ->default(false),
+
+                Toggle::make('provision_dns')
+                    ->label('Create DNS zone')
+                    ->helperText('Create a PowerDNS zone with default A records when DNS management is configured.')
+                    ->default(false),
+
+                Toggle::make('provision_database')
+                    ->label('Create database & user')
+                    ->helperText('Create a MySQL database and user with ALL privileges (password is shown once).')
+                    ->default(false),
+
                 Textarea::make('notes')
                     ->columnSpanFull(),
             ]);

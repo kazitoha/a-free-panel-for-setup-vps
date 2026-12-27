@@ -553,3 +553,52 @@
 .fm-codemirror .cm-scroller {
     @apply overflow-auto;
 }
+
+/* DNS, databases, cache and local backups ------------------------------- */
+.panel-row--between {
+    @apply items-end justify-between;
+}
+
+.panel-notice--danger {
+    @apply space-y-2 border-danger-500/30 bg-danger-500/10 text-danger-700 dark:text-danger-400;
+}
+
+.panel-notice--info {
+    @apply space-y-2 border-info-500/30 bg-info-500/10 text-info-700 dark:text-info-400;
+}
+
+.panel-notice--success {
+    @apply space-y-2 border-success-500/30 bg-success-500/10 text-success-700 dark:text-success-400;
+}
+
+.panel-form-grid {
+    @apply grid gap-3 sm:grid-cols-2 lg:grid-cols-4;
+}
+
+.panel-field {
+    @apply flex flex-col gap-1;
+}
+
+.panel-field--wide {
+    @apply sm:col-span-2 lg:col-span-3;
+}
+
+.panel-input {
+    @apply w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-950 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30 dark:border-white/10 dark:bg-gray-950 dark:text-white;
+}
+
+.panel-link {
+    @apply cursor-pointer text-left font-medium text-primary-600 hover:underline dark:text-primary-400;
+}
+
+.btn--small {
+    @apply px-2.5 py-1.5 text-xs;
+}
+
+.panel-code-block {
+    @apply overflow-x-auto rounded-lg bg-black/5 p-3 font-mono text-xs text-gray-800 dark:bg-white/5 dark:text-gray-200;
+}
+
+.panel-code-block--wrap {
+    @apply whitespace-pre-wrap break-all;
+}

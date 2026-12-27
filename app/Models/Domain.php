@@ -40,6 +40,9 @@ class Domain extends Model
         'proxy_target',
         'is_active',
         'notes',
+        'dns_zone',
+        'database_name',
+        'database_user',
     ];
 
     protected function casts(): array

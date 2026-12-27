@@ -99,6 +99,107 @@
             @endif
         </section>
 
+        <section class="panel-card panel-card--padded panel-stack">
+            <div>
+                <h2 class="panel-title">Local backups (server disk)</h2>
+                <p class="panel-text">
+                    Database dumps and full directory archives are stored on this server. The scheduler processes
+                    queued jobs within a minute; older local backups are pruned automatically after
+                    {{ (int) config('panel.backup_retention_days', 14) }} days.
+                </p>
+            </div>
+
+            <div class="panel-grid-2">
+                <form wire:submit="requestLocalDatabaseBackup" class="panel-stack panel-stack--tight">
+                    <label class="panel-field">
+                        <span class="panel-label">Database</span>
+                        <select wire:model="localDatabase" class="panel-input">
+                            <option value="">Select database</option>
+                            @foreach ($this->databaseTargets() as $database)
+                                <option value="{{ $database }}">{{ $database }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <div class="panel-actions">
+                        <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Back up database</button>
+                    </div>
+                </form>
+
+                <form wire:submit="requestLocalFileBackup" class="panel-stack panel-stack--tight">
+                    <label class="panel-field">
+                        <span class="panel-label">Directory</span>
+                        <input type="text" list="local-backup-directories" wire:model="localDirectory" class="panel-input" placeholder="/var/www/example.com">
+                        <datalist id="local-backup-directories">
+                            @foreach ($this->directoryTargets() as $directory)
+                                <option value="{{ $directory }}"></option>
+                            @endforeach
+                        </datalist>
+                        <span class="panel-subtle">Archive a site directory (tar.gz). Under {{ implode(', ', (array) config('panel.domain_roots', ['/var/www'])) }} or the panel directory.</span>
+                    </label>
+                    <div class="panel-actions">
+                        <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Back up files</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <section class="panel-card panel-card--clip">
+            <div class="panel-card-header">
+                <h2 class="panel-title">Local backup history</h2>
+            </div>
+            <div class="panel-table-wrap">
+                <table class="panel-table">
+                    <thead>
+                        <tr>
+                            <th>Type</th>
+                            <th>Target</th>
+                            <th>Status</th>
+                            <th>File</th>
+                            <th>Size</th>
+                            <th>When</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($this->recentLocalBackups() as $backup)
+                            <tr>
+                                <td><span class="panel-badge">{{ $backup->type }}</span></td>
+                                <td class="panel-mono panel-truncate" title="{{ $backup->target }}">{{ $backup->target }}</td>
+                                <td>
+                                    <span class="panel-status--{{ $backup->status }}">{{ $backup->status }}</span>
+                                    @if ($backup->message)
+                                        <span class="panel-table-message">{{ $backup->message }}</span>
+                                    @endif
+                                </td>
+                                <td>{{ $backup->file_name ?? '—' }}</td>
+                                <td>{{ $backup->size_bytes ? \App\Services\FileManager::humanSize($backup->size_bytes) : '—' }}</td>
+                                <td>{{ $backup->created_at?->diffForHumans() }}</td>
+                                <td>
+                                    <div class="panel-actions">
+                                        @if ($backup->status === 'success' && $backup->file_name)
+                                            <a href="{{ route('admin.local-backups.download', $backup) }}" class="btn btn-secondary btn--small">Download</a>
+                                        @endif
+                                        @if (! in_array($backup->status, ['requested', 'running'], true))
+                                            <button type="button"
+                                                    wire:click="deleteLocalBackup({{ $backup->getKey() }})"
+                                                    wire:confirm="Delete this local backup file?"
+                                                    class="btn btn-danger btn--small">
+                                                Delete
+                                            </button>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="7" class="panel-table-empty">No local backups yet.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
         <section class="panel-card panel-card--clip">
             <div class="panel-card-header">
                 <h2 class="panel-title">Backup history</h2>

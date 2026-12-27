@@ -112,6 +112,54 @@ return [
 
     'phpmyadmin_path' => (string) env('PHPMYADMIN_PATH', '/var/www/phpmyadmin'),
 
+    'phpmyadmin_url' => (string) env('PHPMYADMIN_URL', '/phpmyadmin/'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | PowerDNS (DNS management)
+    |--------------------------------------------------------------------------
+    |
+    | The panel talks to PowerDNS through its HTTP API on the loopback
+    | interface. The API key lives only in the server .env (never in Git).
+    |
+    */
+
+    'pdns_api_url' => (string) env('PDNS_API_URL', 'http://127.0.0.1:8081'),
+
+    'pdns_api_key' => (string) env('PDNS_API_KEY', ''),
+
+    'pdns_server_id' => (string) env('PDNS_SERVER_ID', 'localhost'),
+
+    'pdns_default_nameservers' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('PDNS_DEFAULT_NAMESERVERS', 'ns1.taskshaper.xyz,ns2.taskshaper.xyz')),
+    ))),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Server IP & provisioning defaults
+    |--------------------------------------------------------------------------
+    |
+    | Used when creating DNS records and starter sites from the panel.
+    |
+    */
+
+    'server_ip' => (string) env('PANEL_SERVER_IP', ''),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Local backups
+    |--------------------------------------------------------------------------
+    |
+    | Database and file backups are stored on the server and can be downloaded
+    | or deleted from the Backups page.
+    |
+    */
+
+    'backup_path' => (string) env('PANEL_BACKUP_PATH', storage_path('app/backups')),
+
+    'backup_retention_days' => (int) env('PANEL_BACKUP_RETENTION_DAYS', 14),
+
     /*
     |--------------------------------------------------------------------------
     | File Manager Upload Limit

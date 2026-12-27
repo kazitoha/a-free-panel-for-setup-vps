@@ -3,16 +3,21 @@
 namespace App\Filament\Pages;
 
 use App\Models\GoogleDriveBackup;
+use App\Models\LocalBackup;
 use App\Services\ActivityLogger;
 use App\Services\Alerting\AlertService;
 use App\Services\BackupVerifier;
+use App\Services\DatabaseManager;
 use App\Services\GoogleDrive;
 use App\Services\GoogleDriveBackupRunner;
+use App\Services\LocalBackupManager;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Throwable;
 use UnitEnum;
 
 class ManageBackups extends Page
@@ -42,6 +47,10 @@ class ManageBackups extends Page
     public ?string $googleEmail = null;
 
     public int $retentionDays = 30;
+
+    public string $localDatabase = '';
+
+    public string $localDirectory = '';
 
     public function mount(GoogleDrive $googleDrive): void
     {
@@ -118,6 +127,138 @@ class ManageBackups extends Page
             ->latest('id')
             ->limit(20)
             ->get();
+    }
+
+    /**
+     * @return Collection<int, LocalBackup>
+     */
+    public function recentLocalBackups(): Collection
+    {
+        return LocalBackup::query()
+            ->latest('id')
+            ->limit(25)
+            ->get();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function databaseTargets(): array
+    {
+        $manager = app(DatabaseManager::class);
+
+        if ($manager->available()) {
+            try {
+                return array_values(array_map(
+                    fn (array $database): string => $database['name'],
+                    $manager->databases(),
+                ));
+            } catch (Throwable) {
+                // Fall through to the read-only inspector.
+            }
+        }
+
+        $default = basename((string) DB::connection()->getDatabaseName());
+
+        return $default !== '' && $default !== ':memory:' ? [$default] : [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function directoryTargets(): array
+    {
+        $directories = [];
+
+        foreach ((array) config('panel.domain_roots', ['/var/www']) as $root) {
+            $root = rtrim((string) $root, '/');
+
+            if ($root === '' || ! is_dir($root)) {
+                continue;
+            }
+
+            foreach (scandir($root) ?: [] as $entry) {
+                if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.')) {
+                    continue;
+                }
+
+                $path = $root.'/'.$entry;
+
+                if (is_dir($path) && ! is_link($path)) {
+                    $directories[] = $path;
+                }
+            }
+        }
+
+        $directories[] = base_path();
+        $directories = array_values(array_unique($directories));
+        sort($directories);
+
+        return $directories;
+    }
+
+    public function requestLocalDatabaseBackup(LocalBackupManager $backups): void
+    {
+        $database = trim($this->localDatabase);
+
+        if ($database === '') {
+            Notification::make()->title('Choose a database first')->warning()->send();
+
+            return;
+        }
+
+        try {
+            $backups->requestDatabase($database, auth()->user()?->email ?? 'Admin');
+            $this->localDatabase = '';
+
+            Notification::make()
+                ->title('Local database backup queued')
+                ->body('The server scheduler will create the backup within a minute.')
+                ->success()
+                ->send();
+        } catch (Throwable $exception) {
+            Notification::make()->title('Could not queue the backup')->body($exception->getMessage())->danger()->send();
+        }
+    }
+
+    public function requestLocalFileBackup(LocalBackupManager $backups): void
+    {
+        $directory = trim($this->localDirectory);
+
+        if ($directory === '') {
+            Notification::make()->title('Choose a directory first')->warning()->send();
+
+            return;
+        }
+
+        try {
+            $backups->requestFiles($directory, auth()->user()?->email ?? 'Admin');
+            $this->localDirectory = '';
+
+            Notification::make()
+                ->title('Local file backup queued')
+                ->body('The server scheduler will archive the directory within a minute.')
+                ->success()
+                ->send();
+        } catch (Throwable $exception) {
+            Notification::make()->title('Could not queue the backup')->body($exception->getMessage())->danger()->send();
+        }
+    }
+
+    public function deleteLocalBackup(int $id, LocalBackupManager $backups): void
+    {
+        $backup = LocalBackup::query()->find($id);
+
+        if ($backup === null) {
+            return;
+        }
+
+        try {
+            $backups->delete($backup);
+            Notification::make()->title('Local backup deleted')->success()->send();
+        } catch (Throwable $exception) {
+            Notification::make()->title('Could not delete the backup')->body($exception->getMessage())->danger()->send();
+        }
     }
 
     public function verifyBackup(

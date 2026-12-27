@@ -46,9 +46,11 @@ TMP_DIR=""
 WITH_MYSQL=0
 WITH_PHPMYADMIN=0
 WITH_FAIL2BAN=0
+WITH_POWERDNS=0
 OPT_MYSQL=""
 OPT_PHPMYADMIN=""
 OPT_FAIL2BAN=""
+OPT_POWERDNS=""
 PMA_PORT="8081"
 PMA_PORT_SET=0
 PMA_USER="dbadmin"
@@ -94,6 +96,8 @@ Usage: bash install.sh [options]
   --with-phpmyadmin        Install phpMyAdmin behind basic auth (default on fresh installs)
   --no-phpmyadmin          Do not install phpMyAdmin
   --phpmyadmin-port <port> phpMyAdmin port in IP mode (default: 8081)
+  --with-powerdns          Install PowerDNS authoritative DNS with API (default on fresh installs)
+  --no-powerdns            Do not install PowerDNS
   --with-fail2ban          Install fail2ban with an sshd jail (default on fresh installs)
   --no-fail2ban            Do not install fail2ban
   --reset-password         Reset the password when the admin already exists
@@ -163,6 +167,8 @@ random_password() {
 
 sed_escape() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
 
+sql_escape() { printf '%s' "$1" | sed "s/'/''/g"; }
+
 read_env() { sed -n "s|^$1=||p" "$APP_DIR/.env" 2>/dev/null | head -1; }
 
 set_env() {
@@ -208,6 +214,8 @@ while (( $# )); do
         --with-phpmyadmin) OPT_PHPMYADMIN=1; shift ;;
         --no-phpmyadmin)   OPT_PHPMYADMIN=0; shift ;;
         --phpmyadmin-port) PMA_PORT="${2:-}"; PMA_PORT_SET=1; shift 2 ;;
+        --with-powerdns)   OPT_POWERDNS=1; shift ;;
+        --no-powerdns)     OPT_POWERDNS=0; shift ;;
         --with-fail2ban)   OPT_FAIL2BAN=1; shift ;;
         --no-fail2ban)     OPT_FAIL2BAN=0; shift ;;
         --reset-password)  RESET_PASSWORD=1; shift ;;
@@ -283,10 +291,27 @@ if (( UPGRADE )); then
     WITH_MYSQL="${OPT_MYSQL:-0}"
     WITH_PHPMYADMIN="${OPT_PHPMYADMIN:-0}"
     WITH_FAIL2BAN="${OPT_FAIL2BAN:-0}"
+    WITH_POWERDNS="${OPT_POWERDNS:-0}"
+
+    # On an existing server keep already-installed services in the run unless
+    # the user explicitly turned them off.
+    if [[ -z "$OPT_MYSQL" ]] && { systemctl is-active --quiet mysql 2>/dev/null || systemctl is-active --quiet mariadb 2>/dev/null; }; then
+        WITH_MYSQL=1
+    fi
+    if [[ -z "$OPT_PHPMYADMIN" ]] && [[ -d /var/www/phpmyadmin ]]; then
+        WITH_PHPMYADMIN=1
+    fi
+    if [[ -z "$OPT_FAIL2BAN" ]] && systemctl is-active --quiet fail2ban 2>/dev/null; then
+        WITH_FAIL2BAN=1
+    fi
+    if [[ -z "$OPT_POWERDNS" ]] && have pdns_server; then
+        WITH_POWERDNS=1
+    fi
 else
     WITH_MYSQL="${OPT_MYSQL:-1}"
     WITH_PHPMYADMIN="${OPT_PHPMYADMIN:-1}"
     WITH_FAIL2BAN="${OPT_FAIL2BAN:-1}"
+    WITH_POWERDNS="${OPT_POWERDNS:-1}"
 fi
 
 # phpMyAdmin cannot work without a MySQL server.
@@ -728,6 +753,21 @@ PANEL_ADMIN_NAME="__ADMIN_NAME__"
 # DB_READONLY_USERNAME=
 # DB_READONLY_PASSWORD=
 
+# MySQL admin access for Databases / Backups (written by the installer).
+# DB_ADMIN_USERNAME=
+# DB_ADMIN_PASSWORD=
+
+# PowerDNS API for the DNS zones page (written by the installer).
+# PDNS_API_URL=http://127.0.0.1:8081
+# PDNS_API_KEY=
+# PDNS_SERVER_ID=localhost
+# PDNS_DEFAULT_NAMESERVERS=ns1.example.com,ns2.example.com
+
+# Server IP used for default A records, local backup retention.
+# PANEL_SERVER_IP=
+# PANEL_BACKUP_RETENTION_DAYS=14
+# PHPMYADMIN_URL=/phpmyadmin/
+
 # Google Drive backups (optional).
 # GOOGLE_DRIVE_CLIENT_ID=
 # GOOGLE_DRIVE_CLIENT_SECRET=
@@ -754,6 +794,13 @@ mkdir -p "$APP_DIR/database" "$APP_DIR/storage/framework/cache" \
     "$APP_DIR/storage/framework/sessions" "$APP_DIR/storage/framework/views" \
     "$APP_DIR/storage/logs" "$APP_DIR/bootstrap/cache"
 [[ -f "$APP_DIR/database/database.sqlite" ]] || touch "$APP_DIR/database/database.sqlite"
+
+if [[ -z "$(read_env PANEL_SERVER_IP)" && -n "$PUBLIC_IP" ]]; then
+    set_env PANEL_SERVER_IP "$PUBLIC_IP"
+fi
+if [[ -z "$(read_env PANEL_BACKUP_RETENTION_DAYS)" ]]; then
+    set_env PANEL_BACKUP_RETENTION_DAYS 14
+fi
 
 # --------------------------------------------------------------- assets -----
 step "Building front-end assets"
@@ -862,7 +909,17 @@ for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers; do
 done
 
 # ------------------------------------------------------- optional components
-mysql_root_ok() { mysql --protocol=socket -uroot -e 'SELECT 1' >/dev/null 2>&1; }
+mysql_admin() {
+    if mysql --protocol=socket -uroot -e 'SELECT 1' >/dev/null 2>&1; then
+        mysql --protocol=socket -uroot "$@"
+    elif [[ -r /etc/mysql/debian.cnf ]] && mysql --defaults-file=/etc/mysql/debian.cnf -e 'SELECT 1' >/dev/null 2>&1; then
+        mysql --defaults-file=/etc/mysql/debian.cnf "$@"
+    else
+        return 1
+    fi
+}
+mysql_admin_ok() { mysql_admin -e 'SELECT 1' >/dev/null 2>&1; }
+mysql_root_ok() { mysql_admin_ok; }
 
 install_mysql() {
     step "Installing MySQL"
@@ -889,28 +946,30 @@ install_mysql() {
         sleep 1
     done
 
-    if ! mysql_root_ok; then
-        warn "MySQL root cannot log in over the local socket (it probably has a password)."
-        warn "Skipped the read-only user. Add DB_READONLY_USERNAME / DB_READONLY_PASSWORD to .env yourself"
-        warn "if you want the panel's Database pages on this server."
+    if ! mysql_admin_ok; then
+        warn "Could not log in to MySQL as root (socket) or via /etc/mysql/debian.cnf."
+        warn "Skipped MySQL panel users. Add DB_READONLY_* / DB_ADMIN_* to .env yourself."
         return 0
     fi
 
-    local user pass
+    local user pass user_sql pass_sql
     user="$(read_env DB_READONLY_USERNAME)"
     pass="$(read_env DB_READONLY_PASSWORD)"
     [[ -n "$user" ]] || user="panel_ro"
-    if [[ -z "$pass" ]]; then
-        pass="$(random_password)"
+    if [[ -z "$pass" && -f /root/panel-db-readonly.txt ]]; then
+        pass="$(sed -n 's/^Password: *//p' /root/panel-db-readonly.txt | head -1)"
     fi
+    [[ -n "$pass" ]] || pass="$(random_password)"
+    user_sql="$(sql_escape "$user")"
+    pass_sql="$(sql_escape "$pass")"
 
-    mysql --protocol=socket -uroot <<SQL
-CREATE USER IF NOT EXISTS '${user}'@'localhost' IDENTIFIED BY '${pass}';
-CREATE USER IF NOT EXISTS '${user}'@'127.0.0.1' IDENTIFIED BY '${pass}';
-ALTER USER '${user}'@'localhost' IDENTIFIED BY '${pass}';
-ALTER USER '${user}'@'127.0.0.1' IDENTIFIED BY '${pass}';
-GRANT SELECT, SHOW VIEW, PROCESS ON *.* TO '${user}'@'localhost';
-GRANT SELECT, SHOW VIEW, PROCESS ON *.* TO '${user}'@'127.0.0.1';
+    mysql_admin <<SQL
+CREATE USER IF NOT EXISTS '${user_sql}'@'localhost' IDENTIFIED BY '${pass_sql}';
+CREATE USER IF NOT EXISTS '${user_sql}'@'127.0.0.1' IDENTIFIED BY '${pass_sql}';
+ALTER USER '${user_sql}'@'localhost' IDENTIFIED BY '${pass_sql}';
+ALTER USER '${user_sql}'@'127.0.0.1' IDENTIFIED BY '${pass_sql}';
+GRANT SELECT, SHOW VIEW, PROCESS ON *.* TO '${user_sql}'@'localhost';
+GRANT SELECT, SHOW VIEW, PROCESS ON *.* TO '${user_sql}'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
 
@@ -924,6 +983,38 @@ SQL
         "Password: ${pass}" \
         "Grants:   SELECT, SHOW VIEW, PROCESS"
     ok "MySQL ready; read-only user '${user}' configured (see /root/panel-db-readonly.txt)"
+
+    local admin_user admin_pass admin_user_sql admin_pass_sql
+    admin_user="$(read_env DB_ADMIN_USERNAME)"
+    admin_pass="$(read_env DB_ADMIN_PASSWORD)"
+    [[ -n "$admin_user" ]] || admin_user="panel_dba"
+    if [[ -z "$admin_pass" && -f /root/panel-db-admin.txt ]]; then
+        admin_pass="$(sed -n 's/^Password: *//p' /root/panel-db-admin.txt | head -1)"
+    fi
+    [[ -n "$admin_pass" ]] || admin_pass="$(random_password)"
+    admin_user_sql="$(sql_escape "$admin_user")"
+    admin_pass_sql="$(sql_escape "$admin_pass")"
+
+    mysql_admin <<SQL
+CREATE USER IF NOT EXISTS '${admin_user_sql}'@'localhost' IDENTIFIED BY '${admin_pass_sql}';
+CREATE USER IF NOT EXISTS '${admin_user_sql}'@'127.0.0.1' IDENTIFIED BY '${admin_pass_sql}';
+ALTER USER '${admin_user_sql}'@'localhost' IDENTIFIED BY '${admin_pass_sql}';
+ALTER USER '${admin_user_sql}'@'127.0.0.1' IDENTIFIED BY '${admin_pass_sql}';
+GRANT ALL PRIVILEGES ON *.* TO '${admin_user_sql}'@'localhost' WITH GRANT OPTION;
+GRANT ALL PRIVILEGES ON *.* TO '${admin_user_sql}'@'127.0.0.1' WITH GRANT OPTION;
+FLUSH PRIVILEGES;
+SQL
+
+    set_env DB_ADMIN_USERNAME "$admin_user"
+    set_env DB_ADMIN_PASSWORD "$admin_pass"
+
+    save_credentials /root/panel-db-admin.txt \
+        "MySQL admin user for the panel Databases / Backups pages" \
+        "Host:     127.0.0.1" \
+        "User:     ${admin_user}" \
+        "Password: ${admin_pass}" \
+        "Grants:   ALL PRIVILEGES WITH GRANT OPTION (system databases are protected in the panel)"
+    ok "MySQL admin user '${admin_user}' configured (see /root/panel-db-admin.txt)"
 }
 
 install_phpmyadmin() {
@@ -939,12 +1030,14 @@ install_phpmyadmin() {
     [[ -n "$MYSQL_WEB_PASS" ]] || MYSQL_WEB_PASS="$(random_password)"
 
     # phpMyAdmin needs a MySQL account that can log in from the web UI.
-    if mysql_root_ok; then
-        mysql --protocol=socket -uroot <<SQL
-CREATE USER IF NOT EXISTS '${MYSQL_WEB_USER}'@'localhost' IDENTIFIED BY '${MYSQL_WEB_PASS}';
-CREATE USER IF NOT EXISTS '${MYSQL_WEB_USER}'@'127.0.0.1' IDENTIFIED BY '${MYSQL_WEB_PASS}';
-ALTER USER '${MYSQL_WEB_USER}'@'localhost' IDENTIFIED BY '${MYSQL_WEB_PASS}';
-ALTER USER '${MYSQL_WEB_USER}'@'127.0.0.1' IDENTIFIED BY '${MYSQL_WEB_PASS}';
+    if mysql_admin_ok; then
+        local web_pass_sql
+        web_pass_sql="$(sql_escape "$MYSQL_WEB_PASS")"
+        mysql_admin <<SQL
+CREATE USER IF NOT EXISTS '${MYSQL_WEB_USER}'@'localhost' IDENTIFIED BY '${web_pass_sql}';
+CREATE USER IF NOT EXISTS '${MYSQL_WEB_USER}'@'127.0.0.1' IDENTIFIED BY '${web_pass_sql}';
+ALTER USER '${MYSQL_WEB_USER}'@'localhost' IDENTIFIED BY '${web_pass_sql}';
+ALTER USER '${MYSQL_WEB_USER}'@'127.0.0.1' IDENTIFIED BY '${web_pass_sql}';
 GRANT ALL PRIVILEGES ON *.* TO '${MYSQL_WEB_USER}'@'localhost' WITH GRANT OPTION;
 GRANT ALL PRIVILEGES ON *.* TO '${MYSQL_WEB_USER}'@'127.0.0.1' WITH GRANT OPTION;
 FLUSH PRIVILEGES;
@@ -1001,6 +1094,119 @@ PHPEOF
     ok "phpMyAdmin files ready (credentials: ${creds})"
 }
 
+install_powerdns() {
+    step "Installing PowerDNS"
+
+    if ! have pdns_server; then
+        apt-get install -y -qq pdns-server pdns-backend-mysql >/dev/null
+    fi
+    have pdns_server || die "PowerDNS installation failed."
+
+    local conf="/etc/powerdns/pdns.conf"
+    [[ -f "$conf" ]] || touch "$conf"
+
+    local pdns_db pdns_user pdns_pass pdns_pass_sql schema has_tables
+    pdns_db="$(awk -F= '/^gmysql-dbname=/{print $2; exit}' "$conf" 2>/dev/null || true)"
+    pdns_user="$(awk -F= '/^gmysql-user=/{print $2; exit}' "$conf" 2>/dev/null || true)"
+    pdns_pass="$(awk -F= '/^gmysql-password=/{print $2; exit}' "$conf" 2>/dev/null || true)"
+    pdns_db="${pdns_db:-pdns}"
+    pdns_user="${pdns_user:-pdns_user}"
+
+    if mysql_admin_ok; then
+        [[ -n "$pdns_pass" ]] || pdns_pass="$(random_password)"
+        pdns_pass_sql="$(sql_escape "$pdns_pass")"
+        mysql_admin <<SQL
+CREATE DATABASE IF NOT EXISTS \`${pdns_db}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS '${pdns_user}'@'localhost' IDENTIFIED BY '${pdns_pass_sql}';
+CREATE USER IF NOT EXISTS '${pdns_user}'@'127.0.0.1' IDENTIFIED BY '${pdns_pass_sql}';
+ALTER USER '${pdns_user}'@'localhost' IDENTIFIED BY '${pdns_pass_sql}';
+ALTER USER '${pdns_user}'@'127.0.0.1' IDENTIFIED BY '${pdns_pass_sql}';
+GRANT ALL PRIVILEGES ON \`${pdns_db}\`.* TO '${pdns_user}'@'localhost';
+GRANT ALL PRIVILEGES ON \`${pdns_db}\`.* TO '${pdns_user}'@'127.0.0.1';
+FLUSH PRIVILEGES;
+SQL
+        has_tables="$(mysql_admin -N -B -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='${pdns_db}' AND TABLE_NAME='domains'" 2>/dev/null || echo 0)"
+        if [[ "${has_tables:-0}" == "0" ]]; then
+            schema="$(dpkg -L pdns-backend-mysql 2>/dev/null | grep -E 'schema\.mysql\.sql(\.gz)?$' | head -1 || true)"
+            if [[ -n "$schema" ]]; then
+                if [[ "$schema" == *.gz ]]; then
+                    gzip -dc "$schema" | mysql_admin "$pdns_db"
+                else
+                    mysql_admin "$pdns_db" < "$schema"
+                fi
+                ok "PowerDNS database schema loaded into '${pdns_db}'"
+            else
+                warn "Could not locate the PowerDNS MySQL schema; import it manually."
+            fi
+        fi
+    elif [[ -z "$pdns_pass" ]]; then
+        warn "MySQL admin login unavailable; configure the PowerDNS backend manually."
+    fi
+
+    if ! grep -qE '^launch=' "$conf"; then
+        if [[ -n "$pdns_pass" ]] && mysql_admin_ok; then
+            cat >> "$conf" <<PDNSCONF
+launch=gmysql
+gmysql-host=127.0.0.1
+gmysql-port=3306
+gmysql-user=${pdns_user}
+gmysql-password=${pdns_pass}
+gmysql-dbname=${pdns_db}
+PDNSCONF
+            ok "Configured the PowerDNS gmysql backend"
+        else
+            warn "PowerDNS has no launch= backend; configure ${conf} before creating zones."
+        fi
+    fi
+
+    local api_port api_key
+    api_port="$(read_env PDNS_API_URL | sed -n 's|.*:\([0-9]\{2,5\}\)/*$|\1|p')"
+    api_port="${api_port:-8081}"
+    api_key="$(read_env PDNS_API_KEY)"
+    if [[ -z "$api_key" ]]; then
+        api_key="$(awk -F= '/^api-key=/{print $2; exit}' "$conf" 2>/dev/null || true)"
+    fi
+    if [[ -z "$api_key" ]]; then
+        api_key="$(random_password)$(random_password)"
+    fi
+
+    pdns_set() {
+        local k="$1" v="$2"
+        if grep -qE "^#?${k}=" "$conf" 2>/dev/null; then
+            sed -i "s|^#\?${k}=.*|${k}=$(sed_escape "$v")|" "$conf"
+        else
+            printf '%s=%s\n' "$k" "$v" >> "$conf"
+        fi
+    }
+    pdns_set api yes
+    pdns_set api-key "$api_key"
+    pdns_set webserver yes
+    pdns_set webserver-address 127.0.0.1
+    pdns_set webserver-port "$api_port"
+    pdns_set webserver-allow-from "127.0.0.1,::1"
+
+    set_env PDNS_API_URL "http://127.0.0.1:${api_port}"
+    set_env PDNS_API_KEY "$api_key"
+    [[ -z "$(read_env PDNS_SERVER_ID)" ]] && set_env PDNS_SERVER_ID localhost
+    if [[ -z "$(read_env PDNS_DEFAULT_NAMESERVERS)" ]]; then
+        local ns_base="${DOMAIN#*.}"
+        [[ -n "$ns_base" ]] || ns_base="$DOMAIN"
+        set_env PDNS_DEFAULT_NAMESERVERS "ns1.${ns_base},ns2.${ns_base}"
+    fi
+
+    save_credentials /root/powerdns-api.txt \
+        "PowerDNS API (loopback only)" \
+        "URL: http://127.0.0.1:${api_port}" \
+        "API key: ${api_key}"
+
+    systemctl enable pdns >/dev/null 2>&1 || true
+    if systemctl restart pdns; then
+        ok "PowerDNS restarted with API on 127.0.0.1:${api_port}"
+    else
+        warn "PowerDNS failed to restart: journalctl -u pdns -n 50"
+    fi
+}
+
 install_fail2ban() {
     step "Installing fail2ban"
 
@@ -1032,7 +1238,15 @@ EOF
 
 (( WITH_MYSQL )) && install_mysql
 (( WITH_PHPMYADMIN )) && install_phpmyadmin
+(( WITH_POWERDNS )) && install_powerdns
 (( WITH_FAIL2BAN )) && install_fail2ban
+
+# Components may have appended to .env; keep it readable only by root and the
+# web group.
+if [[ -f "$APP_DIR/.env" ]]; then
+    chown root:www-data "$APP_DIR/.env"
+    chmod 640 "$APP_DIR/.env"
+fi
 
 # --------------------------------------------------------------- php-fpm ----
 step "Tuning PHP-FPM"
@@ -1100,13 +1314,34 @@ fi
 PMA_URL=""
 pma_handle=""
 
-# Remove a previous non-TLS phpMyAdmin site before deciding the new layout.
-rm -f /etc/caddy/phpmyadmin.caddy
-sed -i '\|^import /etc/caddy/phpmyadmin.caddy$|d' /etc/caddy/Caddyfile 2>/dev/null || true
+# Detect a pre-existing site for this domain that the installer did not write
+# (for example a hand-maintained Caddyfile on a live server). In that case we
+# leave the Caddyfile and panel.caddy alone so we never create duplicate sites.
+domain_re="${DOMAIN//./\\.}"
+custom_panel_site=0
+if ! { grep -q "import /etc/caddy/panel.caddy" /etc/caddy/Caddyfile 2>/dev/null && [[ -f /etc/caddy/panel.caddy ]]; }; then
+    if grep -qE "^[[:space:]]*(https?://)?${domain_re}([[:space:],{]|$)" /etc/caddy/Caddyfile 2>/dev/null; then
+        custom_panel_site=1
+    fi
+fi
+
+# phpMyAdmin: under /phpmyadmin on the TLS site, or on its own port without TLS.
+PMA_URL=""
+pma_handle=""
 
 if (( WITH_PHPMYADMIN )); then
-    if (( TLS )); then
-        pma_handle="$(cat <<CADDYEOF
+    if (( custom_panel_site )); then
+        warn "Existing Caddy site for ${DOMAIN} is not managed by the installer; leaving it unchanged."
+        if (( TLS )) && grep -q '/phpmyadmin' /etc/caddy/Caddyfile 2>/dev/null; then
+            PMA_URL="https://${DOMAIN}/phpmyadmin/"
+        fi
+    else
+        # Remove a previous non-TLS phpMyAdmin site before deciding the new layout.
+        rm -f /etc/caddy/phpmyadmin.caddy
+        sed -i '\|^import /etc/caddy/phpmyadmin.caddy$|d' /etc/caddy/Caddyfile 2>/dev/null || true
+
+        if (( TLS )); then
+            pma_handle="$(cat <<CADDYEOF
 
     redir /phpmyadmin /phpmyadmin/ 301
 
@@ -1120,40 +1355,40 @@ if (( WITH_PHPMYADMIN )); then
     }
 CADDYEOF
 )"
-        PMA_URL="https://${DOMAIN}/phpmyadmin/"
-    else
-        if ! [[ "$PMA_PORT" =~ ^[0-9]{1,5}$ ]] || (( PMA_PORT < 1 || PMA_PORT > 65535 )); then
-            die "Invalid --phpmyadmin-port: $PMA_PORT"
-        fi
-
-        if [[ -n "$PORT" && "$PMA_PORT" == "$PORT" ]]; then
-            if (( PMA_PORT_SET )); then
-                die "phpMyAdmin port must differ from the panel port (${PORT})."
+            PMA_URL="https://${DOMAIN}/phpmyadmin/"
+        else
+            if ! [[ "$PMA_PORT" =~ ^[0-9]{1,5}$ ]] || (( PMA_PORT < 1 || PMA_PORT > 65535 )); then
+                die "Invalid --phpmyadmin-port: $PMA_PORT"
             fi
-            for candidate in 8082 8083 8084 8085 8086 8087 8088 8089 8090; do
-                if [[ "$candidate" != "$PORT" ]] && ! port_busy "$candidate"; then
-                    PMA_PORT="$candidate"
-                    break
-                fi
-            done
-        fi
 
-        if port_busy "$PMA_PORT"; then
-            if (( PMA_PORT_SET )); then
-                die "Port ${PMA_PORT} is already in use for phpMyAdmin."
+            if [[ -n "$PORT" && "$PMA_PORT" == "$PORT" ]]; then
+                if (( PMA_PORT_SET )); then
+                    die "phpMyAdmin port must differ from the panel port (${PORT})."
+                fi
+                for candidate in 8082 8083 8084 8085 8086 8087 8088 8089 8090; do
+                    if [[ "$candidate" != "$PORT" ]] && ! port_busy "$candidate"; then
+                        PMA_PORT="$candidate"
+                        break
+                    fi
+                done
             fi
-            busy_pma="$PMA_PORT"
-            for candidate in 8081 8082 8083 8084 8085 8086 8087 8088 8089 8090; do
-                if ! port_busy "$candidate"; then
-                    PMA_PORT="$candidate"
-                    break
-                fi
-            done
-            [[ "$PMA_PORT" == "$busy_pma" ]] && die "No free port found for phpMyAdmin."
-            info "Port ${busy_pma} is busy — phpMyAdmin uses ${PMA_PORT}"
-        fi
 
-        cat > /etc/caddy/phpmyadmin.caddy <<CADDYEOF
+            if port_busy "$PMA_PORT"; then
+                if (( PMA_PORT_SET )); then
+                    die "Port ${PMA_PORT} is already in use for phpMyAdmin."
+                fi
+                busy_pma="$PMA_PORT"
+                for candidate in 8081 8082 8083 8084 8085 8086 8087 8088 8089 8090; do
+                    if ! port_busy "$candidate"; then
+                        PMA_PORT="$candidate"
+                        break
+                    fi
+                done
+                [[ "$PMA_PORT" == "$busy_pma" ]] && die "No free port found for phpMyAdmin."
+                info "Port ${busy_pma} is busy — phpMyAdmin uses ${PMA_PORT}"
+            fi
+
+            cat > /etc/caddy/phpmyadmin.caddy <<CADDYEOF
 :${PMA_PORT} {
     basic_auth {
         ${PMA_USER} ${PMA_HASH}
@@ -1164,16 +1399,24 @@ CADDYEOF
 }
 CADDYEOF
 
-        if ! grep -q "import /etc/caddy/phpmyadmin.caddy" /etc/caddy/Caddyfile; then
-            printf '\nimport /etc/caddy/phpmyadmin.caddy\n' >> /etc/caddy/Caddyfile
-        fi
+            if ! grep -q "import /etc/caddy/phpmyadmin.caddy" /etc/caddy/Caddyfile; then
+                printf '\nimport /etc/caddy/phpmyadmin.caddy\n' >> /etc/caddy/Caddyfile
+            fi
 
-        PMA_URL="http://${DOMAIN}:${PMA_PORT}/"
+            PMA_URL="http://${DOMAIN}:${PMA_PORT}/"
+        fi
     fi
 fi
 
-if [[ -n "$pma_handle" ]]; then
-    cat > /etc/caddy/panel.caddy <<CADDYEOF
+if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" && -z "$(read_env PHPMYADMIN_URL)" ]]; then
+    set_env PHPMYADMIN_URL "$PMA_URL"
+fi
+
+if (( custom_panel_site )); then
+    ok "Keeping the existing Caddy site for ${DOMAIN} unchanged"
+else
+    if [[ -n "$pma_handle" ]]; then
+        cat > /etc/caddy/panel.caddy <<CADDYEOF
 ${site_addr} {
     encode zstd gzip
 
@@ -1192,8 +1435,8 @@ ${pma_handle}
     }
 }
 CADDYEOF
-else
-    cat > /etc/caddy/panel.caddy <<CADDYEOF
+    else
+        cat > /etc/caddy/panel.caddy <<CADDYEOF
 ${site_addr} {
     encode zstd gzip
 
@@ -1209,11 +1452,12 @@ ${site_addr} {
     }
 }
 CADDYEOF
-fi
+    fi
 
-if ! grep -q "import /etc/caddy/panel.caddy" /etc/caddy/Caddyfile; then
-    printf '\nimport /etc/caddy/panel.caddy\n' >> /etc/caddy/Caddyfile
-    ok "Added the panel site to the Caddyfile"
+    if ! grep -q "import /etc/caddy/panel.caddy" /etc/caddy/Caddyfile; then
+        printf '\nimport /etc/caddy/panel.caddy\n' >> /etc/caddy/Caddyfile
+        ok "Added the panel site to the Caddyfile"
+    fi
 fi
 
 caddy fmt --overwrite /etc/caddy/Caddyfile >/dev/null 2>&1 || true
