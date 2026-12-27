@@ -306,4 +306,6 @@ return [
 
     'connect_invite_ttl_minutes' => (int) env('PANEL_CONNECT_INVITE_TTL_MINUTES', 15),
 
+    'connect_agent' => (string) env('PANEL_CONNECT_AGENT', '/usr/local/bin/panel-connect'),
+
 ];

@@ -5,13 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\ConnectPeer;
 use App\Services\Connect\ConnectException;
 use App\Services\Connect\ConnectManager;
+use App\Services\Connect\ConnectSyncManager;
 use App\Services\Connect\PeerClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ConnectPeerController extends Controller
 {
-    public function __construct(private ConnectManager $connect) {}
+    public function __construct(
+        private ConnectManager $connect,
+        private ConnectSyncManager $sync,
+    ) {}
 
     public function handshake(Request $request): JsonResponse
     {
@@ -69,6 +73,28 @@ class ConnectPeerController extends Controller
         $this->connect->receiveDisconnect($peer);
 
         return response()->json(['ok' => true]);
+    }
+
+    public function sync(Request $request): JsonResponse
+    {
+        $peer = $this->verifiedPeer($request);
+
+        if (strlen($request->getContent()) > 128 * 1024) {
+            abort(413, 'The sync plan is too large.');
+        }
+
+        $validated = $request->validate([
+            'plan' => ['required', 'array'],
+        ]);
+
+        try {
+            return response()->json($this->sync->receivePlan($peer, $validated['plan']));
+        } catch (ConnectException $exception) {
+            return response()->json([
+                'ok' => false,
+                'message' => $exception->getMessage(),
+            ], $exception->status);
+        }
     }
 
     private function verifiedPeer(Request $request): ConnectPeer

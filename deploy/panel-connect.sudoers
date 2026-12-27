@@ -1,0 +1,3 @@
+# The panel may call only the restricted server-connect sync helper.
+# Sensitive parameters are passed on stdin, never on the command line.
+www-data ALL=(root) NOPASSWD: /usr/local/bin/panel-connect mysql-master, /usr/local/bin/panel-connect mysql-replica, /usr/local/bin/panel-connect syncthing-ensure

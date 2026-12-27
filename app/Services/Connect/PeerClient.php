@@ -66,6 +66,15 @@ class PeerClient
     }
 
     /**
+     * @param  array<string, mixed>  $plan
+     * @return array<string, mixed>
+     */
+    public function sync(ConnectPeer $peer, array $plan): array
+    {
+        return $this->signedPost($peer, '/api/connect/sync', ['plan' => $plan]);
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */

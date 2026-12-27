@@ -1,0 +1,535 @@
+#!/usr/bin/env bash
+# panel-connect — restricted sync helper for the VPS panel.
+#
+# Installed at /usr/local/bin/panel-connect (root-owned) and invoked by www-data
+# from the CLI scheduler only:
+#   sudo -n /usr/local/bin/panel-connect mysql-master
+#   sudo -n /usr/local/bin/panel-connect mysql-replica
+#   sudo -n /usr/local/bin/panel-connect syncthing-ensure
+#
+# Sensitive parameters (passwords, hosts) are read from stdin as key=value
+# lines instead of command-line arguments so they never appear in ps output.
+# Every call is logged to syslog under the "panel-connect" tag.
+set -u
+
+CONNECT_DIR="/var/lib/panel-connect"
+SYNCTHING_HOME="${CONNECT_DIR}/syncthing"
+SYNCTHING_USER="www-data"
+SYNCTHING_UNIT="/etc/systemd/system/panel-syncthing.service"
+BACKUP_DIR="${CONNECT_DIR}/mysql-backups"
+TMP_DIR="${CONNECT_DIR}/tmp"
+MYSQL_CONF="/etc/mysql/mysql.conf.d/zz-panel-connect.cnf"
+
+replica_host=""
+replica_user=""
+replica_password=""
+master_host=""
+master_port="3306"
+master_user=""
+master_password=""
+server_id=""
+databases=""
+peer_host=""
+
+json_escape() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' '
+}
+
+ok() {
+    local message="${1:-}" extra="${2:-}"
+    if [ -n "$extra" ]; then
+        printf '{"ok":true,"message":"%s",%s}\n' "$(json_escape "$message")" "$extra"
+    else
+        printf '{"ok":true,"message":"%s"}\n' "$(json_escape "$message")"
+    fi
+}
+
+fail() {
+    printf '{"ok":false,"error":"%s","output":"%s"}\n' "$(json_escape "$1")" "$(json_escape "${2:-}")"
+    exit "${3:-1}"
+}
+
+read_params() {
+    local key value
+    while IFS='=' read -r key value; do
+        [ -n "${key:-}" ] || continue
+        case "$key" in
+            replica_host) replica_host="$value" ;;
+            replica_user) replica_user="$value" ;;
+            replica_password) replica_password="$value" ;;
+            master_host) master_host="$value" ;;
+            master_port) master_port="$value" ;;
+            master_user) master_user="$value" ;;
+            master_password) master_password="$value" ;;
+            server_id) server_id="$value" ;;
+            databases) databases="$value" ;;
+            peer_host) peer_host="$value" ;;
+        esac
+    done
+}
+
+is_valid_host() { [[ "${1:-}" =~ ^[A-Za-z0-9._:-]{1,253}$ ]]; }
+is_valid_ipv4() { [[ "${1:-}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
+is_valid_user() { [[ "${1:-}" =~ ^[A-Za-z0-9_]{1,32}$ ]]; }
+is_valid_db() { [[ "${1:-}" =~ ^[A-Za-z0-9_]{1,64}$ ]]; }
+is_valid_password() { [[ "${1:-}" =~ ^[A-Za-z0-9._@%+=:,-]{16,128}$ ]]; }
+
+sql_escape() {
+    printf '%s' "$1" | sed "s/'/''/g"
+}
+
+resolve_ipv4() {
+    local host="$1"
+    if is_valid_ipv4 "$host"; then
+        printf '%s' "$host"
+        return 0
+    fi
+    local ip
+    ip="$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR==1{print $1}')"
+    [ -n "$ip" ] && printf '%s' "$ip"
+}
+
+mysql_admin() {
+    if mysql --protocol=socket -uroot -e 'SELECT 1' >/dev/null 2>&1; then
+        mysql --protocol=socket -uroot "$@"
+    elif [ -r /etc/mysql/debian.cnf ] && mysql --defaults-file=/etc/mysql/debian.cnf -e 'SELECT 1' >/dev/null 2>&1; then
+        mysql --defaults-file=/etc/mysql/debian.cnf "$@"
+    else
+        return 1
+    fi
+}
+
+mysqldump_admin() {
+    if mysql --protocol=socket -uroot -e 'SELECT 1' >/dev/null 2>&1; then
+        mysqldump --protocol=socket -uroot "$@"
+    elif [ -r /etc/mysql/debian.cnf ]; then
+        mysqldump --defaults-file=/etc/mysql/debian.cnf "$@"
+    else
+        return 1
+    fi
+}
+
+mysql_service() {
+    if systemctl is-active --quiet mysql 2>/dev/null; then
+        printf 'mysql'
+    elif systemctl is-active --quiet mariadb 2>/dev/null; then
+        printf 'mariadb'
+    elif systemctl is-enabled --quiet mysql 2>/dev/null; then
+        printf 'mysql'
+    elif systemctl is-enabled --quiet mariadb 2>/dev/null; then
+        printf 'mariadb'
+    fi
+}
+
+wait_mysql() {
+    local i
+    for i in $(seq 1 30); do
+        if mysql_admin -e 'SELECT 1' >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+ensure_mysql8() {
+    local version
+    version="$(mysql_admin -N -B -e 'SELECT VERSION()' 2>/dev/null | head -1)"
+    [ -n "$version" ] || fail "Could not log in to the local MySQL server (root socket or /etc/mysql/debian.cnf)."
+    case "$version" in
+        *MariaDB*) fail "Automatic replication setup currently requires MySQL 8+; detected MariaDB (${version})." ;;
+    esac
+    printf '%s' "$version"
+}
+
+run_mysql_master() {
+    read_params
+    [ -n "$replica_host" ] || fail "replica_host is required."
+    [ -n "$replica_user" ] || replica_user="panel_repl"
+    is_valid_user "$replica_user" || fail "Invalid replica user name."
+    [ -n "$replica_password" ] || fail "replica_password is required."
+    is_valid_password "$replica_password" || fail "replica_password must be 16-128 URL-safe characters."
+    [ -n "$server_id" ] || fail "server_id is required."
+    [[ "$server_id" =~ ^[0-9]{1,10}$ ]] || fail "Invalid server_id."
+    is_valid_host "$replica_host" || fail "Invalid replica_host."
+
+    local service
+    service="$(mysql_service)"
+    [ -n "$service" ] || fail "MySQL is not running on this server."
+    ensure_mysql8 >/dev/null
+
+    local replica_ip
+    replica_ip="$(resolve_ipv4 "$replica_host")"
+    [ -n "$replica_ip" ] || fail "Could not resolve replica_host: ${replica_host}"
+
+    if ! command -v ufw >/dev/null 2>&1 || ! ufw status 2>/dev/null | grep -q "Status: active"; then
+        fail "UFW must be active before MySQL can listen for replication. Allow SSH, enable UFW, then retry."
+    fi
+    ufw allow proto tcp from "$replica_ip" to any port 3306 comment 'panel-connect mysql' >/dev/null 2>&1 \
+        || fail "Could not add the UFW rule for MySQL replication."
+
+    logger -t panel-connect "mysql-master requested for ${replica_ip} by ${SUDO_USER:-unknown}"
+
+    local log_bin_var binlog_format_var current_server_id current_bind
+    log_bin_var="$(mysql_admin -N -B -e "SHOW VARIABLES LIKE 'log_bin'" 2>/dev/null | awk '{print $2}')"
+    binlog_format_var="$(mysql_admin -N -B -e "SHOW VARIABLES LIKE 'binlog_format'" 2>/dev/null | awk '{print $2}')"
+    current_server_id="$(mysql_admin -N -B -e "SELECT @@server_id" 2>/dev/null)"
+    current_bind="$(mysql_admin -N -B -e "SELECT @@bind_address" 2>/dev/null)"
+
+    local desired
+    desired="[mysqld]
+# Managed by the VPS panel (Server Connect) — MySQL replication master
+server-id = ${server_id}
+binlog_format = ROW
+binlog_row_image = FULL
+bind-address = 0.0.0.0"
+
+    if [ "$log_bin_var" != "1" ] && [ "$log_bin_var" != "ON" ]; then
+        desired="${desired}
+log_bin = mysql-bin"
+    fi
+
+    local changed=0
+    mkdir -p /etc/mysql/mysql.conf.d
+    if [ ! -f "$MYSQL_CONF" ] || [ "$(cat "$MYSQL_CONF")" != "$desired" ]; then
+        printf '%s\n' "$desired" > "$MYSQL_CONF" || fail "Could not write ${MYSQL_CONF}."
+        chmod 0644 "$MYSQL_CONF"
+        changed=1
+    fi
+
+    if [ "$current_server_id" != "$server_id" ] || [ "$current_bind" != "0.0.0.0" ] \
+        || [ "$binlog_format_var" != "ROW" ] || { [ "$log_bin_var" != "1" ] && [ "$log_bin_var" != "ON" ]; }; then
+        changed=1
+    fi
+
+    if [ "$changed" -eq 1 ]; then
+        logger -t panel-connect "restarting ${service} to apply master replication config"
+        systemctl restart "$service" >/dev/null 2>&1 || fail "Could not restart ${service}."
+        wait_mysql || fail "MySQL did not come back after restart."
+    fi
+
+    local active_bind
+    active_bind="$(mysql_admin -N -B -e 'SELECT @@bind_address' 2>/dev/null)"
+    if [ "$active_bind" != "0.0.0.0" ]; then
+        fail "MySQL did not pick up bind-address 0.0.0.0 (currently ${active_bind:-unknown}). Check /etc/mysql/mysql.conf.d/ configuration overrides."
+    fi
+
+    local user_sql pass_sql host_sql
+    user_sql="$(sql_escape "$replica_user")"
+    pass_sql="$(sql_escape "$replica_password")"
+    host_sql="$(sql_escape "$replica_ip")"
+
+    mysql_admin <<SQL || fail "Could not create the replication user and grants."
+CREATE USER IF NOT EXISTS '${user_sql}'@'${host_sql}' IDENTIFIED BY '${pass_sql}';
+ALTER USER '${user_sql}'@'${host_sql}' IDENTIFIED BY '${pass_sql}';
+GRANT SELECT, LOCK TABLES, SHOW VIEW, TRIGGER, EVENT, PROCESS, RELOAD, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO '${user_sql}'@'${host_sql}';
+FLUSH PRIVILEGES;
+SQL
+
+    local master_status master_file master_pos
+    master_status="$(mysql_admin -N -B -e 'SHOW MASTER STATUS' 2>/dev/null | head -1)"
+    master_file="$(printf '%s' "$master_status" | awk '{print $1}')"
+    master_pos="$(printf '%s' "$master_status" | awk '{print $2}')"
+
+    logger -t panel-connect "mysql-master ready (${master_file:-unknown}:${master_pos:-unknown})"
+    ok "MySQL master configured for ${replica_ip}" \
+        "\"master_file\":\"$(json_escape "$master_file")\",\"master_position\":\"$(json_escape "$master_pos")\",\"server_id\":\"$(json_escape "$server_id")\""
+}
+
+run_mysql_replica() {
+    read_params
+    [ -n "$master_host" ] || fail "master_host is required."
+    is_valid_host "$master_host" || fail "Invalid master_host."
+    [ -n "$master_port" ] || master_port="3306"
+    [[ "$master_port" =~ ^[0-9]{1,5}$ ]] || fail "Invalid master_port."
+    [ -n "$master_user" ] || fail "master_user is required."
+    is_valid_user "$master_user" || fail "Invalid master_user."
+    [ -n "$master_password" ] || fail "master_password is required."
+    is_valid_password "$master_password" || fail "Invalid master_password."
+    [ -n "$server_id" ] || fail "server_id is required."
+    [[ "$server_id" =~ ^[0-9]{1,10}$ ]] || fail "Invalid server_id."
+    [ -n "$databases" ] || fail "databases is required."
+
+    local db_list=() raw_dbs=() db
+    IFS=',' read -r -a raw_dbs <<< "$databases"
+    for db in "${raw_dbs[@]}"; do
+        [ -n "$db" ] || continue
+        is_valid_db "$db" || fail "Invalid database name in plan: ${db}"
+        case "$db" in
+            mysql|information_schema|performance_schema|sys|pdns)
+                fail "Refusing to replicate protected database: ${db}" ;;
+        esac
+        db_list+=("$db")
+    done
+    [ "${#db_list[@]}" -gt 0 ] || fail "No databases selected for replication."
+
+    local service
+    service="$(mysql_service)"
+    [ -n "$service" ] || fail "MySQL is not running on this server."
+    ensure_mysql8 >/dev/null
+
+    logger -t panel-connect "mysql-replica requested from ${master_host} by ${SUDO_USER:-unknown}"
+
+    if ! MYSQL_PWD="$master_password" mysql --protocol=tcp --host="$master_host" --port="$master_port" --user="$master_user" --get-server-public-key -N -B -e 'SELECT 1' >/dev/null 2>&1; then
+        fail "Could not connect to the master MySQL server at ${master_host}:${master_port} as ${master_user}. Check the firewall (3306) and credentials."
+    fi
+
+    mkdir -p "$CONNECT_DIR" "$BACKUP_DIR" "$TMP_DIR" || fail "Could not create the panel-connect data directory."
+    chmod 0755 "$CONNECT_DIR" 2>/dev/null || true
+    chmod 0700 "$BACKUP_DIR" "$TMP_DIR" 2>/dev/null || true
+
+    local ts
+    ts="$(date -u +%Y%m%dT%H%M%SZ)"
+    local existing_dbs backup_dbs=()
+    existing_dbs="$(mysql_admin -N -B -e 'SHOW DATABASES' 2>/dev/null)"
+    for db in "${db_list[@]}"; do
+        if printf '%s\n' "$existing_dbs" | grep -Fxq "$db"; then
+            backup_dbs+=("$db")
+        fi
+    done
+
+    local backup_path=""
+    if [ "${#backup_dbs[@]}" -gt 0 ]; then
+        backup_path="${BACKUP_DIR}/pre-replica-${ts}.sql.gz"
+        set -o pipefail
+        mysqldump_admin --single-transaction --quick --skip-lock-tables --no-tablespaces --set-gtid-purged=OFF \
+            --databases "${backup_dbs[@]}" 2>"${TMP_DIR}/backup-err" | gzip -c > "$backup_path"
+        local backup_status=$?
+        set +o pipefail
+        if [ "$backup_status" -ne 0 ]; then
+            rm -f "$backup_path"
+            fail "Could not back up the existing selected databases on this server: $(tail -3 "${TMP_DIR}/backup-err" 2>/dev/null)"
+        fi
+        chmod 0600 "$backup_path" 2>/dev/null || true
+    fi
+
+    local dump_file="${TMP_DIR}/master-${ts}.sql.gz"
+    local err_file="${TMP_DIR}/dump-err"
+    set -o pipefail
+    MYSQL_PWD="$master_password" mysqldump --protocol=tcp --host="$master_host" --port="$master_port" --user="$master_user" \
+        --get-server-public-key --single-transaction --quick --skip-lock-tables --no-tablespaces \
+        --default-character-set=utf8mb4 --source-data=2 --set-gtid-purged=OFF \
+        --databases "${db_list[@]}" 2>"$err_file" | gzip -c > "$dump_file"
+    local dump_status=$?
+    set +o pipefail
+    if [ "$dump_status" -ne 0 ] || [ ! -s "$dump_file" ]; then
+        rm -f "$dump_file"
+        fail "Could not dump the master databases: $(tail -3 "$err_file" 2>/dev/null)"
+    fi
+
+    local change_line source_file source_pos
+    change_line="$(gzip -dc "$dump_file" | grep -m1 -E 'CHANGE (REPLICATION SOURCE|MASTER) TO' || true)"
+    source_file="$(printf '%s' "$change_line" | sed -n "s/.*LOG_FILE='\([^']*\)'.*/\1/p")"
+    source_pos="$(printf '%s' "$change_line" | sed -n "s/.*LOG_POS=\([0-9][0-9]*\).*/\1/p")"
+    if [ -z "$source_file" ] || [ -z "$source_pos" ]; then
+        rm -f "$dump_file"
+        fail "Could not determine the master binlog position from the dump."
+    fi
+
+    local desired
+    desired="[mysqld]
+# Managed by the VPS panel (Server Connect) — MySQL replica
+server-id = ${server_id}"
+    for db in "${db_list[@]}"; do
+        desired="${desired}
+replicate-do-db = ${db}
+replicate-wild-do-table = ${db}.%"
+    done
+
+    local conf_changed=0 current_server_id
+    current_server_id="$(mysql_admin -N -B -e "SELECT @@server_id" 2>/dev/null)"
+    mkdir -p /etc/mysql/mysql.conf.d
+    if [ ! -f "$MYSQL_CONF" ] || [ "$(cat "$MYSQL_CONF")" != "$desired" ]; then
+        printf '%s\n' "$desired" > "$MYSQL_CONF" || fail "Could not write ${MYSQL_CONF}."
+        chmod 0644 "$MYSQL_CONF"
+        conf_changed=1
+    fi
+    if [ "$current_server_id" != "$server_id" ]; then
+        conf_changed=1
+    fi
+
+    if [ "$conf_changed" -eq 1 ]; then
+        logger -t panel-connect "restarting ${service} to apply replica config"
+        systemctl restart "$service" >/dev/null 2>&1 || fail "Could not restart ${service}."
+        wait_mysql || fail "MySQL did not come back after restart."
+    fi
+
+    local drop_sql=""
+    for db in "${db_list[@]}"; do
+        drop_sql="${drop_sql}DROP DATABASE IF EXISTS \`${db}\`; "
+    done
+    mysql_admin -e "$drop_sql" || fail "Could not drop the selected databases before the initial copy."
+
+    set -o pipefail
+    gzip -dc "$dump_file" | mysql_admin 2>"${TMP_DIR}/import-err"
+    local import_status=$?
+    set +o pipefail
+    rm -f "$dump_file"
+    if [ "$import_status" -ne 0 ]; then
+        fail "Could not import the master dump: $(tail -3 "${TMP_DIR}/import-err" 2>/dev/null)"
+    fi
+
+    local user_sql pass_sql host_sql file_sql
+    user_sql="$(sql_escape "$master_user")"
+    pass_sql="$(sql_escape "$master_password")"
+    host_sql="$(sql_escape "$master_host")"
+    file_sql="$(sql_escape "$source_file")"
+
+    mysql_admin -e 'STOP REPLICA' >/dev/null 2>&1 || true
+
+    mysql_admin <<SQL || fail "Could not configure MySQL replication."
+RESET REPLICA ALL;
+CHANGE REPLICATION SOURCE TO
+  SOURCE_HOST='${host_sql}',
+  SOURCE_PORT=${master_port},
+  SOURCE_USER='${user_sql}',
+  SOURCE_PASSWORD='${pass_sql}',
+  SOURCE_LOG_FILE='${file_sql}',
+  SOURCE_LOG_POS=${source_pos},
+  SOURCE_AUTO_POSITION=0,
+  GET_SOURCE_PUBLIC_KEY=1,
+  SOURCE_CONNECT_RETRY=10;
+START REPLICA;
+SQL
+
+    local i status_text io_run sql_run last_err=""
+    for i in $(seq 1 30); do
+        status_text="$(mysql_admin -e 'SHOW REPLICA STATUS\G' 2>/dev/null || true)"
+        io_run="$(printf '%s\n' "$status_text" | awk -F': ' '/Replica_IO_Running:/{print $2}' | head -1)"
+        sql_run="$(printf '%s\n' "$status_text" | awk -F': ' '/Replica_SQL_Running:/{print $2}' | head -1)"
+        if [ "$io_run" = "Yes" ] && [ "$sql_run" = "Yes" ]; then
+            last_err=""
+            break
+        fi
+        last_err="$(printf '%s\n' "$status_text" | awk -F': ' '/Last_IO_Error:|Last_SQL_Error:/{print $2}' | grep -v '^$' | head -1)"
+        sleep 1
+    done
+
+    if [ "${io_run:-}" != "Yes" ] || [ "${sql_run:-}" != "Yes" ]; then
+        fail "Replica did not start cleanly (IO: ${io_run:-?}, SQL: ${sql_run:-?}). ${last_err:-Check SHOW REPLICA STATUS.}"
+    fi
+
+    logger -t panel-connect "mysql-replica running (${source_file}:${source_pos})"
+    ok "MySQL replica configured from ${master_host}" \
+        "\"source_file\":\"$(json_escape "$source_file")\",\"source_position\":\"$(json_escape "$source_pos")\",\"databases\":\"$(json_escape "$databases")\",\"backup_path\":\"$(json_escape "$backup_path")\""
+}
+
+run_syncthing_ensure() {
+    read_params
+
+    local peer_ip=""
+    if [ -n "$peer_host" ]; then
+        is_valid_host "$peer_host" || fail "Invalid peer_host."
+        peer_ip="$(resolve_ipv4 "$peer_host")"
+    fi
+
+    logger -t panel-connect "syncthing-ensure requested by ${SUDO_USER:-unknown}"
+
+    if ! command -v syncthing >/dev/null 2>&1; then
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -qq >/dev/null 2>&1 || true
+        apt-get install -y -qq syncthing >/dev/null 2>&1 || fail "Could not install the syncthing package."
+    fi
+
+    local st_bin
+    st_bin="$(command -v syncthing)"
+    [ -n "$st_bin" ] || fail "syncthing binary not found after installation."
+
+    mkdir -p "$CONNECT_DIR" "$SYNCTHING_HOME" || fail "Could not create the Syncthing home directory."
+    chmod 0755 "$CONNECT_DIR" 2>/dev/null || true
+    chown -R "${SYNCTHING_USER}:${SYNCTHING_USER}" "$SYNCTHING_HOME" || fail "Could not set Syncthing home ownership."
+    chmod 0700 "$SYNCTHING_HOME" 2>/dev/null || true
+
+    local unit
+    unit="[Unit]
+Description=Panel Connect Syncthing
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=${SYNCTHING_USER}
+Group=${SYNCTHING_USER}
+Environment=HOME=${SYNCTHING_HOME}
+ExecStart=${st_bin} serve --home=${SYNCTHING_HOME} --no-browser --no-restart --gui-address=127.0.0.1:8384
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target"
+
+    local unit_changed=0
+    if [ ! -f "$SYNCTHING_UNIT" ] || [ "$(cat "$SYNCTHING_UNIT")" != "$unit" ]; then
+        printf '%s\n' "$unit" > "$SYNCTHING_UNIT" || fail "Could not write the Syncthing systemd unit."
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        unit_changed=1
+    fi
+
+    systemctl enable panel-syncthing >/dev/null 2>&1 || true
+    if ! systemctl is-active --quiet panel-syncthing; then
+        systemctl start panel-syncthing >/dev/null 2>&1 || fail "Could not start panel-syncthing: $(systemctl status panel-syncthing --no-pager 2>&1 | tail -5)"
+    fi
+
+    local config="${SYNCTHING_HOME}/config.xml" i
+    for i in $(seq 1 30); do
+        [ -s "$config" ] && break
+        sleep 1
+    done
+    [ -s "$config" ] || fail "Syncthing did not create its configuration file."
+
+    local api_key
+    api_key="$(grep -oE '<apikey>[^<]+</apikey>' "$config" 2>/dev/null | head -1 | sed -E 's#</?apikey>##g')"
+
+    if [ -z "$api_key" ]; then
+        api_key="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+        systemctl stop panel-syncthing >/dev/null 2>&1 || true
+        sleep 1
+        if grep -qE '<apikey/?>' "$config"; then
+            sed -i -E "s#<apikey>[^<]*</apikey>#<apikey>${api_key}</apikey>#; s#<apikey/>#<apikey>${api_key}</apikey>#" "$config" \
+                || fail "Could not write the Syncthing API key."
+        else
+            sed -i -E "s#(<gui[^>]*>)#\1\n        <apikey>${api_key}</apikey>#" "$config" \
+                || fail "Could not write the Syncthing API key."
+        fi
+        chown "${SYNCTHING_USER}:${SYNCTHING_USER}" "$config" 2>/dev/null || true
+        systemctl start panel-syncthing >/dev/null 2>&1 || fail "Could not start panel-syncthing."
+    elif [ "$unit_changed" -eq 1 ]; then
+        systemctl restart panel-syncthing >/dev/null 2>&1 || fail "Could not restart panel-syncthing."
+    fi
+
+    local status_json="" device_id=""
+    for i in $(seq 1 30); do
+        status_json="$(curl -fsS --max-time 3 -H "X-API-Key: ${api_key}" http://127.0.0.1:8384/rest/system/status 2>/dev/null || true)"
+        [ -n "$status_json" ] && break
+        sleep 1
+    done
+    [ -n "$status_json" ] || fail "Syncthing API did not become ready on 127.0.0.1:8384."
+
+    device_id="$(printf '%s' "$status_json" | grep -oE '"myID"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*"([^"]+)"$/\1/')"
+    [ -n "$device_id" ] || fail "Syncthing did not report its device ID."
+
+    if [ -n "$peer_ip" ] && command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+        ufw allow proto tcp from "$peer_ip" to any port 22000 comment 'panel-connect syncthing' >/dev/null 2>&1 || true
+        ufw allow proto udp from "$peer_ip" to any port 21027 comment 'panel-connect syncthing discovery' >/dev/null 2>&1 || true
+    fi
+
+    local version=""
+    version="$("$st_bin" --version 2>/dev/null | head -1)"
+
+    logger -t panel-connect "syncthing ready (${device_id})"
+    ok "Syncthing is running" \
+        "\"api_key\":\"$(json_escape "$api_key")\",\"device_id\":\"$(json_escape "$device_id")\",\"version\":\"$(json_escape "$version")\""
+}
+
+action="${1:-}"
+
+case "$action" in
+    mysql-master) run_mysql_master ;;
+    mysql-replica) run_mysql_replica ;;
+    syncthing-ensure) run_syncthing_ensure ;;
+    *)
+        fail "usage: panel-connect mysql-master|mysql-replica|syncthing-ensure (parameters on stdin)" "" 2
+        ;;
+esac

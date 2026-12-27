@@ -173,7 +173,7 @@
 
                 @if ($connected)
                     <div class="panel-notice panel-notice--success" role="status">
-                        <p class="panel-notice-title">Servers connected</p>
+                        <p class="panel-notice-title">{{ $peer->isSynced() ? 'Servers connected and synced' : 'Servers connected' }}</p>
                         <p>
                             Both servers approved the same data set{{ $peer->connected_at ? ' on '.$peer->connected_at->toDateTimeString() : '' }}.
                             Sync plan: Server 1 = MySQL master, Server 2 = MySQL replica, selected folders via Syncthing.
@@ -327,6 +327,60 @@
                     </div>
                 </section>
             @else
+                <section class="panel-card panel-card--padded panel-stack--tight">
+                    <div class="panel-row">
+                        <div>
+                            <h2 class="panel-title">Data sync</h2>
+                            <p class="panel-subtle">
+                                MySQL master–slave replication and Syncthing folders are applied by the server scheduler within a minute.
+                            </p>
+                        </div>
+                        <div class="panel-actions">
+                            <span class="panel-badge {{ $this->syncStatusBadgeClass() }}">{{ $this->syncStatusLabel() }}</span>
+                            @if ($peer->sync_status === 'failed')
+                                <button type="button"
+                                        wire:click="retrySync"
+                                        wire:loading.attr="disabled"
+                                        class="btn btn-primary btn--small">
+                                    Retry sync
+                                </button>
+                            @endif
+                        </div>
+                    </div>
+
+                    @if ($peer->sync_error)
+                        <div class="panel-notice {{ $peer->sync_status === 'failed' ? 'panel-notice--danger' : 'panel-notice--warning' }}" role="status">
+                            <p class="panel-notice-title">{{ $peer->sync_status === 'failed' ? 'Sync error' : 'Sync status' }}</p>
+                            <p>{{ $peer->sync_error }}</p>
+                        </div>
+                    @endif
+
+                    <div class="panel-list">
+                        @foreach ($this->syncStepRows() as $step)
+                            <div class="panel-list-row" wire:key="connect-sync-{{ $step['key'] }}">
+                                <div class="fm-grow">
+                                    <p class="panel-text">{{ $step['label'] }}</p>
+                                    @if ($step['message'])
+                                        <p class="panel-subtle">{{ $step['message'] }}</p>
+                                    @endif
+                                </div>
+                                <span class="panel-badge {{ match ($step['status']) {
+                                    'done' => 'panel-badge--ok',
+                                    'failed' => 'panel-badge--bad',
+                                    'running' => 'panel-badge--warn',
+                                    default => 'panel-badge--gray',
+                                } }}">
+                                    {{ ucfirst($step['status']) }}
+                                </span>
+                            </div>
+                        @endforeach
+                    </div>
+
+                    @if ($peer->sync_status === 'synced' && $peer->sync_finished_at)
+                        <p class="panel-subtle">Completed {{ $peer->sync_finished_at->toDateTimeString() }}.</p>
+                    @endif
+                </section>
+
                 <section class="panel-card panel-card--padded panel-stack--tight">
                     <div>
                         <h2 class="panel-title">Approved data sharing</h2>

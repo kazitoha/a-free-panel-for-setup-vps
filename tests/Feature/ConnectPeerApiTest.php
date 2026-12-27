@@ -329,6 +329,58 @@ class ConnectPeerApiTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['event' => 'connect.disconnected']);
     }
 
+    public function test_signed_sync_merges_public_plan_keys_and_returns_state(): void
+    {
+        $peer = $this->makePeer();
+        $plan = [
+            'replication_user' => 'panel_repl',
+            'replication_password' => str_repeat('x', 32),
+            'slave_device_id' => 'SLAVE-DEVICE-ID-5678',
+            'slave_ready' => true,
+            'permissions_hash' => str_repeat('a', 64),
+            '_local_syncthing_api_key' => 'must-not-be-shared',
+            'evil' => 'ignored',
+        ];
+
+        $response = $this->signedPost($peer, '/api/connect/sync', ['plan' => $plan]);
+
+        $response->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('plan.replication_user', 'panel_repl')
+            ->assertJsonPath('plan.slave_device_id', 'SLAVE-DEVICE-ID-5678')
+            ->assertJsonPath('plan.slave_ready', true);
+
+        $this->assertArrayNotHasKey('_local_syncthing_api_key', $response->json('plan'));
+        $this->assertArrayNotHasKey('evil', $response->json('plan'));
+
+        $stored = $peer->fresh()->sync_plan;
+
+        $this->assertSame('panel_repl', $stored['replication_user']);
+        $this->assertSame('SLAVE-DEVICE-ID-5678', $stored['slave_device_id']);
+        $this->assertTrue($stored['slave_ready']);
+        $this->assertArrayNotHasKey('_local_syncthing_api_key', $stored);
+        $this->assertArrayNotHasKey('evil', $stored);
+    }
+
+    public function test_signed_sync_rejects_invalid_plan_values(): void
+    {
+        $peer = $this->makePeer();
+
+        $this->signedPost($peer, '/api/connect/sync', [
+            'plan' => ['slave_device_id' => 'not a valid id!'],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('ok', false);
+
+        $this->assertNull($peer->fresh()->sync_plan);
+    }
+
+    public function test_signed_sync_requires_a_signed_request(): void
+    {
+        $this->postJson('/api/connect/sync', ['plan' => ['slave_ready' => true]])
+            ->assertUnauthorized();
+    }
+
     public function test_signed_endpoints_reject_an_unknown_peer_node(): void
     {
         $peer = $this->makePeer();

@@ -32,6 +32,12 @@ class ConnectPeer extends Model
         'connected_at',
         'last_seen_at',
         'last_error',
+        'sync_status',
+        'sync_plan',
+        'sync_steps',
+        'sync_error',
+        'sync_started_at',
+        'sync_finished_at',
     ];
 
     protected function casts(): array
@@ -45,6 +51,10 @@ class ConnectPeer extends Model
             'peer_approved_at' => 'datetime',
             'connected_at' => 'datetime',
             'last_seen_at' => 'datetime',
+            'sync_plan' => 'encrypted:array',
+            'sync_steps' => 'array',
+            'sync_started_at' => 'datetime',
+            'sync_finished_at' => 'datetime',
         ];
     }
 
@@ -65,6 +75,11 @@ class ConnectPeer extends Model
     public function isConnected(): bool
     {
         return $this->status === self::STATUS_CONNECTED;
+    }
+
+    public function isSynced(): bool
+    {
+        return $this->sync_status === 'synced';
     }
 
     public function approvedLocally(): bool

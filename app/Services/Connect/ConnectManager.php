@@ -258,6 +258,7 @@ class ConnectManager
         }
 
         $this->refreshStatus($peer);
+        $this->applySyncStateTransition($peer, $wasConnected);
         $peer->save();
 
         if (! $wasConnected && $peer->isConnected()) {
@@ -282,6 +283,7 @@ class ConnectManager
         $peer->peer_approved_at = now();
         $peer->last_seen_at = now();
         $this->refreshStatus($peer);
+        $this->applySyncStateTransition($peer, $wasConnected);
         $peer->save();
 
         $this->activity->log(
@@ -444,6 +446,7 @@ class ConnectManager
         }
 
         $this->refreshStatus($peer);
+        $this->applySyncStateTransition($peer, $wasConnected);
 
         if (! $wasConnected && $peer->isConnected()) {
             $this->logConnected($peer, 'System');
@@ -484,6 +487,43 @@ class ConnectManager
             'permissions' => $peer->permissions,
             'connected' => $peer->isConnected(),
         ];
+    }
+
+    private function applySyncStateTransition(ConnectPeer $peer, bool $wasConnected): void
+    {
+        if (! $wasConnected && $peer->isConnected()) {
+            $peer->sync_status = 'pending';
+            $peer->sync_steps = null;
+            $peer->sync_error = null;
+            $peer->sync_started_at = null;
+            $peer->sync_finished_at = null;
+
+            $plan = is_array($peer->sync_plan) ? $peer->sync_plan : [];
+
+            foreach ([
+                'master_mysql_ready',
+                'master_syncthing_ready',
+                'master_ready',
+                'slave_mysql_ready',
+                'slave_syncthing_ready',
+                'slave_ready',
+            ] as $flag) {
+                unset($plan[$flag]);
+            }
+
+            $plan['permissions_hash'] = ConnectPermissions::hash($peer->permissions ?? []);
+            $peer->sync_plan = $plan;
+
+            return;
+        }
+
+        if (! $peer->isConnected() && $peer->sync_status !== null) {
+            $peer->sync_status = null;
+            $peer->sync_steps = null;
+            $peer->sync_error = null;
+            $peer->sync_started_at = null;
+            $peer->sync_finished_at = null;
+        }
     }
 
     private function logConnected(ConnectPeer $peer, string $actor): void

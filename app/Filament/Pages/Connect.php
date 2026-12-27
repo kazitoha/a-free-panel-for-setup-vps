@@ -8,6 +8,7 @@ use App\Models\ConnectPeer;
 use App\Services\Connect\ConnectException;
 use App\Services\Connect\ConnectInviteManager;
 use App\Services\Connect\ConnectManager;
+use App\Services\Connect\ConnectSyncManager;
 use App\Services\Connect\PanelIdentity;
 use App\Services\Connect\ServerInventory;
 use BackedEnum;
@@ -207,6 +208,100 @@ class Connect extends Page
             ->body('Waiting for the other server to confirm the same selection.')
             ->success()
             ->send();
+    }
+
+    public function retrySync(ConnectSyncManager $sync): void
+    {
+        $this->ensureAdmin();
+
+        $peer = $sync->peer();
+
+        if ($peer === null || ! $peer->isConnected()) {
+            return;
+        }
+
+        try {
+            $sync->requestRetry($peer);
+        } catch (ConnectException $exception) {
+            Notification::make()->title('Could not queue sync')->body($exception->getMessage())->danger()->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title('Sync queued')
+            ->body('The server scheduler retries the failed steps within a minute.')
+            ->success()
+            ->send();
+    }
+
+    public function syncStatusLabel(): string
+    {
+        $peer = $this->peer();
+
+        if ($peer === null || ! $peer->isConnected()) {
+            return 'Not started';
+        }
+
+        return match ($peer->sync_status) {
+            ConnectSyncManager::STATUS_PENDING => 'Sync queued',
+            ConnectSyncManager::STATUS_APPLYING => 'Syncing…',
+            ConnectSyncManager::STATUS_WAITING => 'Waiting for peer',
+            ConnectSyncManager::STATUS_SYNCED => 'Synced',
+            ConnectSyncManager::STATUS_FAILED => 'Sync failed',
+            default => 'Not started',
+        };
+    }
+
+    public function syncStatusBadgeClass(): string
+    {
+        $peer = $this->peer();
+
+        return match ($peer?->sync_status) {
+            ConnectSyncManager::STATUS_SYNCED => 'panel-badge--ok',
+            ConnectSyncManager::STATUS_FAILED => 'panel-badge--bad',
+            ConnectSyncManager::STATUS_APPLYING, ConnectSyncManager::STATUS_WAITING => 'panel-badge--warn',
+            default => 'panel-badge--gray',
+        };
+    }
+
+    /**
+     * @return list<array{key: string, label: string, status: string, message: ?string}>
+     */
+    public function syncStepRows(): array
+    {
+        $peer = $this->peer();
+
+        if ($peer === null || ! $peer->isConnected()) {
+            return [];
+        }
+
+        $isMaster = $peer->localIsMaster();
+        $labels = [
+            ConnectSyncManager::STEP_SYNCTHING => 'Install and start Syncthing',
+            ConnectSyncManager::STEP_MYSQL => $isMaster ? 'Configure MySQL master' : 'Backup and create MySQL replica',
+            ConnectSyncManager::STEP_FOLDERS => 'Share selected folders with Syncthing',
+        ];
+
+        $folders = (array) (($peer->permissions ?? [])['folders'] ?? []);
+        $steps = is_array($peer->sync_steps) ? $peer->sync_steps : [];
+        $rows = [];
+
+        foreach ($labels as $key => $label) {
+            $step = is_array($steps[$key] ?? null) ? $steps[$key] : null;
+            $defaultStatus = $folders === [] && in_array($key, [ConnectSyncManager::STEP_SYNCTHING, ConnectSyncManager::STEP_FOLDERS], true)
+                ? 'skipped'
+                : 'pending';
+
+            $rows[] = [
+                'key' => $key,
+                'label' => $label,
+                'status' => is_string($step['status'] ?? null) ? $step['status'] : $defaultStatus,
+                'message' => is_string($step['message'] ?? null) ? $step['message'] : null,
+            ];
+        }
+
+        return $rows;
     }
 
     public function poll(ConnectManager $connect): void

@@ -273,7 +273,73 @@ class ConnectPageTest extends TestCase
         $this->assertSame($permissions, $peer->peer_permissions);
         $this->assertSame(ConnectPeer::STATUS_CONNECTED, $peer->status);
         $this->assertNotNull($peer->connected_at);
+        $this->assertSame('pending', $peer->sync_status);
         $this->assertDatabaseHas('activity_logs', ['event' => 'connect.connected']);
+    }
+
+    public function test_connected_page_shows_sync_progress_and_requeues_a_failed_sync(): void
+    {
+        $this->configureOwnServer();
+        Http::preventStrayRequests();
+        $this->actingAs(User::factory()->create());
+
+        $peer = $this->makePeer([
+            'status' => ConnectPeer::STATUS_CONNECTED,
+            'connected_at' => now(),
+            'permissions' => ['databases' => ['app_db'], 'folders' => ['/var/www/app'], 'share_env' => false],
+            'peer_permissions' => ['databases' => ['app_db'], 'folders' => ['/var/www/app'], 'share_env' => false],
+            'local_approved_at' => now(),
+            'peer_approved_at' => now(),
+            'sync_status' => 'failed',
+            'sync_error' => 'MySQL dump failed: access denied',
+            'sync_steps' => [
+                'syncthing' => ['status' => 'done', 'message' => null],
+                'mysql' => ['status' => 'failed', 'message' => 'MySQL dump failed: access denied'],
+                'folders' => ['status' => 'pending', 'message' => null],
+            ],
+        ]);
+
+        Livewire::test(Connect::class)
+            ->assertSee('Data sync')
+            ->assertSee('Sync failed')
+            ->assertSee('MySQL dump failed: access denied')
+            ->assertSee('Backup and create MySQL replica')
+            ->assertSee('Retry sync')
+            ->call('retrySync')
+            ->assertNotified('Sync queued');
+
+        $peer->refresh();
+
+        $this->assertSame('pending', $peer->sync_status);
+        $this->assertNull($peer->sync_error);
+        $this->assertSame('pending', $peer->sync_steps['mysql']['status']);
+    }
+
+    public function test_connected_page_marks_a_synced_connection(): void
+    {
+        $this->configureOwnServer();
+        $this->actingAs(User::factory()->create());
+
+        $this->makePeer([
+            'status' => ConnectPeer::STATUS_CONNECTED,
+            'connected_at' => now(),
+            'permissions' => ['databases' => ['app_db'], 'folders' => ['/var/www/app'], 'share_env' => false],
+            'peer_permissions' => ['databases' => ['app_db'], 'folders' => ['/var/www/app'], 'share_env' => false],
+            'local_approved_at' => now(),
+            'peer_approved_at' => now(),
+            'sync_status' => 'synced',
+            'sync_finished_at' => now(),
+            'sync_steps' => [
+                'syncthing' => ['status' => 'done', 'message' => null],
+                'mysql' => ['status' => 'done', 'message' => null],
+                'folders' => ['status' => 'done', 'message' => null],
+            ],
+        ]);
+
+        Livewire::test(Connect::class)
+            ->assertSee('Servers connected and synced')
+            ->assertSee('Synced')
+            ->assertDontSee('Retry sync');
     }
 
     public function test_approval_requires_a_selection_from_server_one(): void

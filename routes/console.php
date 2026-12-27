@@ -65,6 +65,10 @@ Schedule::command('services:run')
     ->everyMinute()
     ->withoutOverlapping(5);
 
+Schedule::command('connect:apply')
+    ->everyMinute()
+    ->withoutOverlapping(30);
+
 Schedule::command('system:schedules')
     ->everyTenMinutes()
     ->withoutOverlapping(5);
