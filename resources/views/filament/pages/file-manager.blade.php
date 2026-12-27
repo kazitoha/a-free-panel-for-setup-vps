@@ -336,47 +336,49 @@
                                     </td>
 
                                     <td class="fm-name-cell">
-                                        <span class="fm-file-icon fm-file-icon--{{ $visual['tone'] }}">
-                                            <x-filament::icon :icon="$visual['icon']" class="fm-file-svg" />
-                                        </span>
+                                        <div class="fm-name-wrap">
+                                            <span class="fm-file-icon fm-file-icon--{{ $visual['tone'] }}">
+                                                <x-filament::icon :icon="$visual['icon']" class="fm-file-svg" />
+                                            </span>
 
-                                        @if ($renamingPath === $entry['path'])
-                                            <input type="text"
-                                                   class="fm-inline-input"
-                                                   wire:model="renameValue"
-                                                   wire:keydown.enter="renameItem"
-                                                   x-ref="renameInput"
-                                                   x-init="$nextTick(() => $refs.renameInput?.focus())"
-                                                   aria-label="New name for {{ $entry['name'] }}">
-                                        @else
-                                            <div class="fm-name">
-                                                @if ($entry['is_directory'])
-                                                    <button type="button"
-                                                            wire:click="openEntry({{ $loop->index }})"
-                                                            class="fm-link"
-                                                            title="{{ $entry['path'] }}">
-                                                        {{ $entry['name'] }}
-                                                    </button>
-                                                @elseif ($entry['editable'] && ! $entry['protected'])
-                                                    <button type="button"
-                                                            wire:click="openEntry({{ $loop->index }})"
-                                                            class="fm-link"
-                                                            title="{{ $entry['path'] }}">
-                                                        {{ $entry['name'] }}
-                                                    </button>
-                                                @else
-                                                    <span class="fm-name-text" title="{{ $entry['path'] }}">{{ $entry['name'] }}</span>
-                                                @endif
+                                            @if ($renamingPath === $entry['path'])
+                                                <input type="text"
+                                                       class="fm-inline-input"
+                                                       wire:model="renameValue"
+                                                       wire:keydown.enter="renameItem"
+                                                       x-ref="renameInput"
+                                                       x-init="$nextTick(() => $refs.renameInput?.focus())"
+                                                       aria-label="New name for {{ $entry['name'] }}">
+                                            @else
+                                                <div class="fm-name">
+                                                    @if ($entry['is_directory'])
+                                                        <button type="button"
+                                                                wire:click="openEntry({{ $loop->index }})"
+                                                                class="fm-link"
+                                                                title="{{ $entry['path'] }}">
+                                                            {{ $entry['name'] }}
+                                                        </button>
+                                                    @elseif ($entry['editable'] && ! $entry['protected'])
+                                                        <button type="button"
+                                                                wire:click="openEntry({{ $loop->index }})"
+                                                                class="fm-link"
+                                                                title="{{ $entry['path'] }}">
+                                                            {{ $entry['name'] }}
+                                                        </button>
+                                                    @else
+                                                        <span class="fm-name-text" title="{{ $entry['path'] }}">{{ $entry['name'] }}</span>
+                                                    @endif
 
-                                                @if ($entry['is_link'])
-                                                    <span class="fm-tag">link</span>
-                                                @endif
+                                                    @if ($entry['is_link'])
+                                                        <span class="fm-tag">link</span>
+                                                    @endif
 
-                                                @if ($entry['protected'])
-                                                    <span class="fm-badge">protected</span>
-                                                @endif
-                                            </div>
-                                        @endif
+                                                    @if ($entry['protected'])
+                                                        <span class="fm-badge">protected</span>
+                                                    @endif
+                                                </div>
+                                            @endif
+                                        </div>
                                     </td>
 
                                     <td class="fm-col-size fm-nowrap">

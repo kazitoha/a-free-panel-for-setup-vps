@@ -1328,11 +1328,19 @@
     width: 100%;
 }
 
+.fm-name-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
 .fm-name {
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
+    overflow: hidden;
 }
 
 .fm-file-icon {
