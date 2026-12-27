@@ -38,26 +38,25 @@ curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps
 
 The panel comes up at `http://<server-public-ip>:8080/admin` (if `8080` is busy, the installer picks the next free port and prints it). The generated admin login is also saved to `/root/panel-admin-credentials.txt`.
 
-### With a domain
-
-Log in as root and run interactively:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash
-```
-
-Or fully unattended after pointing your domain's A record at the server:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
-sudo bash install.sh --domain panel.example.com --email me@example.com --yes
-```
-
-If your terminal cannot show prompts, download the script first and run it:
+Piped installs (`curl ... | sudo bash`) never prompt: without flags they also default to IP mode on port `8080`, so they cannot hang waiting for a domain. To run interactively, download the script first so stdin stays on your terminal:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
 sudo bash install.sh
+```
+
+### With a domain
+
+Unattended after pointing your domain's A record at the server:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash -s -- --domain panel.example.com --email me@example.com --yes
+```
+
+Or, with the downloaded `install.sh`:
+
+```bash
+sudo bash install.sh --domain panel.example.com --email me@example.com --yes
 ```
 
 The interactive installer asks for:

@@ -10,21 +10,26 @@ the one-time admin login:
 curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash -s -- --yes
 ```
 
-Interactive with a domain prompt:
+Piped installs never prompt: the same command without `--yes` also defaults to
+IP mode on port 8080, so it cannot hang waiting for input.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash
-```
-
-If your terminal cannot show the prompts, download it first and run it:
+Interactive with a domain prompt (download the script first so stdin stays on
+your terminal):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
 sudo bash install.sh
 ```
 
-It asks for the panel domain (point its A record at the server first), the ACME
-email and the admin login, then installs and starts everything:
+Unattended with a domain:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash -s -- --domain panel.example.com --email me@example.com --yes
+```
+
+The interactive installer asks for the panel domain (point its A record at the
+server first), the ACME email and the admin login, then installs and starts
+everything:
 
 - PHP 8.4 (or 8.3+) + FPM with the panel's extensions
 - Composer, Node.js (only when assets must be built) and Caddy with automatic HTTPS

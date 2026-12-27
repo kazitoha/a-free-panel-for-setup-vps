@@ -5,8 +5,13 @@
 # Fresh Ubuntu/Debian server (auto-detects the public IP, no prompts):
 #   curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash -s -- --yes
 #
-# Interactive (asks for a domain; leave it blank for IP + port mode):
-#   curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh | sudo bash
+# Piped installs never prompt: the same command without flags also defaults to
+# IP + port mode (http://<server-ip>:8080) and generates an admin password.
+#
+# Interactive (asks for a domain; leave it blank for IP + port mode). Download
+# the script first so stdin stays attached to your terminal:
+#   curl -fsSL https://raw.githubusercontent.com/kazitoha/a-free-panel-for-setup-vps/main/deploy/install.sh -o install.sh
+#   sudo bash install.sh
 #
 # Unattended with a domain:
 #   curl -fsSL .../install.sh -o install.sh
@@ -148,13 +153,19 @@ Usage: bash install.sh [options]
   --help, -h               Show this help
 
 Environment: PANEL_REPO_URL, PANEL_BRANCH, PANEL_PUBLIC_IP (override IP detection).
+
+Piped runs (curl ... | sudo bash) never prompt; they use the defaults (IP mode
+on port 8080). Download the script first if you want interactive prompts.
 EOF
 }
 
 # --------------------------------------------------------------- helpers ----
 have() { command -v "$1" >/dev/null 2>&1; }
 
-on_tty() { [[ -r /dev/tty ]]; }
+# A piped script is read from stdin, and some web/cloud consoles leave /dev/tty
+# unusable even though it looks readable. Only prompt when stdin is a terminal;
+# pipe installs take the defaults instead of hanging at a prompt.
+on_tty() { [[ -t 0 ]]; }
 
 apt_update() {
     local attempt
@@ -582,6 +593,9 @@ if (( UPGRADE )); then
 fi
 
 if [[ -z "$DOMAIN" ]]; then
+    if ! on_tty && (( ! ASSUME_YES && ! NON_INTERACTIVE )); then
+        info "No interactive terminal; using default IP mode (http://<server-ip>:8080)."
+    fi
     DOMAIN="$(ask 'Panel domain (blank = serve http://<server-ip>:8080): ' '')"
 fi
 
