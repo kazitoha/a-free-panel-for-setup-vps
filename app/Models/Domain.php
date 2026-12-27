@@ -5,6 +5,7 @@ namespace App\Models;
 use Database\Factories\DomainFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Domain extends Model
 {
@@ -81,6 +82,11 @@ class Domain extends Model
     public function isLaravel(): bool
     {
         return $this->type === self::TYPE_LARAVEL;
+    }
+
+    public function deploys(): HasMany
+    {
+        return $this->hasMany(DomainDeploy::class);
     }
 
     public function isProxy(): bool

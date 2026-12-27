@@ -120,24 +120,55 @@ class DomainsTable
                     ->action(fn (Domain $record) => DomainResource::queueDeploy($record)),
 
                 Action::make('deployLog')
-                    ->label('Deploy log')
+                    ->label('Deploy history')
                     ->icon('heroicon-m-command-line')
                     ->color('gray')
                     ->iconButton()
-                    ->tooltip('View the last deploy output')
+                    ->tooltip('View deploy history and output')
                     ->authorize('update')
-                    ->visible(fn (Domain $record): bool => filled($record->deploy_output) || in_array($record->deploy_status, ['queued', 'running'], true))
-                    ->modalHeading(fn (Domain $record): string => 'Deploy · '.$record->domain)
+                    ->visible(fn (Domain $record): bool => filled($record->deploy_output) || in_array($record->deploy_status, ['queued', 'running'], true) || $record->deploys()->exists())
+                    ->modalHeading(fn (Domain $record): string => 'Deploy history · '.$record->domain)
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Close')
-                    ->modalContent(fn (Domain $record): HtmlString => new HtmlString(
-                        '<p style="margin-bottom:8px;font-size:12px;color:#666;">Status: '
-                        .e((string) ($record->deploy_status ?? 'never')).' · Exit code: '
-                        .e((string) ($record->deploy_exit_code ?? '-')).'</p>'
-                        .'<pre style="white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 420px; overflow: auto;">'
-                        .e($record->deploy_output ?: 'No output recorded yet.')
-                        .'</pre>'
-                    )),
+                    ->modalContent(function (Domain $record): HtmlString {
+                        $history = $record->deploys()->latest('id')->limit(10)->get();
+
+                        if ($history->isEmpty()) {
+                            return new HtmlString(
+                                '<p style="margin-bottom:8px;font-size:12px;color:#666;">Status: '
+                                .e((string) ($record->deploy_status ?? 'never')).' · Exit code: '
+                                .e((string) ($record->deploy_exit_code ?? '-')).'</p>'
+                                .'<pre style="white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 420px; overflow: auto;">'
+                                .e($record->deploy_output ?: 'No output recorded yet.')
+                                .'</pre>'
+                            );
+                        }
+
+                        $html = '';
+
+                        foreach ($history as $deploy) {
+                            $color = match ($deploy->status) {
+                                'success' => '#16a34a',
+                                'failed' => '#dc2626',
+                                default => '#d97706',
+                            };
+
+                            $html .= '<div style="margin-bottom:16px;border-bottom:1px solid #e5e7eb;padding-bottom:12px">'
+                                .'<p style="margin:0 0 6px;font-size:12px;color:#374151">'
+                                .'<strong style="color:'.$color.'">'.e(strtoupper((string) $deploy->status)).'</strong>'
+                                .' · '.e($deploy->started_at?->format('Y-m-d H:i:s') ?? '')
+                                .' · exit '.e((string) ($deploy->exit_code ?? '-'))
+                                .' · '.e(number_format(($deploy->duration_ms ?? 0) / 1000, 1)).'s'
+                                .' · by '.e((string) ($deploy->requested_by ?? '—'))
+                                .'</p>'
+                                .'<pre style="white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 240px; overflow: auto; margin:0;">'
+                                .e($deploy->output ?: 'No output recorded.')
+                                .'</pre>'
+                                .'</div>';
+                        }
+
+                        return new HtmlString($html);
+                    }),
 
                 Action::make('dns')
                     ->label('DNS')

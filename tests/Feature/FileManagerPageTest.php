@@ -40,6 +40,25 @@ class FileManagerPageTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_listing_shows_permissions_and_owner_metadata(): void
+    {
+        file_put_contents($this->root.'/note.txt', 'hello');
+
+        $entries = app(\App\Services\FileManager::class)->entries($this->root);
+        $entry = collect($entries)->firstWhere('name', 'note.txt');
+
+        $this->assertNotNull($entry);
+        $this->assertMatchesRegularExpression('/^[0-7]{4}$/', $entry['permissions']);
+        $this->assertStringContainsString(':', $entry['owner']);
+
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(FileManager::class)
+            ->assertSee('Owner')
+            ->assertSee($entry['permissions'])
+            ->assertSee($entry['owner']);
+    }
+
     public function test_file_manager_page_loads(): void
     {
         $user = User::factory()->create();

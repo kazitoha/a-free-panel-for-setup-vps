@@ -112,7 +112,7 @@ class DomainForm
                     ->columns(2),
 
                 Section::make('Deploy')
-                    ->description('Queued deploy command. The CLI scheduler runs it as www-data inside the application root (10 minute timeout) and stores the output here.')
+                    ->description('Queued deploy command. The CLI scheduler runs it as www-data inside the application root (10 minute timeout) and stores the output here. The app root must be writable by www-data; git safe.directory is set for the root automatically.')
                     ->schema([
                         Textarea::make('deploy_command')
                             ->label('Deploy command')

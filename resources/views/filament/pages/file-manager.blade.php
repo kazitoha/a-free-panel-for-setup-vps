@@ -284,6 +284,7 @@
                                 <th>Name</th>
                                 <th class="fm-col-size">Size</th>
                                 <th class="fm-col-perms">Permissions</th>
+                                <th class="fm-col-owner">Owner</th>
                                 <th class="fm-col-modified">Modified</th>
                                 <th class="fm-actions-col"><span class="fm-sr-only">Actions</span></th>
                             </tr>
@@ -291,7 +292,7 @@
                         <tbody>
                             @if ($path !== '')
                                 <tr class="fm-parent-row">
-                                    <td colspan="6">
+                                    <td colspan="7">
                                         <div class="fm-parent-row-inner">
                                             <button type="button" wire:click="goUp" class="fm-parent-link">
                                                 <x-filament::icon icon="heroicon-o-arrow-uturn-left" class="fm-tool-icon" />
@@ -385,6 +386,8 @@
                                     <td class="fm-col-perms fm-nowrap">
                                         <span class="fm-perms">{{ $entry['permissions'] ?? '—' }}</span>
                                     </td>
+
+                                    <td class="fm-col-owner fm-nowrap panel-subtle">{{ $entry['owner'] ?? '—' }}</td>
 
                                     <td class="fm-col-modified fm-nowrap panel-subtle">{{ $entry['modified_at'] }}</td>
 
@@ -491,7 +494,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="6">
+                                    <td colspan="7">
                                         <div class="fm-empty">
                                             <span class="fm-empty-icon">
                                                 <x-filament::icon icon="heroicon-o-folder-open" class="fm-empty-svg" />

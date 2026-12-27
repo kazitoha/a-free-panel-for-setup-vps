@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Domain;
+use App\Models\DomainDeploy;
+use App\Services\Alerting\AlertService;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 use Throwable;
@@ -65,6 +67,14 @@ class DomainDeployer
             'deploy_duration_ms' => null,
         ]);
 
+        $history = DomainDeploy::query()->create([
+            'domain_id' => $domain->getKey(),
+            'requested_by' => $requestedBy,
+            'command' => $command !== '' ? $command : null,
+            'status' => 'running',
+            'started_at' => now(),
+        ]);
+
         $started = microtime(true);
         $error = null;
         $exitCode = null;
@@ -77,7 +87,14 @@ class DomainDeployer
         } elseif (! is_dir($root)) {
             $error = "The application root does not exist: {$root}";
         } else {
-            $process = Process::fromShellCommandline($command, $root, null, null, self::TIMEOUT_SECONDS);
+            $env = [
+                // www-data usually does not own the git checkout; trust only this root.
+                'GIT_CONFIG_COUNT' => '1',
+                'GIT_CONFIG_KEY_0' => 'safe.directory',
+                'GIT_CONFIG_VALUE_0' => $root,
+            ];
+
+            $process = Process::fromShellCommandline($command, $root, $env, null, self::TIMEOUT_SECONDS);
 
             try {
                 $process->run();
@@ -93,22 +110,85 @@ class DomainDeployer
             $output = trim($error."\n".$output);
         }
 
+        $output = $this->appendPermissionHint($output);
         $status = $exitCode === 0 && $error === null ? 'success' : 'failed';
+        $durationMs = (int) round((microtime(true) - $started) * 1000);
+        $limitedOutput = Str::limit($output, self::OUTPUT_LIMIT);
+        $finishedAt = now();
 
         $domain->update([
-            'deploy_finished_at' => now(),
+            'deploy_finished_at' => $finishedAt,
             'deploy_status' => $status,
             'deploy_exit_code' => $exitCode,
-            'deploy_output' => Str::limit($output, self::OUTPUT_LIMIT),
-            'deploy_duration_ms' => (int) round((microtime(true) - $started) * 1000),
+            'deploy_output' => $limitedOutput,
+            'deploy_duration_ms' => $durationMs,
+        ]);
+
+        $history->update([
+            'status' => $status,
+            'exit_code' => $exitCode,
+            'output' => $limitedOutput,
+            'duration_ms' => $durationMs,
+            'finished_at' => $finishedAt,
         ]);
 
         app(ActivityLogger::class)->log(
             'domain.deploy',
             "Deploy {$status} for {$domain->domain}",
-            ['status' => $status, 'exit_code' => $exitCode],
+            ['status' => $status, 'exit_code' => $exitCode, 'duration_ms' => $durationMs],
             subject: $domain,
             actor: $requestedBy,
+        );
+
+        $this->notify($domain, $status, $exitCode, $limitedOutput, $durationMs);
+    }
+
+    private function appendPermissionHint(string $output): string
+    {
+        if ($output === '') {
+            return $output;
+        }
+
+        $hasPermissionProblem = str_contains($output, 'Permission denied')
+            || str_contains($output, 'dubious ownership')
+            || str_contains($output, 'not a git repository');
+
+        if (! $hasPermissionProblem || str_contains($output, 'www-data')) {
+            return $output;
+        }
+
+        return trim($output."\n\nHint: the deploy command runs as www-data inside the application root. "
+            .'Fix ownership or permissions on the server (for example chown -R www-data:www-data <app_root>) '
+            .'or run the deploy through a script that www-data can execute.');
+    }
+
+    private function notify(Domain $domain, string $status, ?int $exitCode, string $output, int $durationMs): void
+    {
+        $key = 'domain:deploy:'.$domain->getKey();
+        $alerts = app(AlertService::class);
+
+        if ($status === 'success') {
+            $alerts->resolve(
+                key: $key,
+                title: 'Deploy succeeded: '.$domain->domain,
+                body: sprintf('Deploy finished in %.1fs.', $durationMs / 1000),
+            );
+
+            return;
+        }
+
+        $alerts->raise(
+            key: $key,
+            type: 'deploy',
+            severity: 'critical',
+            title: 'Deploy failed: '.$domain->domain,
+            body: sprintf(
+                'Deploy failed with exit code %s after %.1fs at %s.%s',
+                $exitCode === null ? 'unknown' : (string) $exitCode,
+                $durationMs / 1000,
+                now()->format('Y-m-d H:i:s'),
+                $output !== '' ? ' Output: '.Str::limit($output, 1500) : '',
+            ),
         );
     }
 }

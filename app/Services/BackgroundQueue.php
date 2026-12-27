@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\BackupRestore;
 use App\Models\CaddyConfigChange;
+use App\Models\DomainDeploy;
 use App\Models\FirewallRuleChange;
 use App\Models\GoogleDriveBackup;
 use App\Models\PackageUpdate;
@@ -107,6 +108,7 @@ class BackgroundQueue
             ['model' => CaddyConfigChange::class, 'type' => 'caddy', 'label' => fn (Model $row): string => 'Apply Caddy config', 'url' => '/admin/caddy'],
             ['model' => ServiceAction::class, 'type' => 'service', 'label' => fn (Model $row): string => (string) $row->label(), 'url' => '/admin/services'],
             ['model' => BackupRestore::class, 'type' => 'restore', 'label' => fn (Model $row): string => (string) $row->label(), 'url' => '/admin/backups'],
+            ['model' => DomainDeploy::class, 'type' => 'deploy', 'label' => fn (Model $row): string => 'Deploy '.($row->domain?->domain ?? 'domain'), 'url' => '/admin/domains'],
         ];
 
         $jobs = collect();

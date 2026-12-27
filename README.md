@@ -7,12 +7,14 @@ A self-hosted Laravel + Filament control panel for an Ubuntu/Debian VPS. It give
 
 ## Features
 
-- **Monitoring** — site uptime checks, response time, SSL expiry, uptime history (24h/7d), server CPU/RAM/disk/service stats, disk usage analysis, log viewer, health checks, scheduler heartbeat and daily "panel is alive" summary.
-- **Alerting** — Telegram and email channels, incident history, cooldown and quiet hours, maintenance window, alert delivery history with automatic retry.
+- **Monitoring** — HTTP/TCP checks (custom method, headers, body, expected status, keyword rules, slow-response threshold), response time, SSL expiry, dashboard CPU/memory/disk/response trend charts, uptime history (24h/7d), server CPU/RAM/disk/service stats, disk usage analysis, log viewer, health checks, scheduler heartbeat and daily "panel is alive" summary.
+- **Alerting** — Telegram, email, Slack, Discord and generic webhook channels, incident history, cooldown and quiet hours, maintenance window, alert delivery history with automatic retry.
 - **Sites & Incidents** — add sites to monitor, pause/resume checks, run a check on demand, review and resolve incidents.
 - **Domains** — add domains served by Caddy (Laravel, PHP, static HTML or reverse proxy), choose the document root and PHP version; changes are queued, validated and applied by the restricted helper.
 - **Server tools** — File manager (upload, extract zip, edit, copy/move, trash/restore), Caddy web-server config editor with validation/backup/rollback, read-only MySQL database inspector and browser, firewall & ports page.
-- **Maintenance** — allowlisted package updates, PHP series installs, database backups with restore verification (Google Drive optional), DB-driven scheduled tasks that run as `www-data`.
+- **Mail** — Mailu domains, mailboxes, aliases, DKIM/SPF/DMARC record display and postfix queue snapshot via the Mailu REST API.
+- **Server control** — queued service reload/restart through the restricted `panel-service` helper, read-only host cron/systemd timer viewer, and Caddy reload/TLS action.
+- **Maintenance** — allowlisted package updates, PHP series installs, database/file backups with restore verification, one-click local restore with safety snapshot (Google Drive optional), DB-driven scheduled tasks that run as `www-data`.
 - **Security** — admin/operator roles, per-user access, IP allowlist for `/admin`, login throttling + per-IP lockout, audit/activity log with retention.
 - **Hardened by design** — PHP-FPM runs with command execution disabled; root actions go through narrow, sudoers-locked helpers (`panel-upgrade`, `panel-firewall`, `panel-caddy`); the scheduler runs from CLI cron as `www-data`.
 

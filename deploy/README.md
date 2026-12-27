@@ -218,6 +218,20 @@ sudo -u www-data sudo -n /usr/local/bin/panel-upgrade refresh      # → apt-get
 sudo -u www-data sudo -n /usr/local/bin/panel-firewall status       # → JSON UFW/socket snapshot
 ```
 
+## Install the service helper
+
+`panel-service` reloads/restarts allowlisted systemd units (`caddy`, `php*-fpm`,
+`mysql`, `mariadb`, `postgresql`, `redis-server`, `redis`, `pdns`, `docker`,
+`fail2ban`, `nginx`, `supervisor`), reads root's crontab for the Host schedules
+page, and reads the Mailu postfix queue (`docker exec <postfix> postqueue -p`).
+It never accepts arbitrary commands or units.
+
+```bash
+scp deploy/panel-service deploy/panel-service.sudoers root@103.159.2.229:/tmp/
+ssh root@103.159.2.229 'install -o root -g root -m 0755 /tmp/panel-service /usr/local/bin/panel-service &&     visudo -cf /tmp/panel-service.sudoers &&     install -o root -g root -m 0440 /tmp/panel-service.sudoers /etc/sudoers.d/panel-service'
+sudo -u www-data sudo -n /usr/local/bin/panel-service schedules   # → JSON root crontab
+```
+
 Audit trail: `journalctl -t panel-upgrade` and the `package_updates` table for
 upgrades; `journalctl -t panel-firewall` and `firewall_rule_changes` for port
 changes (Server → Ports in the panel).
