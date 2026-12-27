@@ -26,6 +26,22 @@ class PhpVersionsPageTest extends TestCase
             ->assertSee('Installed PHP versions');
     }
 
+    public function test_it_lists_available_versions_with_installed_ones_disabled(): void
+    {
+        Cache::put('package.php.available', ['8.3', '8.4', '8.5', '8.6']);
+
+        $this->actingAs(User::factory()->create());
+        $this->fakeService();
+
+        Livewire::test(ManagePhpVersions::class)
+            ->assertOk()
+            ->assertSee('Select a PHP version')
+            ->assertSeeHtml('<option value="8.3">PHP 8.3</option>')
+            ->assertSeeHtml('<option value="8.4" disabled>PHP 8.4 — Installed</option>')
+            ->assertSeeHtml('<option value="8.6">PHP 8.6</option>')
+            ->assertDontSeeHtml('<option value="8.4">PHP 8.4</option>');
+    }
+
     public function test_it_queues_a_php_install(): void
     {
         $this->actingAs(User::factory()->create());
@@ -40,6 +56,19 @@ class PhpVersionsPageTest extends TestCase
             'package' => 'php8.6',
             'status' => 'requested',
         ]);
+    }
+
+    public function test_an_installed_series_cannot_be_queued_again(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->fakeService();
+
+        Livewire::test(ManagePhpVersions::class)
+            ->set('installVersion', '8.4')
+            ->call('queueInstall')
+            ->assertNotified('PHP 8.4 is already installed');
+
+        $this->assertSame(0, PackageUpdate::query()->count());
     }
 
     public function test_it_rejects_an_invalid_version(): void
@@ -101,6 +130,11 @@ class PhpVersionsPageTest extends TestCase
             public function agentAvailable(): bool
             {
                 return true;
+            }
+
+            public function phpVersions(): array
+            {
+                return ['8.4'];
             }
         });
     }

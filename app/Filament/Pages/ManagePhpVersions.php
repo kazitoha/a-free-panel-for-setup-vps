@@ -176,25 +176,29 @@ class ManagePhpVersions extends Page implements HasTable
     }
 
     /**
-     * PHP series the apt repositories carry that are not installed yet.
+     * Every PHP series the page should offer: installed series plus everything
+     * the apt repositories currently carry, sorted naturally. Installed series
+     * stay visible but disabled and labelled.
      *
-     * @return list<string>
+     * @return list<array{version: string, label: string, installed: bool}>
      */
-    public function installableSeries(): array
+    public function phpVersionOptions(): array
     {
         $service = app(PackageUpdates::class);
-        $available = $service->availablePhpSeries();
+        $installed = $service->phpVersions();
+        $available = $service->availablePhpSeries() ?? [];
+        $versions = array_values(array_unique([...$installed, ...$available]));
+        sort($versions, SORT_NATURAL);
 
-        if ($available === null) {
-            return [];
-        }
+        return array_map(function (string $version) use ($installed): array {
+            $isInstalled = in_array($version, $installed, true);
 
-        return array_values(array_diff($available, $service->phpVersions()));
-    }
-
-    public function useVersion(string $version): void
-    {
-        $this->installVersion = $version;
+            return [
+                'version' => $version,
+                'label' => $isInstalled ? "PHP {$version} — Installed" : "PHP {$version}",
+                'installed' => $isInstalled,
+            ];
+        }, $versions);
     }
 
     public function content(Schema $schema): Schema
@@ -251,6 +255,11 @@ class ManagePhpVersions extends Page implements HasTable
             'pending' => Notification::make()
                 ->title("PHP {$version} is already queued/running")
                 ->warning()
+                ->send(),
+            'installed' => Notification::make()
+                ->title("PHP {$version} is already installed")
+                ->body('Installed versions are disabled in the list. Choose another PHP series to install.')
+                ->info()
                 ->send(),
             'unavailable' => Notification::make()
                 ->title("PHP {$version} is not in the apt repositories yet")

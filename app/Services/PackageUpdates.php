@@ -215,6 +215,10 @@ class PackageUpdates
             return 'invalid';
         }
 
+        if (in_array($series, $this->phpVersions(), true)) {
+            return 'installed';
+        }
+
         if ($this->phpSeriesAvailable($series) === false) {
             return 'unavailable';
         }
