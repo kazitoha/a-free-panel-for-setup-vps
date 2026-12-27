@@ -8,6 +8,7 @@ use App\Filament\Widgets\NeedsAttention;
 use App\Filament\Widgets\ServerStats;
 use App\Filament\Widgets\SitesOverview;
 use App\Http\Middleware\EnforcePanelIpAllowlist;
+use Filament\Enums\ThemeMode;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -16,7 +17,7 @@ use Filament\Navigation\NavigationGroup;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
-use Filament\Support\Colors\Color;
+use Filament\Support\Enums\Width;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -35,9 +36,30 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->viteTheme('resources/css/filament/admin/theme.css')
+            ->brandName('VPS Panel')
+            ->brandLogo(fn (): View => view('filament.brand-logo'))
+            ->brandLogoHeight('2.25rem')
+            ->favicon(asset('favicon.svg'))
+            ->darkMode(false)
+            ->defaultThemeMode(ThemeMode::Light)
+            ->sidebarWidth('14.5rem')
+            ->maxContentWidth(Width::Full)
+            ->simplePageMaxContentWidth(Width::Small)
             ->login(Login::class)
             ->colors([
-                'primary' => Color::Amber,
+                'primary' => [
+                    50 => '#ecf8ee',
+                    100 => '#d5f0da',
+                    200 => '#ade1b7',
+                    300 => '#7dcd8d',
+                    400 => '#45b55d',
+                    500 => '#1a8a2f',
+                    600 => '#20a53a',
+                    700 => '#1b8631',
+                    800 => '#176c29',
+                    900 => '#145723',
+                    950 => '#092c12',
+                ],
             ])
             ->navigationGroups([
                 NavigationGroup::make('Sites')
