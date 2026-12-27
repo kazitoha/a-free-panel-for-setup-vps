@@ -68,7 +68,10 @@ return [
             'driver' => 'mysql',
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '3306'),
-            'database' => env('DB_DATABASE', 'laravel'),
+            // Keep these helper connections independent of DB_DATABASE so a
+            // SQLite panel (DB_DATABASE=/path/to/database.sqlite) can still
+            // inspect and manage the local MySQL server.
+            'database' => env('DB_READONLY_DATABASE', 'mysql'),
             'username' => env('DB_READONLY_USERNAME'),
             'password' => env('DB_READONLY_PASSWORD'),
             'unix_socket' => env('DB_SOCKET', ''),
@@ -87,7 +90,7 @@ return [
             'driver' => 'mysql',
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '3306'),
-            'database' => env('DB_DATABASE', 'laravel'),
+            'database' => env('DB_ADMIN_DATABASE', 'mysql'),
             'username' => env('DB_ADMIN_USERNAME'),
             'password' => env('DB_ADMIN_PASSWORD'),
             'unix_socket' => env('DB_SOCKET', ''),

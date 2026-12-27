@@ -113,4 +113,56 @@ class DatabaseManagerTest extends TestCase
             ->get('/admin/databases')
             ->assertForbidden();
     }
+
+    public function test_auxiliary_mysql_connections_do_not_use_the_panel_sqlite_database_path(): void
+    {
+        $keys = ['DB_DATABASE', 'DB_ADMIN_DATABASE', 'DB_READONLY_DATABASE'];
+        $original = [];
+
+        foreach ($keys as $key) {
+            $original[$key] = [
+                'env' => $_ENV[$key] ?? null,
+                'server' => $_SERVER[$key] ?? null,
+                'putenv' => getenv($key),
+            ];
+        }
+
+        try {
+            $sqlitePath = '/var/www/panel/database/database.sqlite';
+
+            $_ENV['DB_DATABASE'] = $sqlitePath;
+            $_SERVER['DB_DATABASE'] = $sqlitePath;
+            putenv('DB_DATABASE='.$sqlitePath);
+
+            foreach (['DB_ADMIN_DATABASE', 'DB_READONLY_DATABASE'] as $key) {
+                unset($_ENV[$key], $_SERVER[$key]);
+                putenv($key);
+            }
+
+            $config = require config_path('database.php');
+
+            $this->assertSame('mysql', $config['connections']['mysql_admin']['database']);
+            $this->assertSame('mysql', $config['connections']['mysql_readonly']['database']);
+        } finally {
+            foreach ($original as $key => $value) {
+                if ($value['env'] === null) {
+                    unset($_ENV[$key]);
+                } else {
+                    $_ENV[$key] = $value['env'];
+                }
+
+                if ($value['server'] === null) {
+                    unset($_SERVER[$key]);
+                } else {
+                    $_SERVER[$key] = $value['server'];
+                }
+
+                if ($value['putenv'] === false) {
+                    putenv($key);
+                } else {
+                    putenv($key.'='.$value['putenv']);
+                }
+            }
+        }
+    }
 }
