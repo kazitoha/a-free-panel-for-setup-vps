@@ -691,6 +691,13 @@ html.fi {
 }
 
 /* Domains resource — compact aaPanel-style website list ------------- */
+.fi-resource-domains .fi-ta-content-ctn {
+    max-height: calc(100vh - 20rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
 .fi-resource-domains .fi-ta-cell {
     padding-block: 8px;
 }
@@ -699,11 +706,41 @@ html.fi {
     padding: 8px 12px;
 }
 
+.fi-resource-domains .fi-ta-table > thead > tr > th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background-color: var(--panel-table-head);
+}
+
 .fi-resource-domains .fi-ta-table > tbody > tr:nth-child(even) {
     background-color: var(--panel-surface-soft);
 }
 
 .fi-resource-domains .fi-ta-table > tbody > tr:hover {
+    background-color: var(--panel-row-hover);
+}
+
+/* Keep the row actions visible while the rest of the table scrolls sideways. */
+.fi-resource-domains .fi-ta-table > thead > tr > th:last-child,
+.fi-resource-domains .fi-ta-table > tbody > tr > td:last-child {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background-color: var(--panel-surface);
+    box-shadow: -6px 0 8px -8px rgba(15, 23, 42, 0.35);
+}
+
+.fi-resource-domains .fi-ta-table > thead > tr > th:last-child {
+    z-index: 2;
+    background-color: var(--panel-table-head);
+}
+
+.fi-resource-domains .fi-ta-table > tbody > tr:nth-child(even) > td:last-child {
+    background-color: var(--panel-surface-soft);
+}
+
+.fi-resource-domains .fi-ta-table > tbody > tr:hover > td:last-child {
     background-color: var(--panel-row-hover);
 }
 
