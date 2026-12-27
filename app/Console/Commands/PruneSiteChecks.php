@@ -13,7 +13,7 @@ class PruneSiteChecks extends Command
 
     public function handle(): int
     {
-        $days = (int) ($this->option('days') ?: config('panel.check_retention_days', 14));
+        $days = (int) ($this->option('days') ?: config('panel.check_retention_days', 30));
 
         if ($days < 1) {
             $this->error('The retention window must be at least one day.');

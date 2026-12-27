@@ -82,13 +82,16 @@ class AlertSettings
     }
 
     /**
-     * @return array{telegram: AlertChannel, email: AlertChannel}
+     * @return array{telegram: AlertChannel, email: AlertChannel, slack: AlertChannel, discord: AlertChannel, webhook: AlertChannel}
      */
     public static function channels(): array
     {
         return [
             'telegram' => self::channel('telegram'),
             'email' => self::channel('email'),
+            'slack' => self::channel('slack'),
+            'discord' => self::channel('discord'),
+            'webhook' => self::channel('webhook'),
         ];
     }
 

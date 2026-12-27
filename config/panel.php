@@ -234,7 +234,7 @@ return [
     |
     */
 
-    'check_retention_days' => (int) env('PANEL_CHECK_RETENTION_DAYS', 14),
+    'check_retention_days' => (int) env('PANEL_CHECK_RETENTION_DAYS', 30),
 
     /*
     |--------------------------------------------------------------------------

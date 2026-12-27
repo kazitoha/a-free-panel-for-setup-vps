@@ -25,11 +25,12 @@ class CheckSites extends Command
         $sites = $query->get();
 
         foreach ($sites as $site) {
-            $wasUp = $site->last_status_code !== null ? $site->isUp() : null;
-            $result = $checker->check($site->url);
+            $wasUp = $site->last_checked_at !== null ? $site->isUp() : null;
+            $result = $checker->checkSite($site);
 
             $site->update([
                 'last_status_code' => $result['code'] ?: null,
+                'last_check_ok' => $result['ok'],
                 'last_response_ms' => $result['ms'],
                 'last_checked_at' => now(),
                 'ssl_expires_at' => $result['ssl'],
@@ -40,7 +41,7 @@ class CheckSites extends Command
                 'site_id' => $site->getKey(),
                 'status_code' => $result['code'] ?: null,
                 'response_ms' => $result['ms'],
-                'is_up' => $result['code'] >= 200 && $result['code'] < 400,
+                'is_up' => $result['ok'],
                 'error' => $result['error'],
                 'checked_at' => now(),
             ]);
@@ -50,7 +51,7 @@ class CheckSites extends Command
             $this->line(sprintf(
                 '%-28s %s  %5dms  SSL:%s',
                 $site->name,
-                $result['code'] ?: 'FAIL',
+                $result['ok'] ? ($result['code'] ?: 'OK') : 'FAIL',
                 $result['ms'],
                 $result['ssl']?->format('Y-m-d') ?? '-'
             ));

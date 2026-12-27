@@ -16,16 +16,19 @@ class AlertService
     public function __construct(
         private TelegramSender $telegram,
         private EmailSender $email,
+        private SlackSender $slack,
+        private DiscordSender $discord,
+        private WebhookSender $webhook,
     ) {}
 
     /**
      * Evaluate the result of a single site check and raise/resolve incidents.
      *
-     * @param  array{code:int, ms:int, error:?string, ssl:?Carbon}  $result
+     * @param  array{code:int, ms:int, error:?string, ssl:?Carbon, ok?:bool}  $result
      */
     public function siteChecked(Site $site, ?bool $wasUp, array $result): void
     {
-        $isUp = $result['code'] >= 200 && $result['code'] < 400;
+        $isUp = $result['ok'] ?? ($result['code'] >= 200 && $result['code'] < 400);
         $key = "site:{$site->getKey()}:down";
 
         if (! $isUp) {
@@ -58,9 +61,52 @@ class AlertService
             );
         }
 
+        if ($isUp) {
+            $this->responseTimeChecked($site, (int) $result['ms'], $result['code']);
+        }
+
         if ($result['ssl'] instanceof Carbon) {
             $this->sslChecked($site, $result['ssl']);
         }
+    }
+
+    /**
+     * Raise a warning when a responding site is slower than its own threshold.
+     */
+    public function responseTimeChecked(Site $site, int $ms, int $code): void
+    {
+        $threshold = $site->response_threshold_ms;
+        $key = "site:{$site->getKey()}:slow";
+
+        if ($threshold === null || $threshold <= 0) {
+            return;
+        }
+
+        if ($ms > $threshold) {
+            $this->raise(
+                key: $key,
+                type: 'site_slow',
+                severity: 'warning',
+                title: "Site slow: {$site->name}",
+                body: sprintf(
+                    '%s responded with HTTP %d in %d ms at %s (threshold %d ms).',
+                    $site->url,
+                    $code,
+                    $ms,
+                    now()->format('Y-m-d H:i:s'),
+                    $threshold,
+                ),
+                site: $site,
+            );
+
+            return;
+        }
+
+        $this->resolve(
+            key: $key,
+            title: "Site speed normal: {$site->name}",
+            body: sprintf('%s is responding in %d ms (threshold %d ms).', $site->url, $ms, $threshold),
+        );
     }
 
     public function sslChecked(Site $site, Carbon $expiresAt): void
@@ -334,6 +380,9 @@ class AlertService
             $delivered = match ($channel->type) {
                 'telegram' => $this->telegram->send($channel, $delivery->title, $delivery->body),
                 'email' => $this->email->send($channel, $delivery->title, $delivery->body),
+                'slack' => $this->slack->send($channel, $delivery->title, $delivery->body),
+                'discord' => $this->discord->send($channel, $delivery->title, $delivery->body),
+                'webhook' => $this->webhook->send($channel, $delivery->title, $delivery->body),
                 default => false,
             };
 

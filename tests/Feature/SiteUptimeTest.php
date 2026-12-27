@@ -43,11 +43,12 @@ class SiteUptimeTest extends TestCase
         $site = $this->site();
 
         $this->mock(SiteChecker::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('check')->once()->andReturn([
+            $mock->shouldReceive('checkSite')->once()->andReturn([
                 'code' => 200,
                 'ms' => 84,
                 'error' => null,
                 'ssl' => null,
+                'ok' => true,
             ]);
         });
 

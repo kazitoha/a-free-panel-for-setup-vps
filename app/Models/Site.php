@@ -7,15 +7,27 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Site extends Model
 {
+    public const CHECK_HTTP = 'http';
+
+    public const CHECK_TCP = 'tcp';
+
     protected $fillable = [
         'name', 'url', 'type', 'document_root', 'php_version', 'server',
-        'is_active', 'notifications_enabled', 'sort_order', 'last_status_code', 'last_response_ms',
-        'last_checked_at', 'ssl_expires_at', 'last_error', 'notes',
+        'check_type', 'port', 'method', 'expected_status', 'keyword', 'keyword_absent',
+        'request_headers', 'request_body', 'response_threshold_ms',
+        'is_active', 'notifications_enabled', 'sort_order', 'last_status_code', 'last_check_ok',
+        'last_response_ms', 'last_checked_at', 'ssl_expires_at', 'last_error', 'notes',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
         'notifications_enabled' => 'boolean',
+        'keyword_absent' => 'boolean',
+        'request_headers' => 'encrypted:array',
+        'expected_status' => 'integer',
+        'port' => 'integer',
+        'response_threshold_ms' => 'integer',
+        'last_check_ok' => 'boolean',
         'last_checked_at' => 'datetime',
         'ssl_expires_at' => 'datetime',
     ];
@@ -87,9 +99,54 @@ class Site extends Model
 
     public function isUp(): bool
     {
+        if ($this->last_check_ok !== null) {
+            return $this->last_check_ok;
+        }
+
         return $this->last_status_code !== null
             && $this->last_status_code >= 200
             && $this->last_status_code < 400;
+    }
+
+    public function isTcpCheck(): bool
+    {
+        return $this->check_type === self::CHECK_TCP;
+    }
+
+    /**
+     * Resolve the port a TCP check should connect to.
+     */
+    public function resolvedPort(): ?int
+    {
+        if ($this->port !== null && $this->port > 0 && $this->port <= 65535) {
+            return (int) $this->port;
+        }
+
+        $scheme = strtolower((string) parse_url((string) $this->url, PHP_URL_SCHEME));
+        $port = parse_url((string) $this->url, PHP_URL_PORT);
+
+        if (is_int($port)) {
+            return $port;
+        }
+
+        return match ($scheme) {
+            'https' => 443,
+            'http' => 80,
+            default => null,
+        };
+    }
+
+    public function resolvedHost(): ?string
+    {
+        $url = trim((string) $this->url);
+
+        if ($url !== '' && ! str_contains($url, '://')) {
+            $url = 'http://'.$url;
+        }
+
+        $host = parse_url($url, PHP_URL_HOST);
+
+        return is_string($host) && $host !== '' ? $host : null;
     }
 
     public function sslDaysLeft(): ?int

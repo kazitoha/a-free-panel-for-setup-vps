@@ -182,7 +182,7 @@ class SitesTable
                     .($failures !== ''
                         ? '<div><p style="font-size:12px;font-weight:600;margin:0 0 4px">Recent failures</p><ul style="margin:0;padding-left:18px">'.$failures.'</ul></div>'
                         : '<p style="font-size:12px;color:#6b7280;margin:0">No failures recorded in the last 24 hours.</p>')
-                    .'<p style="font-size:11px;color:#6b7280;margin:0">Samples are kept for '.config('panel.check_retention_days', 14).' days.</p>'
+                    .'<p style="font-size:11px;color:#6b7280;margin:0">Samples are kept for '.config('panel.check_retention_days', 30).' days.</p>'
                     .'</div>'
                 );
             });

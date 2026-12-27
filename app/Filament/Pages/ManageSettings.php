@@ -60,6 +60,13 @@ class ManageSettings extends Page
             'telegram_chat_id' => (string) data_get($channels['telegram']->config, 'chat_id', ''),
             'email_enabled' => $channels['email']->is_active,
             'email_to' => implode(', ', (array) data_get($channels['email']->config, 'to', [])),
+            'slack_enabled' => $channels['slack']->is_active,
+            'slack_webhook_url' => (string) data_get($channels['slack']->config, 'webhook_url', ''),
+            'discord_enabled' => $channels['discord']->is_active,
+            'discord_webhook_url' => (string) data_get($channels['discord']->config, 'webhook_url', ''),
+            'webhook_enabled' => $channels['webhook']->is_active,
+            'webhook_url' => (string) data_get($channels['webhook']->config, 'url', ''),
+            'webhook_token' => '',
             ...AlertSettings::rules(),
         ]);
     }
@@ -105,6 +112,61 @@ class ManageSettings extends Page
                             ->label('Recipients')
                             ->helperText('Comma separated addresses, e.g. admin@smaitbd.com')
                             ->columnSpanFull(),
+                    ]),
+
+                Section::make('Slack')
+                    ->description('Incoming webhook URL (https://hooks.slack.com/services/...).')
+                    ->schema([
+                        Grid::make(2)->schema([
+                            Toggle::make('slack_enabled')
+                                ->label('Enable Slack alerts'),
+
+                            TextInput::make('slack_webhook_url')
+                                ->label('Webhook URL')
+                                ->url()
+                                ->maxLength(500)
+                                ->password()
+                                ->revealable(),
+                        ]),
+                    ]),
+
+                Section::make('Discord')
+                    ->description('Channel webhook URL (https://discord.com/api/webhooks/...).')
+                    ->schema([
+                        Grid::make(2)->schema([
+                            Toggle::make('discord_enabled')
+                                ->label('Enable Discord alerts'),
+
+                            TextInput::make('discord_webhook_url')
+                                ->label('Webhook URL')
+                                ->url()
+                                ->maxLength(500)
+                                ->password()
+                                ->revealable(),
+                        ]),
+                    ]),
+
+                Section::make('Generic webhook')
+                    ->description('POSTs JSON {title, body, source, timestamp} to your URL. Add a bearer token if the receiver requires one.')
+                    ->schema([
+                        Grid::make(2)->schema([
+                            Toggle::make('webhook_enabled')
+                                ->label('Enable webhook alerts'),
+
+                            TextInput::make('webhook_url')
+                                ->label('URL')
+                                ->url()
+                                ->maxLength(500)
+                                ->placeholder('https://example.com/hooks/panel'),
+
+                            TextInput::make('webhook_token')
+                                ->label('Bearer token')
+                                ->password()
+                                ->revealable()
+                                ->maxLength(500)
+                                ->helperText('Optional. Leave blank to keep the stored token.')
+                                ->columnSpanFull(),
+                        ]),
                     ]),
 
                 Section::make('Alert rules')
@@ -350,6 +412,32 @@ class ManageSettings extends Page
             ],
         ]);
 
+        $slack = AlertSettings::channel('slack');
+        $slack->update([
+            'is_active' => (bool) ($state['slack_enabled'] ?? false),
+            'config' => ['webhook_url' => trim((string) ($state['slack_webhook_url'] ?? ''))],
+        ]);
+
+        $discord = AlertSettings::channel('discord');
+        $discord->update([
+            'is_active' => (bool) ($state['discord_enabled'] ?? false),
+            'config' => ['webhook_url' => trim((string) ($state['discord_webhook_url'] ?? ''))],
+        ]);
+
+        $webhook = AlertSettings::channel('webhook');
+        $webhookConfig = (array) $webhook->config;
+
+        if (filled($state['webhook_token'] ?? null)) {
+            $webhookConfig['token'] = trim((string) $state['webhook_token']);
+        }
+
+        $webhookConfig['url'] = trim((string) ($state['webhook_url'] ?? ''));
+
+        $webhook->update([
+            'is_active' => (bool) ($state['webhook_enabled'] ?? false),
+            'config' => $webhookConfig,
+        ]);
+
         foreach ([
             'ssl_warning_days',
             'ssl_critical_days',
@@ -374,6 +462,9 @@ class ManageSettings extends Page
             [
                 'telegram_enabled' => (bool) ($state['telegram_enabled'] ?? false),
                 'email_enabled' => (bool) ($state['email_enabled'] ?? false),
+                'slack_enabled' => (bool) ($state['slack_enabled'] ?? false),
+                'discord_enabled' => (bool) ($state['discord_enabled'] ?? false),
+                'webhook_enabled' => (bool) ($state['webhook_enabled'] ?? false),
                 'ssl_warning_days' => $state['ssl_warning_days'] ?? null,
                 'ssl_critical_days' => $state['ssl_critical_days'] ?? null,
                 'disk_threshold_percent' => $state['disk_threshold_percent'] ?? null,
