@@ -937,7 +937,42 @@ refresh_php_repository() {
     fi
 }
 
-php_pkg_installed() { dpkg -s "$1" >/dev/null 2>&1; }
+php_pkg_installed() {
+    local status
+    status="$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true)"
+    [[ "$status" == "install ok installed" ]]
+}
+
+# Avoid grep -q causing a pipefail false negative when PHP closes stdout early.
+php_has_module() {
+    local php_bin="$1" module="$2" modules
+    modules="$("$php_bin" -m 2>/dev/null || true)"
+    printf '%s\n' "$modules" | grep -qi "^${module}$"
+}
+
+php_extension_modules() {
+    case "$1" in
+        sqlite3) printf '%s\n' sqlite3 pdo_sqlite ;;
+        mysql)   printf '%s\n' mysqli pdo_mysql ;;
+        xml)     printf '%s\n' dom simplexml xml xmlreader xmlwriter ;;
+        *)       printf '%s\n' "$1" ;;
+    esac
+}
+
+php_extension_loaded() {
+    local php_bin="$1" ext="$2" module
+    while IFS= read -r module; do
+        php_has_module "$php_bin" "$module" || return 1
+    done < <(php_extension_modules "$ext")
+}
+
+enable_php_extension() {
+    local version="$1" ext="$2" module
+    have phpenmod || return 0
+    while IFS= read -r module; do
+        phpenmod -v "$version" "$module" >/dev/null 2>&1 || true
+    done < <(php_extension_modules "$ext")
+}
 
 install_php() {
     step "Installing PHP"
@@ -997,24 +1032,52 @@ install_php() {
     fi
     [[ -n "$php_bin" && -x "$php_bin" ]] || die "PHP binary not found: php${PHP_VER}"
 
-    local missing=() ext
-    for ext in mbstring xml curl zip sqlite3 mysql intl bcmath gd; do
-        if ! "$php_bin" -m 2>/dev/null | grep -qi "^${ext}$"; then
+    local extensions=(mbstring xml curl zip sqlite3 mysql intl bcmath gd)
+    local missing=() packages=() ext pkg
+    for ext in "${extensions[@]}"; do
+        if ! php_extension_loaded "$php_bin" "$ext"; then
             if apt-cache show "php${PHP_VER}-${ext}" >/dev/null 2>&1; then
-                missing+=("php${PHP_VER}-${ext}")
+                missing+=("$ext")
+                packages+=("php${PHP_VER}-${ext}")
+            else
+                warn "PHP extension package php${PHP_VER}-${ext} is not available from apt."
             fi
         fi
     done
 
     if (( ${#missing[@]} )); then
-        info "Installing PHP extensions: ${missing[*]}"
-        apt_install "${missing[@]}" || warn "Some PHP extensions could not be installed; verifying required modules."
+        info "Installing PHP extensions: ${packages[*]}"
+        if ! apt_install "${packages[@]}"; then
+            warn "Batch PHP extension install failed; retrying one package at a time."
+            for pkg in "${packages[@]}"; do
+                apt_install "$pkg" || warn "Could not install ${pkg}."
+            done
+        fi
+        dpkg --configure -a >/dev/null 2>&1 || true
     fi
 
+    # Packages from a partial run may be installed without their module ini
+    # files enabled (or left half-configured). Enable and reinstall as needed.
+    for ext in "${extensions[@]}"; do
+        enable_php_extension "$PHP_VER" "$ext"
+    done
+
+    for ext in "${extensions[@]}"; do
+        php_extension_loaded "$php_bin" "$ext" && continue
+        pkg="php${PHP_VER}-${ext}"
+        if php_pkg_installed "$pkg"; then
+            warn "PHP extension ${ext} is installed via ${pkg} but not loaded; reinstalling."
+            apt_install --reinstall "$pkg" || warn "Could not reinstall ${pkg}."
+            dpkg --configure -a >/dev/null 2>&1 || true
+            enable_php_extension "$PHP_VER" "$ext"
+        fi
+    done
+
     PHP_BIN="$php_bin"
-    local mod
-    for mod in mbstring xml curl pdo_sqlite pdo_mysql zip; do
-        "$PHP_BIN" -m | grep -qi "^${mod}$" || die "Required PHP module missing: ${mod}"
+    local required_ext
+    for required_ext in mbstring xml curl zip sqlite3 mysql; do
+        php_extension_loaded "$PHP_BIN" "$required_ext" \
+            || die "Required PHP extension missing: ${required_ext} (php${PHP_VER}-${required_ext}). Check: ${PHP_BIN} -m; dpkg -l 'php${PHP_VER}-*'"
     done
 
     systemctl enable "php${PHP_VER}-fpm" >/dev/null 2>&1 || true
