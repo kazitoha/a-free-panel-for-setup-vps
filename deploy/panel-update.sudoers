@@ -1,0 +1,2 @@
+# The panel may call only the restricted self-update Git helper.
+www-data ALL=(root) NOPASSWD: /usr/local/bin/panel-update pull *, /usr/local/bin/panel-update rollback *

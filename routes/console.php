@@ -12,6 +12,8 @@ Schedule::command('disk:scan')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('ports:check')->everyMinute()->withoutOverlapping(10);
 Schedule::command('updates:check')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('updates:run')->everyMinute()->withoutOverlapping();
+Schedule::command('panel:update-check')->everyThirtyMinutes()->withoutOverlapping();
+Schedule::command('panel:update-run')->everyMinute()->withoutOverlapping(30);
 Schedule::command('setup:run')->everyMinute()->withoutOverlapping(1800);
 Schedule::command('backups:run')->everyMinute()->withoutOverlapping(1800);
 Schedule::command('backups:run-local')->everyMinute()->withoutOverlapping(1800);

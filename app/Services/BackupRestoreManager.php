@@ -193,6 +193,22 @@ class BackupRestoreManager
     /**
      * Snapshot the current database/directory before overwriting it.
      */
+    /**
+     * Restore a dump into the panel's own default database. Used by the
+     * self-update rollback when a migration fails partway through.
+     */
+    public function restorePanelDatabase(string $dumpPath): void
+    {
+        if (! is_file($dumpPath)) {
+            throw new RuntimeException('The database backup file does not exist.');
+        }
+
+        $connection = (string) config('database.default');
+        $target = (string) config("database.connections.{$connection}.database");
+
+        $this->restoreDatabase($target, $dumpPath);
+    }
+
     private function safetyBackup(string $type, string $target): string
     {
         $directory = $this->backups->directory();

@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# panel-update — restricted Git update helper for the VPS panel.
+#
+# Installed at /usr/local/bin/panel-update (root-owned) and invoked by www-data
+# from the CLI scheduler only:
+#   sudo -n /usr/local/bin/panel-update pull <branch>
+#   sudo -n /usr/local/bin/panel-update rollback <commit>
+#
+# The panel checkout location comes from /etc/panel-update.conf (root-owned),
+# never from a command-line path. Every call is logged to syslog under the
+# "panel-update" tag.
+set -u
+
+CONF="${PANEL_UPDATE_CONF:-/etc/panel-update.conf}"
+APP_DIR=""
+BRANCH="main"
+
+if [ -r "$CONF" ]; then
+    # shellcheck disable=SC1090
+    . "$CONF"
+fi
+
+json_escape() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' '
+}
+
+ok() {
+    local message="${1:-}" extra="${2:-}"
+    if [ -n "$extra" ]; then
+        printf '{"ok":true,"message":"%s",%s}\n' "$(json_escape "$message")" "$extra"
+    else
+        printf '{"ok":true,"message":"%s"}\n' "$(json_escape "$message")"
+    fi
+}
+
+fail() {
+    printf '{"ok":false,"error":"%s","output":"%s"}\n' "$(json_escape "$1")" "$(json_escape "${2:-}")"
+    exit "${3:-1}"
+}
+
+chown_files() {
+    [ -n "${APP_DIR:-}" ] && [ -d "$APP_DIR" ] || return 0
+    find "$APP_DIR" -path "$APP_DIR/.git" -prune -o -exec chown www-data:www-data {} + 2>/dev/null || true
+}
+
+sync_helpers() {
+    [ -d "$APP_DIR/deploy" ] || return 0
+
+    local helper sudoers_file
+    for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup; do
+        if [ -f "$APP_DIR/deploy/$helper" ]; then
+            install -m 0755 -o root -g root "$APP_DIR/deploy/$helper" "/usr/local/bin/$helper" >/dev/null 2>&1 \
+                && logger -t panel-update "synced helper $helper" || true
+        fi
+    done
+
+    for sudoers_file in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers; do
+        if [ -f "$APP_DIR/deploy/$sudoers_file" ] && visudo -cf "$APP_DIR/deploy/$sudoers_file" >/dev/null 2>&1; then
+            install -m 0440 -o root -g root "$APP_DIR/deploy/$sudoers_file" "/etc/sudoers.d/${sudoers_file%.sudoers}" >/dev/null 2>&1 || true
+        fi
+    done
+}
+
+git_app() {
+    GIT_TERMINAL_PROMPT=0 git -C "$APP_DIR" -c "safe.directory=$APP_DIR" "$@"
+}
+
+require_config() {
+    [ -n "${APP_DIR:-}" ] || fail "panel-update is not configured: APP_DIR missing in $CONF"
+    [ -d "$APP_DIR" ] || fail "Panel app directory does not exist: $APP_DIR"
+    [ -d "$APP_DIR/.git" ] || fail "Panel app directory is not a git checkout: $APP_DIR"
+    command -v git >/dev/null 2>&1 || fail "git is not installed."
+}
+
+action="${1:-}"
+
+case "$action" in
+    pull)
+        require_config
+
+        branch="${2:-$BRANCH}"
+        [ -n "$branch" ] || branch="main"
+        [[ "$branch" =~ ^[A-Za-z0-9._/-]{1,64}$ ]] && [[ "$branch" != *".."* ]] \
+            || fail "Invalid branch name: $branch"
+
+        logger -t panel-update "pull requested for branch $branch by ${SUDO_USER:-unknown}"
+
+        dirty="$(git_app status --porcelain 2>&1)" || fail "git status failed: $dirty"
+        if [ -n "$dirty" ]; then
+            fail "The panel checkout has local uncommitted changes; refusing to update. Commit or remove them first."
+        fi
+
+        before="$(git_app rev-parse HEAD 2>/dev/null)" || fail "Could not read the current panel commit."
+        [ -n "$before" ] || fail "Could not read the current panel commit."
+
+        fetch_output="$(timeout 120 git_app fetch origin "$branch" 2>&1)" \
+            || fail "git fetch failed: $(printf '%s' "$fetch_output" | tail -3)"
+
+        after="$(git_app rev-parse "origin/$branch" 2>/dev/null)" || fail "Could not find origin/$branch after fetching."
+        [ -n "$after" ] || fail "Could not find origin/$branch after fetching."
+
+        changed="false"
+        subject=""
+
+        if [ "$before" != "$after" ]; then
+            merge_output="$(git_app merge --ff-only "origin/$branch" 2>&1)" \
+                || fail "git merge --ff-only failed (history diverged?): $(printf '%s' "$merge_output" | tail -4)"
+            after="$(git_app rev-parse HEAD 2>/dev/null)" || fail "Could not read the new panel commit."
+            changed="true"
+            subject="$(git_app log -1 --pretty=%s HEAD 2>/dev/null || true)"
+            chown_files
+            sync_helpers
+            logger -t panel-update "updated $APP_DIR $before -> $after"
+        else
+            logger -t panel-update "already up to date at $before"
+        fi
+
+        ok "Panel checkout updated" \
+            "\"changed\":${changed},\"before\":\"$(json_escape "$before")\",\"after\":\"$(json_escape "$after")\",\"subject\":\"$(json_escape "$subject")\""
+        ;;
+
+    rollback)
+        require_config
+
+        sha="${2:-}"
+        [[ "$sha" =~ ^[a-f0-9]{7,40}$ ]] || fail "Invalid commit hash: $sha"
+
+        logger -t panel-update "rollback requested to $sha by ${SUDO_USER:-unknown}"
+
+        git_app cat-file -e "${sha}^{commit}" 2>/dev/null || fail "Unknown commit: $sha"
+
+        reset_output="$(git_app reset --hard "$sha" 2>&1)" \
+            || fail "git reset failed: $(printf '%s' "$reset_output" | tail -3)"
+
+        new="$(git_app rev-parse HEAD 2>/dev/null)" || fail "Could not read the checked out commit."
+        chown_files
+        logger -t panel-update "rolled back $APP_DIR to $new"
+
+        ok "Panel checkout rolled back" "\"after\":\"$(json_escape "$new")\""
+        ;;
+
+    *)
+        fail "usage: panel-update pull <branch> | rollback <commit>" "" 2
+        ;;
+esac

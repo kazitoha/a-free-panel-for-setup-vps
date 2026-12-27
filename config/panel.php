@@ -320,4 +320,25 @@ return [
 
     'setup_agent' => (string) env('PANEL_SETUP_AGENT', '/usr/local/bin/panel-setup'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Panel self-update from GitHub
+    |--------------------------------------------------------------------------
+    |
+    | The Upcoming Updates page pulls the configured branch through the
+    | restricted panel-update helper, then runs composer, npm, migrate and
+    | cache rebuilds from the CLI scheduler.
+    |
+    */
+
+    'update_agent' => (string) env('PANEL_UPDATE_AGENT', '/usr/local/bin/panel-update'),
+
+    'update_repo' => (string) env('PANEL_UPDATE_REPO', 'kazitoha/a-free-panel-for-setup-vps'),
+
+    'update_branch' => (string) env('PANEL_UPDATE_BRANCH', 'main'),
+
+    'update_composer_binary' => (string) env('PANEL_UPDATE_COMPOSER_BINARY', ''),
+
+    'update_npm_binary' => (string) env('PANEL_UPDATE_NPM_BINARY', ''),
+
 ];

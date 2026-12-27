@@ -40,7 +40,7 @@ class PanelGlobalSearchProvider implements GlobalSearchProvider
         'system schedules' => ['cron', 'crontab', 'systemd timers', 'timers', 'system schedule'],
         'cache' => ['clear cache', 'optimize', 'config cache', 'view cache'],
         'backups' => ['backup', 'restore', 'google drive', 'local backup', 'snapshot'],
-        'package updates' => ['updates', 'apt', 'upgrade', 'packages', 'phpmyadmin update'],
+        'package updates' => ['updates', 'apt', 'upgrade', 'packages', 'phpmyadmin update', 'github', 'panel update', 'self update'],
         'scheduler' => ['cron', 'scheduled tasks', 'tasks', 'task scheduler'],
         'php versions' => ['php', 'php-fpm', 'versions', 'install php', 'extensions'],
         'access & throttling' => ['security', 'ip allowlist', 'login lockout', 'throttle', 'throttling'],

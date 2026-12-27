@@ -1660,7 +1660,7 @@ fi
 if (( ! COMPONENTS_ONLY )); then
 step "Installing privileged helpers"
 
-for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup; do
+for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update; do
     [[ -f "$APP_DIR/deploy/$helper" ]] || continue
     install -o root -g root -m 0755 "$APP_DIR/deploy/$helper" "/usr/local/bin/$helper"
     ok "Installed /usr/local/bin/$helper"
@@ -1678,13 +1678,20 @@ if [[ -f "$APP_DIR/deploy/install.sh" ]]; then
     ok "Installed panel component installer"
 fi
 
+# The panel self-update helper reads its checkout path from this root-owned file
+# instead of accepting a path on the command line.
+printf 'APP_DIR="%s"\nBRANCH="%s"\n' "$APP_DIR" "$BRANCH" > /etc/panel-update.conf
+chown root:root /etc/panel-update.conf
+chmod 0644 /etc/panel-update.conf
+ok "Installed /etc/panel-update.conf"
+
 if [[ -f "$APP_DIR/deploy/panel-upgrade.allowlist" && ! -f /etc/panel-upgrade.allowlist ]]; then
     install -o root -g root -m 0644 "$APP_DIR/deploy/panel-upgrade.allowlist" /etc/panel-upgrade.allowlist
     sed -i "s/^php[0-9.]\+-\*/php${PHP_VER}-*/" /etc/panel-upgrade.allowlist
     ok "Installed /etc/panel-upgrade.allowlist"
 fi
 
-for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers; do
+for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers panel-update.sudoers; do
     [[ -f "$APP_DIR/deploy/$sudoers" ]] || continue
     if visudo -cf "$APP_DIR/deploy/$sudoers" >/dev/null 2>&1; then
         install -o root -g root -m 0440 "$APP_DIR/deploy/$sudoers" "/etc/sudoers.d/${sudoers%.sudoers}"

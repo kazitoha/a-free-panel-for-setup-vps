@@ -3,8 +3,10 @@
 namespace App\Filament\Pages;
 
 use App\Models\PackageUpdate;
+use App\Models\PanelUpdateRun;
 use App\Services\ActivityLogger;
 use App\Services\PackageUpdates;
+use App\Services\PanelUpdater;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -22,6 +24,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use RuntimeException;
 use UnitEnum;
 
 class ManageUpdates extends Page implements HasTable
@@ -281,6 +284,127 @@ class ManageUpdates extends Page implements HasTable
     public function agentAvailable(): bool
     {
         return app(PackageUpdates::class)->agentAvailable();
+    }
+
+    public function checkPanelUpdate(PanelUpdater $updater): void
+    {
+        $this->ensureAdmin();
+
+        $result = $updater->checkForUpdate();
+
+        if (($result['ok'] ?? false) !== true) {
+            Notification::make()
+                ->title('Could not check for updates')
+                ->body((string) ($result['error'] ?? 'GitHub is unreachable right now. Try again in a moment.'))
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        if (($result['available'] ?? false) === true) {
+            Notification::make()
+                ->title('Panel update available')
+                ->body('Latest commit '.($result['remote']['short'] ?? '').'. Click Update panel now to apply it.')
+                ->success()
+                ->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title('Panel is up to date')
+            ->body('No newer commits on the '.$updater->branch().' branch.')
+            ->success()
+            ->send();
+    }
+
+    public function requestPanelUpdate(PanelUpdater $updater): void
+    {
+        $this->ensureAdmin();
+
+        try {
+            $updater->request((string) auth()->user()?->email);
+        } catch (RuntimeException $exception) {
+            Notification::make()
+                ->title('Could not queue the panel update')
+                ->body($exception->getMessage())
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title('Panel update queued')
+            ->body('The scheduler starts within a minute: database backup, GitHub update, composer/npm, migrate, caches and PHP-FPM reload. Progress is shown below.')
+            ->success()
+            ->send();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function panelUpdateInfo(): array
+    {
+        $updater = app(PanelUpdater::class);
+        $active = $updater->activeRun();
+        $latest = $updater->latestRun();
+
+        return [
+            'current_short' => $updater->currentShort(),
+            'branch' => $updater->branch(),
+            'repo' => $updater->repo(),
+            'remote' => $updater->cachedRemote(),
+            'check_error' => $updater->checkError(),
+            'update_available' => $updater->updateAvailable(),
+            'agent_available' => $updater->agentAvailable(),
+            'active' => $active,
+            'latest' => $latest,
+            'history' => $updater->recentRuns(5),
+        ];
+    }
+
+    public function panelStepLabel(?string $step): string
+    {
+        return match ($step) {
+            'backup' => 'Backing up the panel database',
+            'pull' => 'Pulling files from GitHub',
+            'composer' => 'Installing Composer dependencies',
+            'assets' => 'Building front-end assets',
+            'migrate' => 'Running database migrations',
+            'finalize' => 'Publishing assets and rebuilding caches',
+            'reload' => 'Reloading PHP-FPM',
+            'done' => 'Done',
+            'failed' => 'Failed',
+            default => $step !== null && $step !== '' ? $step : 'Preparing',
+        };
+    }
+
+    public function panelRunBadgeClass(?PanelUpdateRun $run): string
+    {
+        return match ($run?->status) {
+            PanelUpdateRun::STATUS_SUCCESS => 'panel-badge--ok',
+            PanelUpdateRun::STATUS_FAILED => 'panel-badge--bad',
+            PanelUpdateRun::STATUS_RUNNING, PanelUpdateRun::STATUS_REQUESTED => 'panel-badge--warn',
+            default => 'panel-badge--gray',
+        };
+    }
+
+    public function panelRunStatusLabel(?PanelUpdateRun $run): string
+    {
+        return match ($run?->status) {
+            PanelUpdateRun::STATUS_REQUESTED => 'Queued',
+            PanelUpdateRun::STATUS_RUNNING => 'Running',
+            PanelUpdateRun::STATUS_SUCCESS => 'Updated',
+            PanelUpdateRun::STATUS_FAILED => 'Failed',
+            default => 'Pending',
+        };
+    }
+
+    private function ensureAdmin(): void
+    {
+        abort_unless(auth()->user()?->isAdmin() ?? false, 403);
     }
 
     private function indexDescription(): string
