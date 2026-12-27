@@ -15,6 +15,11 @@ class ListDomains extends ListRecords
 {
     protected static string $resource = DomainResource::class;
 
+    public function getSubheading(): ?string
+    {
+        return 'Manage websites, DNS records, PHP runtime and deployments from one place.';
+    }
+
     public function mount(): void
     {
         parent::mount();
@@ -29,19 +34,22 @@ class ListDomains extends ListRecords
                 ->label('Sync PowerDNS zones')
                 ->icon('heroicon-m-arrow-path')
                 ->color('gray')
+                ->outlined()
                 ->visible(fn (): bool => app(PowerDnsClient::class)->configured())
                 ->requiresConfirmation()
                 ->modalDescription('Imports PowerDNS zones that are missing from the Domains list as inactive entries. Existing domains and the Caddy config are not touched.')
-                ->action(fn () => $this->syncPowerDns()),
+                ->action(fn () => $this->syncPowerDns(force: true)),
 
-            CreateAction::make(),
+            CreateAction::make()
+                ->label('Add domain')
+                ->icon('heroicon-m-plus'),
         ];
     }
 
-    public function syncPowerDns(bool $notify = true): void
+    public function syncPowerDns(bool $notify = true, bool $force = false): void
     {
         try {
-            $result = app(DomainSyncer::class)->syncFromPowerDns();
+            $result = app(DomainSyncer::class)->syncFromPowerDns($force);
         } catch (Throwable $exception) {
             if ($notify) {
                 Notification::make()

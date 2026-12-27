@@ -92,6 +92,20 @@ class DomainSyncTest extends TestCase
         $this->assertSame(2, Domain::query()->where('is_active', false)->count());
     }
 
+    public function test_automatic_sync_is_cached_between_page_loads(): void
+    {
+        $this->mock(PowerDnsClient::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('configured')->andReturnTrue();
+            $mock->shouldReceive('zones')->once()->andReturn([]);
+        });
+
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(ListDomains::class);
+
+        Livewire::test(ListDomains::class);
+    }
+
     public function test_sync_does_nothing_when_powerdns_is_not_configured(): void
     {
         config(['panel.pdns_api_url' => '', 'panel.pdns_api_key' => '']);

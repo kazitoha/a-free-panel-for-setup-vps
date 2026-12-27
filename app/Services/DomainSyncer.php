@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Domain;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Pulls existing PowerDNS zones into the panel's domains table so zones that
@@ -12,18 +13,26 @@ use App\Models\Domain;
  */
 class DomainSyncer
 {
+    private const SYNC_CACHE_KEY = 'domains.pdns_sync';
+
+    private const SYNC_CACHE_MINUTES = 5;
+
     public function __construct(
         private PowerDnsClient $dns,
         private ActivityLogger $activity,
     ) {}
 
     /**
-     * @return array{available: bool, imported: int, linked: int}
+     * @return array{available: bool, imported: int, linked: int, cached: bool}
      */
-    public function syncFromPowerDns(): array
+    public function syncFromPowerDns(bool $force = false): array
     {
         if (! $this->dns->configured()) {
-            return ['available' => false, 'imported' => 0, 'linked' => 0];
+            return ['available' => false, 'imported' => 0, 'linked' => 0, 'cached' => false];
+        }
+
+        if (! $force && Cache::has(self::SYNC_CACHE_KEY)) {
+            return ['available' => true, 'imported' => 0, 'linked' => 0, 'cached' => true];
         }
 
         $zones = $this->dns->zones();
@@ -98,7 +107,9 @@ class DomainSyncer
             ]);
         }
 
-        return ['available' => true, 'imported' => count($imported), 'linked' => $linked];
+        Cache::put(self::SYNC_CACHE_KEY, now()->getTimestamp(), now()->addMinutes(self::SYNC_CACHE_MINUTES));
+
+        return ['available' => true, 'imported' => count($imported), 'linked' => $linked, 'cached' => false];
     }
 
     private function isHostname(string $name): bool

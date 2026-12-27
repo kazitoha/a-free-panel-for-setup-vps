@@ -690,6 +690,38 @@ html.fi {
     color: var(--panel-muted);
 }
 
+/* Domains resource — compact aaPanel-style website list ------------- */
+.fi-resource-domains .fi-ta-cell {
+    padding-block: 8px;
+}
+
+.fi-resource-domains .fi-ta-header-cell {
+    padding: 8px 12px;
+}
+
+.fi-resource-domains .fi-ta-table > tbody > tr:nth-child(even) {
+    background-color: var(--panel-surface-soft);
+}
+
+.fi-resource-domains .fi-ta-table > tbody > tr:hover {
+    background-color: var(--panel-row-hover);
+}
+
+.fi-resource-domains .fi-ta-ctn .fi-ta-header {
+    padding: 12px 16px;
+}
+
+.fi-resource-domains .fi-ta-header-heading {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.fi-resource-domains .fi-ta-header-description {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--panel-muted);
+}
+
 /* Buttons --------------------------------------------------------------- */
 .fi-btn {
     gap: 6px;
