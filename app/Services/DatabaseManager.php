@@ -76,7 +76,8 @@ class DatabaseManager
                     COALESCE(t.tables, 0) AS tables, COALESCE(t.bytes, 0) AS bytes
              FROM information_schema.SCHEMATA s
              LEFT JOIN (
-                 SELECT TABLE_SCHEMA, COUNT(*) AS tables
+                 SELECT TABLE_SCHEMA, COUNT(*) AS tables,
+                        COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) AS bytes
                  FROM information_schema.TABLES
                  GROUP BY TABLE_SCHEMA
              ) t ON t.TABLE_SCHEMA = s.SCHEMA_NAME

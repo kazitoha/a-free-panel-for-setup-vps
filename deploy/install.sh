@@ -176,6 +176,11 @@ set_env() {
     if grep -q "^${key}=" "$APP_DIR/.env" 2>/dev/null; then
         sed -i "s|^${key}=.*|${key}=$(sed_escape "$value")|" "$APP_DIR/.env"
     else
+        # Some .env files have no trailing newline; never glue a new key onto
+        # the previous value.
+        if [[ -s "$APP_DIR/.env" && -n "$(tail -c 1 "$APP_DIR/.env" 2>/dev/null)" ]]; then
+            printf '\n' >> "$APP_DIR/.env"
+        fi
         printf '%s=%s\n' "$key" "$(sed_escape "$value")" >> "$APP_DIR/.env"
     fi
 }
