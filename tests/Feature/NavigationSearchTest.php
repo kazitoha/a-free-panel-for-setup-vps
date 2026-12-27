@@ -45,6 +45,7 @@ class NavigationSearchTest extends TestCase
         $this->assertContains('Web server config', $this->titlesFor('caddyfile'));
         $this->assertContains('System schedules', $this->titlesFor('cron'));
         $this->assertContains('Backups', $this->titlesFor('restore'));
+        $this->assertContains('Connect', $this->titlesFor('pairing'));
 
         // Case-insensitive and group matching.
         $this->assertContains('Databases', $this->titlesFor('MYSQL'));

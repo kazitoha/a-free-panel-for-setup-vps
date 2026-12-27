@@ -294,4 +294,16 @@ return [
 
     'backup_verify_max_mb' => (int) env('PANEL_BACKUP_VERIFY_MAX_MB', 2048),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Server Connect (pairing wizard)
+    |--------------------------------------------------------------------------
+    |
+    | How long a one-time invite key generated on Server 1 stays valid before
+    | the second server has to join.
+    |
+    */
+
+    'connect_invite_ttl_minutes' => (int) env('PANEL_CONNECT_INVITE_TTL_MINUTES', 15),
+
 ];

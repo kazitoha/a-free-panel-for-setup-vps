@@ -23,6 +23,7 @@ class UserRolesTest extends TestCase
             '/admin/php-versions',
             '/admin/backups',
             '/admin/ports',
+            '/admin/connect',
             '/admin/caddy',
             '/admin/domains',
             '/admin/domains/create',

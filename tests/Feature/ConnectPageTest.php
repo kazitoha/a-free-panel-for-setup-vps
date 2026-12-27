@@ -1,0 +1,406 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Pages\Connect;
+use App\Models\ConnectInvite;
+use App\Models\ConnectPeer;
+use App\Models\User;
+use App\Services\Connect\ConnectInviteManager;
+use App\Services\Connect\PanelIdentity;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class ConnectPageTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function configureOwnServer(string $url = 'https://panel-two.test'): void
+    {
+        config([
+            'app.url' => $url,
+            'panel.domain_roots' => [],
+        ]);
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private function masterInventory(): array
+    {
+        return [
+            'app_commit' => '1234567890ab',
+            'laravel' => app()->version(),
+            'php' => PHP_VERSION,
+            'mysql' => '8.0.46',
+            'os' => 'Ubuntu 24.04',
+            'databases' => ['app_db'],
+            'folders' => ['/var/www/app'],
+            'domains' => ['example.com'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function makePeer(array $attributes = []): ConnectPeer
+    {
+        return ConnectPeer::query()->create(array_merge([
+            'installation_id' => '11111111-1111-4111-8111-111111111111',
+            'label' => 'panel-one',
+            'url' => 'https://panel-one.test',
+            'role' => ConnectPeer::ROLE_MASTER,
+            'status' => ConnectPeer::STATUS_AWAITING_PERMISSION,
+            'peer_secret' => str_repeat('a', 64),
+            'remote_inventory' => $this->masterInventory(),
+        ], $attributes));
+    }
+
+    public function test_connect_page_shows_both_pairing_cards_for_admins(): void
+    {
+        $this->configureOwnServer();
+
+        $this->actingAs(User::factory()->create())
+            ->get('/admin/connect')
+            ->assertOk()
+            ->assertSee('Add 2nd server')
+            ->assertSee('Connect 1st server')
+            ->assertSee('Generate invite');
+    }
+
+    public function test_generating_an_invite_shows_a_one_time_key_and_stores_only_its_hash(): void
+    {
+        $this->configureOwnServer('https://panel-one.test');
+        $this->actingAs(User::factory()->create());
+
+        $component = Livewire::test(Connect::class)
+            ->call('createInvite')
+            ->assertSet('inviteKey', fn (mixed $key): bool => is_string($key)
+                && preg_match('/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/', $key) === 1)
+            ->assertNotified('Invite generated');
+
+        $key = (string) $component->get('inviteKey');
+        $invite = ConnectInvite::query()->firstOrFail();
+
+        $this->assertSame(hash('sha256', str_replace('-', '', $key)), $invite->token_hash);
+        $this->assertTrue($invite->expires_at->isFuture());
+        $this->assertDatabaseMissing('connect_invites', ['token_hash' => $key]);
+        $this->assertDatabaseHas('activity_logs', ['event' => 'connect.invite']);
+
+        Livewire::test(Connect::class)
+            ->assertSet('inviteKey', null)
+            ->assertSee('An invite is active');
+    }
+
+    public function test_generating_a_new_invite_revokes_the_previous_key(): void
+    {
+        $this->configureOwnServer('https://panel-one.test');
+        $this->actingAs(User::factory()->create());
+
+        $invites = app(ConnectInviteManager::class);
+        $component = Livewire::test(Connect::class)
+            ->call('createInvite');
+
+        $firstKey = (string) $component->get('inviteKey');
+        $this->assertNotNull($invites->findUsable($firstKey));
+
+        $component->call('createInvite');
+
+        $secondKey = (string) $component->get('inviteKey');
+        $this->assertNotSame($firstKey, $secondKey);
+        $this->assertNull($invites->findUsable($firstKey));
+        $this->assertNotNull($invites->findUsable($secondKey));
+    }
+
+    public function test_self_connect_with_own_url_shows_the_own_server_message_without_calling_http(): void
+    {
+        $this->configureOwnServer('https://panel-one.test');
+        Http::preventStrayRequests();
+        $this->actingAs(User::factory()->create());
+
+        $component = Livewire::test(Connect::class)->call('createInvite');
+        $key = (string) $component->get('inviteKey');
+
+        $component
+            ->set('peerUrlInput', 'https://panel-one.test/admin/connect')
+            ->set('peerKeyInput', $key)
+            ->call('connect')
+            ->assertSet('connectError', 'This is your own server. Enter the other server\'s URL and key.');
+
+        $this->assertDatabaseCount('connect_peers', 0);
+        Http::assertNothingSent();
+    }
+
+    public function test_self_connect_through_another_hostname_is_detected_from_the_handshake_identity(): void
+    {
+        $this->configureOwnServer('https://panel-one.test');
+        $this->actingAs(User::factory()->create());
+        $ownId = app(PanelIdentity::class)->id();
+
+        Http::fake([
+            'https://alias.panel-one.test/api/connect/handshake' => Http::response([
+                'ok' => true,
+                'role' => 'master',
+                'node' => [
+                    'installation_id' => $ownId,
+                    'label' => 'same-server',
+                    'url' => 'https://panel-one.test',
+                    'inventory' => $this->masterInventory(),
+                ],
+            ]),
+        ]);
+
+        Livewire::test(Connect::class)
+            ->set('peerUrlInput', 'https://alias.panel-one.test')
+            ->set('peerKeyInput', 'AAAA-BBBB-CCCC-DDDD')
+            ->call('connect')
+            ->assertSet('connectError', 'This is your own server. Enter the other server\'s URL and key.');
+
+        $this->assertDatabaseCount('connect_peers', 0);
+    }
+
+    public function test_joining_server_one_stores_the_peer_and_shows_the_comparison(): void
+    {
+        $this->configureOwnServer('https://panel-two.test');
+        $this->actingAs(User::factory()->create());
+
+        Http::fake([
+            'https://panel-one.test/api/connect/handshake' => Http::response([
+                'ok' => true,
+                'role' => 'master',
+                'node' => [
+                    'installation_id' => '11111111-1111-4111-8111-111111111111',
+                    'label' => 'panel-one',
+                    'url' => 'https://panel-one.test',
+                    'inventory' => $this->masterInventory(),
+                ],
+            ]),
+        ]);
+
+        Livewire::test(Connect::class)
+            ->set('peerUrlInput', 'https://panel-one.test/')
+            ->set('peerKeyInput', 'abcd-efgh-jkln-mnpq')
+            ->call('connect')
+            ->assertSet('connectError', null)
+            ->assertSet('selectedDatabases', ['app_db'])
+            ->assertSet('selectedFolders', ['/var/www/app'])
+            ->assertSee('Server 2 (Slave)')
+            ->assertSee('Server 1 (Master)')
+            ->assertSee('app_db')
+            ->assertNotified('Connection established');
+
+        $peer = ConnectPeer::query()->firstOrFail();
+
+        $this->assertSame('https://panel-one.test', $peer->url);
+        $this->assertSame('master', $peer->role);
+        $this->assertSame('slave', $peer->localRole());
+        $this->assertSame(ConnectPeer::STATUS_AWAITING_PERMISSION, $peer->status);
+        $this->assertSame($this->masterInventory(), $peer->remote_inventory);
+        $this->assertDatabaseHas('activity_logs', ['event' => 'connect.handshake']);
+
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://panel-one.test/api/connect/handshake'
+            && $request->hasHeader('X-Connect-Key', 'abcd-efgh-jkln-mnpq')
+            && $request['secret'] !== ''
+            && $request['node']['installation_id'] === app(PanelIdentity::class)->id());
+    }
+
+    public function test_approving_shares_the_selection_and_waits_for_the_peer(): void
+    {
+        $this->configureOwnServer();
+        $this->actingAs(User::factory()->create());
+        $peer = $this->makePeer();
+
+        Http::fake([
+            'https://panel-one.test/api/connect/approve' => Http::response([
+                'ok' => true,
+                'approved' => false,
+                'approved_at' => null,
+                'permissions' => null,
+                'connected' => false,
+            ]),
+        ]);
+
+        Livewire::test(Connect::class)
+            ->call('approve')
+            ->assertHasNoErrors()
+            ->assertSet('approvalError', null)
+            ->assertNotified('Approval sent');
+
+        $peer->refresh();
+
+        $this->assertSame([
+            'databases' => ['app_db'],
+            'folders' => ['/var/www/app'],
+            'share_env' => false,
+        ], $peer->permissions);
+        $this->assertNotNull($peer->local_approved_at);
+        $this->assertSame(ConnectPeer::STATUS_AWAITING_PEER, $peer->status);
+        $this->assertDatabaseHas('activity_logs', ['event' => 'connect.approve']);
+    }
+
+    public function test_approval_connects_the_servers_when_the_peer_already_approved_the_same_set(): void
+    {
+        $this->configureOwnServer();
+        $this->actingAs(User::factory()->create());
+        $peer = $this->makePeer();
+
+        $permissions = [
+            'databases' => ['app_db'],
+            'folders' => ['/var/www/app'],
+            'share_env' => false,
+        ];
+
+        Http::fake([
+            'https://panel-one.test/api/connect/approve' => Http::response([
+                'ok' => true,
+                'approved' => true,
+                'approved_at' => now()->toIso8601String(),
+                'permissions' => $permissions,
+                'connected' => true,
+            ]),
+        ]);
+
+        Livewire::test(Connect::class)
+            ->call('approve')
+            ->assertSet('approvalError', null)
+            ->assertNotified('Servers connected');
+
+        $peer->refresh();
+
+        $this->assertSame($permissions, $peer->permissions);
+        $this->assertSame($permissions, $peer->peer_permissions);
+        $this->assertSame(ConnectPeer::STATUS_CONNECTED, $peer->status);
+        $this->assertNotNull($peer->connected_at);
+        $this->assertDatabaseHas('activity_logs', ['event' => 'connect.connected']);
+    }
+
+    public function test_approval_requires_a_selection_from_server_one(): void
+    {
+        $this->configureOwnServer();
+        Http::preventStrayRequests();
+        $this->actingAs(User::factory()->create());
+        $peer = $this->makePeer();
+
+        Livewire::test(Connect::class)
+            ->set('selectedDatabases', [])
+            ->set('selectedFolders', [])
+            ->call('approve')
+            ->assertSet('approvalError', 'Select at least one database or folder to share.');
+
+        $this->assertNull($peer->fresh()->local_approved_at);
+    }
+
+    public function test_approval_rejects_a_database_that_server_one_does_not_have(): void
+    {
+        $this->configureOwnServer();
+        Http::preventStrayRequests();
+        $this->actingAs(User::factory()->create());
+        $peer = $this->makePeer();
+
+        Livewire::test(Connect::class)
+            ->set('selectedDatabases', ['ghost_db'])
+            ->set('selectedFolders', [])
+            ->call('approve')
+            ->assertSet('approvalError', 'These databases are not available on Server 1: ghost_db.');
+
+        $this->assertNull($peer->fresh()->local_approved_at);
+    }
+
+    public function test_page_warns_when_the_two_servers_approved_different_selections(): void
+    {
+        $this->configureOwnServer();
+        $this->actingAs(User::factory()->create());
+        $peer = $this->makePeer([
+            'permissions' => ['databases' => ['app_db'], 'folders' => [], 'share_env' => false],
+            'peer_permissions' => ['databases' => ['other_db'], 'folders' => [], 'share_env' => false],
+            'local_approved_at' => now(),
+            'peer_approved_at' => now(),
+            'status' => ConnectPeer::STATUS_AWAITING_PEER,
+        ]);
+
+        $this->assertTrue($peer->permissionsConflict());
+
+        Livewire::test(Connect::class)
+            ->assertSee('Selections differ')
+            ->assertSee('The other server approved a different selection.');
+    }
+
+    public function test_polling_syncs_the_peers_approval_and_marks_the_connection_connected(): void
+    {
+        $this->configureOwnServer();
+        $this->actingAs(User::factory()->create());
+
+        $permissions = [
+            'databases' => ['app_db'],
+            'folders' => ['/var/www/app'],
+            'share_env' => false,
+        ];
+
+        $peer = $this->makePeer([
+            'permissions' => $permissions,
+            'local_approved_at' => now(),
+            'status' => ConnectPeer::STATUS_AWAITING_PEER,
+        ]);
+
+        Http::fake([
+            'https://panel-one.test/api/connect/state' => Http::response([
+                'ok' => true,
+                'role' => 'master',
+                'node' => [
+                    'installation_id' => $peer->installation_id,
+                    'label' => 'panel-one',
+                    'url' => 'https://panel-one.test',
+                    'inventory' => $this->masterInventory(),
+                ],
+                'approved' => true,
+                'approved_at' => now()->toIso8601String(),
+                'permissions' => $permissions,
+                'connected' => true,
+            ]),
+        ]);
+
+        Livewire::test(Connect::class)
+            ->call('poll')
+            ->assertSee('Servers connected');
+
+        $peer->refresh();
+
+        $this->assertSame(ConnectPeer::STATUS_CONNECTED, $peer->status);
+        $this->assertNotNull($peer->connected_at);
+        $this->assertNotNull($peer->peer_approved_at);
+    }
+
+    public function test_disconnecting_removes_the_peer_and_notifies_it(): void
+    {
+        $this->configureOwnServer();
+        $this->actingAs(User::factory()->create());
+        $peer = $this->makePeer();
+
+        Http::fake([
+            'https://panel-one.test/api/connect/disconnect' => Http::response(['ok' => true]),
+        ]);
+
+        Livewire::test(Connect::class)
+            ->call('disconnect')
+            ->assertNotified('Disconnected')
+            ->assertSee('Connect 1st server');
+
+        $this->assertDatabaseCount('connect_peers', 0);
+        $this->assertDatabaseHas('activity_logs', ['event' => 'connect.disconnected']);
+    }
+
+    public function test_connecting_again_while_already_connected_is_rejected(): void
+    {
+        $this->configureOwnServer();
+        $this->actingAs(User::factory()->create());
+        $this->makePeer();
+
+        Livewire::test(Connect::class)
+            ->set('peerUrlInput', 'https://panel-two.test')
+            ->set('peerKeyInput', 'AAAA-BBBB-CCCC-DDDD')
+            ->call('connect')
+            ->assertSet('connectError', 'This server is already connected to panel-one. Disconnect it first.');
+    }
+}

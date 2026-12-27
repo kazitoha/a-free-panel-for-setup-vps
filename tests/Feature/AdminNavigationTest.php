@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\Connect;
 use App\Filament\Pages\FileManager;
 use App\Filament\Pages\Health;
 use App\Filament\Pages\LogViewer;
@@ -66,6 +67,7 @@ class AdminNavigationTest extends TestCase
             ManagePorts::class => ['Server', 5],
             SystemSchedules::class => ['Server', 6],
             ManageCache::class => ['Server', 7],
+            Connect::class => ['Server', 8],
             ManageBackups::class => ['Maintenance', 1],
             ManageUpdates::class => ['Maintenance', 2],
             ScheduledTaskResource::class => ['Maintenance', 3],
@@ -90,6 +92,7 @@ class AdminNavigationTest extends TestCase
         $this->assertSame('Databases', ManageDatabases::getNavigationLabel());
         $this->assertSame('Firewall', ManagePorts::getNavigationLabel());
         $this->assertSame('Web server config', ManageConfig::getNavigationLabel());
+        $this->assertSame('Connect', Connect::getNavigationLabel());
     }
 
     public function test_package_updates_badge_reads_the_cached_count_only(): void

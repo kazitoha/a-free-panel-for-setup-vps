@@ -36,6 +36,7 @@ class PanelGlobalSearchProvider implements GlobalSearchProvider
         'services' => ['systemd', 'restart service', 'reload service', 'caddy', 'php-fpm', 'mysql'],
         'web server config' => ['caddy', 'caddyfile', 'config', 'vhost', 'nginx', 'web server'],
         'firewall' => ['ports', 'ufw', 'network', 'allowlist', 'open ports'],
+        'connect' => ['connect', 'pair', 'pairing', 'join', 'sync', 'master', 'slave', 'second server', 'server sync'],
         'system schedules' => ['cron', 'crontab', 'systemd timers', 'timers', 'system schedule'],
         'cache' => ['clear cache', 'optimize', 'config cache', 'view cache'],
         'backups' => ['backup', 'restore', 'google drive', 'local backup', 'snapshot'],

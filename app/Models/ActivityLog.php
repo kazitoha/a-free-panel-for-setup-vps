@@ -65,6 +65,12 @@ class ActivityLog extends Model
         'security.update' => 'Security settings updated',
         'security.allowlist' => 'Access allowlist changed',
         'security.ip_blocked' => 'Blocked an IP address',
+        'connect.invite' => 'Connection invite generated',
+        'connect.invite_revoked' => 'Connection invite revoked',
+        'connect.handshake' => 'Server paired',
+        'connect.approve' => 'Data sharing approved',
+        'connect.connected' => 'Servers connected',
+        'connect.disconnected' => 'Server disconnected',
         'user.create' => 'User created',
         'user.update' => 'User changed',
         'user.delete' => 'User deleted',
@@ -116,6 +122,8 @@ class ActivityLog extends Model
             str_starts_with($this->event, 'php.'),
             str_starts_with($this->event, 'task.'),
             str_starts_with($this->event, 'backup.') => 'info',
+            $this->event === 'connect.connected' => 'success',
+            str_starts_with($this->event, 'connect.') => 'info',
             default => 'gray',
         };
     }
