@@ -486,7 +486,8 @@ run_mysql_replica() {
     local desired
     desired="[mysqld]
 # Managed by the VPS panel (Server Connect) — MySQL replica
-server-id = ${server_id}"
+server-id = ${server_id}
+read_only = ON"
     for db in "${db_list[@]}"; do
         desired="${desired}
 replicate-do-db = ${db}

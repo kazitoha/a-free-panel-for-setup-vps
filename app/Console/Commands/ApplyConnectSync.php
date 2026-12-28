@@ -32,6 +32,13 @@ class ApplyConnectSync extends Command
             }
         }
 
+        if ($peer->sync_status === ConnectSyncManager::STATUS_SYNCED) {
+            // Keep the peer liveness timestamp fresh while the sync itself is
+            // finished; otherwise a healthy connection looks stale and a dead
+            // peer is never noticed by the scheduled command.
+            $peer = $connect->refreshFromPeer($peer);
+        }
+
         if (in_array($peer->sync_status, [ConnectSyncManager::STATUS_SYNCED, ConnectSyncManager::STATUS_FAILED], true)) {
             return self::SUCCESS;
         }

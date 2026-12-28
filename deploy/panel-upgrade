@@ -194,11 +194,11 @@ pma_update() {
         exit 3
     fi
 
-    local base tarball tmp backup
+    local base tarball backup
     base="https://files.phpmyadmin.net/phpMyAdmin/${version}"
     tarball="phpMyAdmin-${version}-all-languages.tar.gz"
     tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' EXIT
+    trap 'rm -rf "${tmp:-}"' EXIT
 
     logger -t panel-upgrade "phpMyAdmin ${version} download requested by ${SUDO_USER:-unknown}"
 

@@ -157,6 +157,8 @@ class ConnectSyncTest extends TestCase
 
         $stignore = (string) file_get_contents($this->folder.'/.stignore');
         $this->assertStringContainsString('vendor', $stignore);
+        $this->assertStringContainsString('bootstrap/cache', $stignore);
+        $this->assertStringContainsString('storage/app/backups', $stignore);
         $this->assertStringContainsString('.env', $stignore);
         $this->assertDatabaseHas('activity_logs', ['event' => 'connect.sync_started']);
         $this->assertDatabaseHas('activity_logs', ['event' => 'connect.synced']);
@@ -414,5 +416,50 @@ class ConnectSyncTest extends TestCase
         $this->assertSame(ConnectSyncManager::STATUS_SYNCED, $peer->sync_status);
         $this->assertTrue($peer->sync_plan['master_ready']);
         Http::assertSent(fn ($request): bool => $request->url() === 'https://203.0.113.20/api/connect/state');
+    }
+
+    public function test_connect_apply_refreshes_a_synced_peer_without_rerunning_the_sync(): void
+    {
+        $permissions = ['databases' => ['app_db'], 'folders' => [$this->folder], 'share_env' => false];
+
+        $peer = $this->makePeer([
+            'status' => ConnectPeer::STATUS_CONNECTED,
+            'sync_status' => ConnectSyncManager::STATUS_SYNCED,
+            'last_seen_at' => now()->subHours(6),
+            'permissions' => $permissions,
+            'peer_permissions' => $permissions,
+            'local_approved_at' => now()->subDay(),
+            'peer_approved_at' => now()->subDay(),
+            'connected_at' => now()->subDay(),
+        ]);
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://203.0.113.20/api/connect/state' => Http::response([
+                'ok' => true,
+                'role' => ConnectPeer::ROLE_SLAVE,
+                'node' => [
+                    'installation_id' => $peer->installation_id,
+                    'label' => $peer->label,
+                    'url' => $peer->url,
+                    'inventory' => ['databases' => ['app_db'], 'folders' => [$this->folder]],
+                ],
+                'approved' => true,
+                'approved_at' => now()->subDay()->toIso8601String(),
+                'permissions' => $permissions,
+                'connected' => true,
+            ]),
+        ]);
+
+        $this->artisan('connect:apply')->assertSuccessful();
+
+        $peer->refresh();
+
+        $this->assertTrue($peer->last_seen_at->greaterThan(now()->subMinute()));
+        $this->assertSame(ConnectPeer::STATUS_CONNECTED, $peer->status);
+        $this->assertSame(ConnectSyncManager::STATUS_SYNCED, $peer->sync_status);
+        $this->assertNull($peer->last_error);
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://203.0.113.20/api/connect/state');
+        Http::assertNotSent(fn ($request): bool => $request->url() === 'https://203.0.113.20/api/connect/sync');
     }
 }
