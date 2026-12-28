@@ -337,7 +337,7 @@ run_mysql_replica() {
         rm -f "$lock_in" "$lock_out" "$lock_err"
         mkfifo "$lock_in" || fail "Could not create the replication lock pipe."
         : > "$lock_out"
-        MYSQL_PWD="$master_password" mysql --protocol=tcp --host="$master_host" --port="$master_port" \
+        MYSQL_PWD="$master_password" timeout 120 mysql --protocol=tcp --host="$master_host" --port="$master_port" \
             --user="$master_user" --get-server-public-key --batch --raw --skip-column-names --unbuffered \
             < "$lock_in" > "$lock_out" 2>"$lock_err" &
         lock_pid=$!
@@ -352,14 +352,19 @@ run_mysql_replica() {
         source_file="$(printf '%s' "$source_line" | awk -F '\t' '{print $1}')"
         source_pos="$(printf '%s' "$source_line" | awk -F '\t' '{print $2}')"
         if [ -z "$source_file" ] || [ -z "$source_pos" ]; then
-            printf 'UNLOCK TABLES;\n' >&9 2>/dev/null || true
-            exec 9>&-
+            exec 9>&- || true
+            for _ in $(seq 1 20); do
+                kill -0 "$lock_pid" 2>/dev/null || break
+                sleep 0.1
+            done
+            kill "$lock_pid" 2>/dev/null || true
             wait "$lock_pid" 2>/dev/null || true
             rm -f "$lock_in" "$lock_out" "$lock_err"
             fail "Could not read the master binlog status: $(tail -3 "$lock_err" 2>/dev/null)"
         fi
 
         (
+            exec 9>&-
             set -o pipefail
             MYSQL_PWD="$master_password" mysqldump --protocol=tcp --host="$master_host" --port="$master_port" \
                 --user="$master_user" --get-server-public-key --single-transaction --quick \
@@ -372,8 +377,23 @@ run_mysql_replica() {
             kill -0 "$dump_pid" 2>/dev/null || break
             sleep 0.1
         done
+
+        if [ ! -s "$dump_file" ]; then
+            exec 9>&- || true
+            kill "$lock_pid" 2>/dev/null || true
+            wait "$lock_pid" 2>/dev/null || true
+            wait "$dump_pid" 2>/dev/null || true
+            rm -f "$lock_in" "$lock_out" "$lock_err"
+            fail "Could not start the master database dump while holding the read lock: $(tail -3 "$err_file" 2>/dev/null)"
+        fi
+
         printf 'UNLOCK TABLES;\n' >&9 2>/dev/null || true
-        exec 9>&-
+        exec 9>&- || true
+        for _ in $(seq 1 50); do
+            kill -0 "$lock_pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        kill "$lock_pid" 2>/dev/null || true
         wait "$lock_pid" 2>/dev/null || true
         rm -f "$lock_in" "$lock_out" "$lock_err"
         wait "$dump_pid"
