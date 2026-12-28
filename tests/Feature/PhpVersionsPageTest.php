@@ -28,7 +28,7 @@ class PhpVersionsPageTest extends TestCase
 
     public function test_it_lists_available_versions_with_installed_ones_disabled(): void
     {
-        Cache::put('package.php.available', ['8.3', '8.4', '8.5', '8.6']);
+        Cache::put('package.php.available', ['7.4', '8.3', '8.4', '8.5', '8.6']);
 
         $this->actingAs(User::factory()->create());
         $this->fakeService();
@@ -36,6 +36,7 @@ class PhpVersionsPageTest extends TestCase
         Livewire::test(ManagePhpVersions::class)
             ->assertOk()
             ->assertSee('Select a PHP version')
+            ->assertSeeHtml('<option value="7.4">PHP 7.4</option>')
             ->assertSeeHtml('<option value="8.3">PHP 8.3</option>')
             ->assertSeeHtml('<option value="8.4" disabled>PHP 8.4 — Installed</option>')
             ->assertSeeHtml('<option value="8.6">PHP 8.6</option>')
@@ -54,6 +55,25 @@ class PhpVersionsPageTest extends TestCase
 
         $this->assertDatabaseHas('package_updates', [
             'package' => 'php8.6',
+            'status' => 'requested',
+        ]);
+    }
+
+    public function test_it_queues_an_older_php_series_from_the_repository_list(): void
+    {
+        Cache::put('package.php.available', ['7.4', '8.4']);
+
+        $this->actingAs(User::factory()->create());
+        $this->fakeService();
+
+        Livewire::test(ManagePhpVersions::class)
+            ->set('installVersion', '7.4')
+            ->call('queueInstall')
+            ->assertHasNoErrors()
+            ->assertSee('PHP7.4');
+
+        $this->assertDatabaseHas('package_updates', [
+            'package' => 'php7.4',
             'status' => 'requested',
         ]);
     }
@@ -77,7 +97,7 @@ class PhpVersionsPageTest extends TestCase
         $this->fakeService();
 
         Livewire::test(ManagePhpVersions::class)
-            ->set('installVersion', '7.4')
+            ->set('installVersion', 'latest')
             ->call('queueInstall');
 
         Livewire::test(ManagePhpVersions::class)

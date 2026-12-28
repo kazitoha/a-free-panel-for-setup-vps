@@ -141,15 +141,17 @@ class PackageUpdatesTest extends TestCase
 
         $this->assertTrue($this->service()->isAllowedPhpSeries('8.6'));
         $this->assertFalse($this->service()->isAllowedPhpSeries('8.6.1'));
-        $this->assertFalse($this->service()->isAllowedPhpSeries('7.4'));
+        $this->assertTrue($this->service()->isAllowedPhpSeries('7.4'));
         $this->assertSame(['php-install', '8.6'], $this->service()->agentArguments('php8.6'));
+        $this->assertSame(['php-install', '7.4'], $this->service()->agentArguments('php7.4'));
+        $this->assertNull($this->service()->agentArguments('php7.4;id'));
     }
 
     public function test_it_parses_installed_php_versions(): void
     {
-        $versions = $this->service()->parsePhpVersions("8.3\n8.4\nnot-a-version\n8.2\n");
+        $versions = $this->service()->parsePhpVersions("7.4\n8.3\n8.4\nnot-a-version\n8.2\n");
 
-        $this->assertSame(['8.2', '8.3', '8.4'], $versions);
+        $this->assertSame(['7.4', '8.2', '8.3', '8.4'], $versions);
     }
 
     public function test_php_input_is_normalized_to_a_series(): void
@@ -162,10 +164,10 @@ class PackageUpdatesTest extends TestCase
         $this->assertSame('8.6', $service->normalizePhpSeries('php8.6'));
         $this->assertSame('8.6', $service->normalizePhpSeries('8.6.1'));
         $this->assertSame('8.10', $service->normalizePhpSeries('8.10'));
+        $this->assertSame('7.4', $service->normalizePhpSeries('7.4'));
+        $this->assertSame('9.0', $service->normalizePhpSeries('9.0'));
 
         $this->assertNull($service->normalizePhpSeries(''));
-        $this->assertNull($service->normalizePhpSeries('7.4'));
-        $this->assertNull($service->normalizePhpSeries('9.0'));
         $this->assertNull($service->normalizePhpSeries('latest'));
     }
 

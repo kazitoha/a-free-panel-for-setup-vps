@@ -15,7 +15,7 @@
 #     SHA-256 checksum, keep config.inc.php and swap the install directory
 #   - `php-versions`: list installed PHP series (e.g. 8.4)
 #   - `php-available`: list PHP series the apt repositories can install
-#   - `php-install <8.x>`: install a PHP series with common extensions
+#   - `php-install <major.minor>`: install an available PHP series with common extensions
 # Every call is logged to syslog under the "panel-upgrade" tag.
 set -u
 
@@ -24,7 +24,7 @@ PMA_DIR="/var/www/phpmyadmin"
 PMA_VERSION_URL="https://www.phpmyadmin.net/home_page/version.json"
 
 usage() {
-    echo "usage: panel-upgrade refresh | upgrade <package> | system-upgrade | phpmyadmin-check | phpmyadmin <version> | php-versions | php-available | php-install <8.x>" >&2
+    echo "usage: panel-upgrade refresh | upgrade <package> | system-upgrade | phpmyadmin-check | phpmyadmin <version> | php-versions | php-available | php-install <major.minor>" >&2
     exit 2
 }
 
@@ -61,23 +61,20 @@ php_versions() {
 }
 
 # PHP series the configured apt repositories can install right now, even when
-# they are not installed yet (e.g. 8.6 straight after an Ondrej PPA update).
+# they are not installed yet.
 php_available() {
-    apt-cache pkgnames 'php8' 2>/dev/null \
-        | grep -E '^php8\.[0-9]+-fpm$' \
-        | sed -E 's/^php(8\.[0-9]+)-fpm$/\1/' \
+    apt-cache pkgnames 'php' 2>/dev/null \
+        | grep -E '^php[0-9]+\.[0-9]+-fpm$' \
+        | sed -E 's/^php([0-9]+\.[0-9]+)-fpm$/\1/' \
         | sort -V -u
 }
 
 php_install() {
     local version="${1:-}"
-    case "$version" in
-        8.[0-9]|8.[0-9][0-9]) ;;
-        *)
-            echo "invalid PHP version (expected like 8.4 or 8.6)" >&2
-            exit 2
-            ;;
-    esac
+    if ! [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]; then
+        echo "invalid PHP version (expected like 7.4 or 8.6)" >&2
+        exit 2
+    fi
 
     logger -t panel-upgrade "php-install ${version} requested by ${SUDO_USER:-unknown}"
 

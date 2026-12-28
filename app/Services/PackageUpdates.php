@@ -181,7 +181,7 @@ class PackageUpdates
             return $latest === null ? null : ['phpmyadmin', $latest];
         }
 
-        if (preg_match('/^php(8\.(?:[0-9]|[1-9][0-9]))$/', $package, $matches)) {
+        if (preg_match('/^php([0-9]+\.[0-9]+)$/', $package, $matches)) {
             return ['php-install', $matches[1]];
         }
 
@@ -204,7 +204,7 @@ class PackageUpdates
     /**
      * Queue a PHP series install as a package-updates job (runs via CLI).
      *
-     * Returns `queued`, `pending`, `invalid` (not a PHP 8.x series) or
+     * Returns `queued`, `pending`, `invalid` (not a PHP series) or
      * `unavailable` (valid series, but the apt repositories do not carry it).
      */
     public function queuePhpInstall(string $version, string $requestedBy): string
@@ -406,7 +406,7 @@ class PackageUpdates
     }
 
     /**
-     * Installed PHP series (e.g. ["8.3", "8.4"]) reported by the agent.
+     * Installed PHP series (e.g. ["7.4", "8.4"]) reported by the agent.
      * Falls back to scanning /etc/php on the local CLI when the agent is absent.
      *
      * @return list<string>
@@ -438,7 +438,7 @@ class PackageUpdates
     }
 
     /**
-     * Install a PHP series (8.x) with common extensions via the agent.
+     * Install a PHP series with common extensions via the agent.
      *
      * @return array{ok: bool, exit_code: ?int, output: string}
      */
@@ -470,18 +470,18 @@ class PackageUpdates
 
     public function isAllowedPhpSeries(string $version): bool
     {
-        return (bool) preg_match('/^8\.(?:[0-9]|[1-9][0-9])$/', $version);
+        return (bool) preg_match('/^[0-9]+\.[0-9]+$/', $version);
     }
 
     /**
-     * Turn user input like "8.6", "php8.6", "PHP 8.6" or "8.6.1" into the
-     * series "8.6", or null when it is not a PHP 8.x series.
+     * Turn user input like "7.4", "php8.6", "PHP 8.6" or "8.6.1" into the
+     * series "7.4" or "8.6", or null when it is not a PHP series.
      */
     public function normalizePhpSeries(string $version): ?string
     {
         $value = strtolower(trim($version));
 
-        if (preg_match('/^(?:php\s*-?\s*)?(8\.[0-9]{1,2})(?:\.[0-9]+)*$/', $value, $matches)
+        if (preg_match('/^(?:php\s*-?\s*)?([0-9]+\.[0-9]+)(?:\.[0-9]+)*$/', $value, $matches)
             && $this->isAllowedPhpSeries($matches[1])) {
             return $matches[1];
         }

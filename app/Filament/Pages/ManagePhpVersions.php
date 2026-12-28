@@ -236,8 +236,8 @@ class ManagePhpVersions extends Page implements HasTable
 
         if ($version === null) {
             Notification::make()
-                ->title($input === '' ? 'Enter a PHP version' : "Not a PHP 8.x version: {$input}")
-                ->body('Use the series only, for example 8.5 or 8.6.')
+                ->title($input === '' ? 'Enter a PHP version' : "Invalid PHP version: {$input}")
+                ->body('Use the series only, for example 7.4 or 8.6.')
                 ->danger()
                 ->send();
 
@@ -291,12 +291,12 @@ class ManagePhpVersions extends Page implements HasTable
     private function historyItems(): array
     {
         $updates = PackageUpdate::query()
-            ->where('package', 'like', 'php8.%')
-            ->where('package', 'not like', 'php8.%-%')
+            ->where('package', 'like', 'php%.%')
+            ->where('package', 'not like', 'php%.%-%')
             ->latest()
             ->limit(10)
             ->get()
-            ->filter(fn (PackageUpdate $u): bool => (bool) preg_match('/^php8\.\d+$/', $u->package))
+            ->filter(fn (PackageUpdate $u): bool => (bool) preg_match('/^php[0-9]+\.[0-9]+$/', $u->package))
             ->values();
 
         if ($updates->isEmpty()) {

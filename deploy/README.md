@@ -202,17 +202,18 @@ ssh root@103.159.2.229 '
 '
 ```
 
-PHP series installs (`/admin/php-versions`) are normalised first, so `8.6`,
-`PHP 8.6` and `8.6.1` all mean the 8.6 series, and the panel refuses a series
-the apt repositories do not carry yet instead of failing inside apt. The list of
-installable series is cached by `updates:check`, so run it (or "Update all" on
-the updates page) after the repositories gain a new PHP version.
+PHP series installs (`/admin/php-versions`) are normalised first, so `7.4`,
+`PHP 8.6` and `8.6.1` resolve to their major.minor series. The panel lists
+series available from the configured apt repositories and refuses a series those
+repositories do not carry. The list is cached by `updates:check`, so run it (or
+"Update all" on the updates page) after the repositories gain a PHP version.
 
 The agent installs only the extension packages that exist in the repository
 (from PHP 8.5 on, `opcache` ships inside `php-common` instead of its own
 `php8.x-opcache` package) and keeps `/usr/bin/php` pointing at the version it
 was before the install, so cron and composer do not silently move to the new
-series. New series are enabled through `php8.x-fpm` only; no site switches.
+series. Each selected series is enabled through its matching FPM package only;
+no site switches.
 
 ## Install the firewall helper
 

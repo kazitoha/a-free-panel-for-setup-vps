@@ -36,7 +36,7 @@
                         </select>
                     </div>
                     <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
-                        Versions from the apt repositories appear here automatically. Installed versions are disabled.
+                        Versions available from the configured apt repositories appear here automatically. Installed versions are disabled.
                         @if (! $hasInstallableSeries)
                             No new PHP versions are installable right now; the list refreshes with the package index.
                         @endif
