@@ -432,13 +432,13 @@ class ConnectSyncManager
         $password = $plan['replication_password'] ?? null;
 
         if (is_string($user) && preg_match('/^[A-Za-z0-9_]{1,32}$/', $user) === 1
-            && is_string($password) && strlen($password) >= 16) {
+            && is_string($password) && strlen($password) >= 16 && strlen($password) <= 32) {
             return ['replication_user' => $user, 'replication_password' => $password];
         }
 
         $credentials = [
             'replication_user' => 'panel_repl',
-            'replication_password' => bin2hex(random_bytes(24)),
+            'replication_password' => bin2hex(random_bytes(16)),
         ];
 
         $this->updatePlan($peer, $credentials);

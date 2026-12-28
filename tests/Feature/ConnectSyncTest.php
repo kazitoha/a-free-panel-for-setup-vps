@@ -140,6 +140,7 @@ class ConnectSyncTest extends TestCase
         $plan = $peer->sync_plan;
         $this->assertSame('panel_repl', $plan['replication_user']);
         $this->assertNotEmpty($plan['replication_password']);
+        $this->assertLessThanOrEqual(32, strlen($plan['replication_password']));
         $this->assertSame('MASTER-DEVICE-ID-1234', $plan['master_device_id']);
         $this->assertSame('SLAVE-DEVICE-ID-5678', $plan['slave_device_id']);
         $this->assertTrue($plan['master_ready']);
