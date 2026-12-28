@@ -75,7 +75,7 @@
                 </div>
 
                 @if ($activeRun->output)
-                    <pre class="panel-code-block panel-code-block--wrap" style="max-height:220px;overflow:auto">{{ \Illuminate\Support\Str::limit($activeRun->output, 4000) }}</pre>
+                    <pre class="panel-code-block panel-code-block--wrap panel-code-block--scroll">{{ \Illuminate\Support\Str::limit($activeRun->output, 4000) }}</pre>
                 @endif
             @elseif ($latestRun)
                 <div class="panel-notice {{ $latestRun->status === 'failed' ? 'panel-notice--danger' : 'panel-notice--success' }}" role="status">
@@ -100,7 +100,7 @@
                 @if ($latestRun->output)
                     <details>
                         <summary class="panel-link">Show last update log</summary>
-                        <pre class="panel-code-block panel-code-block--wrap" style="max-height:280px;overflow:auto;margin-top:8px">{{ \Illuminate\Support\Str::limit($latestRun->output, 6000) }}</pre>
+                        <pre class="panel-code-block panel-code-block--wrap panel-code-block--scroll">{{ \Illuminate\Support\Str::limit($latestRun->output, 6000) }}</pre>
                     </details>
                 @endif
             @endif

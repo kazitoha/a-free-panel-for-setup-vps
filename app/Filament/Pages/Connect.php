@@ -32,7 +32,7 @@ class Connect extends Page
 
     protected static ?string $slug = 'connect';
 
-    protected static ?int $navigationSort = 8;
+    protected static ?int $navigationSort = 5;
 
     protected string $view = 'filament.pages.connect';
 

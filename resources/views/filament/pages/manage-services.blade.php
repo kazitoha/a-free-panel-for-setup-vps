@@ -6,8 +6,8 @@
     @endphp
 
     <div class="panel-stack">
-        <div class="panel-row panel-row--between">
-            <div>
+        <div class="panel-page-intro">
+            <div class="panel-page-intro-text">
                 <h2 class="panel-title">Service control</h2>
                 <p class="panel-subtle">
                     Reload/restart requests are queued and executed by the CLI scheduler through the restricted

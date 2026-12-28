@@ -6,8 +6,8 @@
     @endphp
 
     <div class="panel-stack">
-        <div class="panel-row panel-row--between">
-            <div>
+        <div class="panel-page-intro">
+            <div class="panel-page-intro-text">
                 <h2 class="panel-title">Host schedules (read-only)</h2>
                 <p class="panel-subtle">
                     System cron files, crontabs and systemd timers. Refreshed every 10 minutes by the

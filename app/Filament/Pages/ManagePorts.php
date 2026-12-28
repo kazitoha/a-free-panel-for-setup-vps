@@ -36,7 +36,7 @@ class ManagePorts extends Page implements HasTable
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedGlobeAlt;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Server';
+    protected static string|UnitEnum|null $navigationGroup = 'Security';
 
     protected static ?string $navigationLabel = 'Firewall';
 
@@ -44,7 +44,7 @@ class ManagePorts extends Page implements HasTable
 
     protected static ?string $slug = 'ports';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.manage-ports';
 

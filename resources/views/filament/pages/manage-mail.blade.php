@@ -41,14 +41,14 @@
                             <span class="panel-label">Mail hostname</span>
                             <input type="text" wire:model="mailHostname" class="panel-input" placeholder="mail.example.com" autocomplete="off">
                             @error('mailHostname')
-                                <span class="panel-subtle" style="color: var(--color-danger, #dc2626);">{{ $message }}</span>
+                                <span class="panel-field-error">{{ $message }}</span>
                             @enderror
                         </label>
                         <label class="panel-field">
                             <span class="panel-label">Mail domain</span>
                             <input type="text" wire:model="mailDomain" class="panel-input" placeholder="example.com" autocomplete="off">
                             @error('mailDomain')
-                                <span class="panel-subtle" style="color: var(--color-danger, #dc2626);">{{ $message }}</span>
+                                <span class="panel-field-error">{{ $message }}</span>
                             @enderror
                         </label>
                         <div class="panel-actions">
@@ -70,8 +70,8 @@
                 </p>
             </div>
         @else
-            <div class="panel-row panel-row--between">
-                <div>
+            <div class="panel-page-intro">
+                <div class="panel-page-intro-text">
                     <h2 class="panel-title">Domains, mailboxes &amp; aliases</h2>
                     <p class="panel-subtle">Managed through the Mailu REST API. Every change is recorded in the activity log.</p>
                 </div>

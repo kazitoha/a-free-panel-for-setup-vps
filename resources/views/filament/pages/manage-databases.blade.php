@@ -36,8 +36,8 @@
             </div>
         @endif
 
-        <div class="panel-row panel-row--between">
-            <div>
+        <div class="panel-page-intro">
+            <div class="panel-page-intro-text">
                 <h2 class="panel-title">Databases &amp; users</h2>
                 <p class="panel-subtle">Host: <code>127.0.0.1</code> · Panel database and system databases are protected.</p>
             </div>
@@ -139,7 +139,7 @@
                         @endforeach
                     </select>
                 </label>
-                <div class="panel-actions" style="align-items: end;">
+                <div class="panel-actions panel-actions--end">
                     <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Grant</button>
                 </div>
             </form>
@@ -362,7 +362,7 @@
                 @endif
 
                 @if ($explainSql !== null)
-                    <div class="panel-stack--tight" style="margin-top:12px">
+                    <div class="panel-stack--tight">
                         <div class="panel-row panel-row--between">
                             <p class="panel-label">EXPLAIN</p>
                             <button type="button" wire:click="closeExplain" class="btn btn-secondary btn--small">Close</button>

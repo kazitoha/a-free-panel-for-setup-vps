@@ -41,6 +41,19 @@
     justify-content: space-between;
 }
 
+.panel-page-intro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.panel-page-intro-text {
+    flex: 1 1 16rem;
+    min-width: 0;
+}
+
 .panel-line {
     display: flex;
     align-items: center;
@@ -54,6 +67,10 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+}
+
+.panel-actions--end {
+    align-items: flex-end;
 }
 
 /* Surfaces -------------------------------------------------------------- */
@@ -73,9 +90,21 @@
 }
 
 .panel-card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
     padding: 12px 16px;
     background-color: var(--panel-surface-header);
     border-bottom: 1px solid var(--panel-border);
+}
+
+.panel-empty {
+    padding: 24px 16px;
+    font-size: 13px;
+    color: var(--panel-muted);
+    text-align: center;
 }
 
 /* Typography ------------------------------------------------------------ */
@@ -135,6 +164,12 @@
 
 .panel-text-danger {
     font-size: 13px;
+    color: var(--panel-danger-text);
+}
+
+.panel-field-error {
+    font-size: 12px;
+    line-height: 1.4;
     color: var(--panel-danger-text);
 }
 
@@ -219,12 +254,14 @@
     font-weight: 500;
     line-height: 1.4;
     color: var(--panel-text-soft);
+    text-decoration: none;
+    white-space: nowrap;
     cursor: pointer;
     user-select: none;
     background-color: var(--panel-surface);
     border: 1px solid var(--panel-border-strong);
     border-radius: var(--panel-radius-sm);
-    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .btn:hover {
@@ -256,12 +293,14 @@
     color: #ffffff;
     background-color: var(--panel-green);
     border-color: var(--panel-green);
+    box-shadow: 0 1px 2px rgba(32, 165, 58, 0.22);
 }
 
 .btn-primary:hover {
     color: #ffffff;
     background-color: var(--panel-green-dark);
     border-color: var(--panel-green-dark);
+    box-shadow: 0 2px 5px rgba(32, 165, 58, 0.25);
 }
 
 .btn-secondary {
@@ -307,6 +346,7 @@
 
 .panel-input {
     width: 100%;
+    min-height: 34px;
     padding: 7px 10px;
     font-size: 13px;
     line-height: 1.45;
@@ -315,6 +355,15 @@
     border: 1px solid var(--panel-border-strong);
     border-radius: var(--panel-radius-sm);
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+select.panel-input {
+    cursor: pointer;
+}
+
+.panel-input:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
 }
 
 .panel-input::placeholder {
@@ -349,6 +398,21 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+}
+
+.panel-inline-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.panel-inline-fields .panel-field {
+    min-width: 10rem;
+}
+
+.panel-inline-fields .panel-field--host {
+    min-width: 13rem;
 }
 
 @media (min-width: 640px) {
@@ -520,6 +584,7 @@
     font-size: 13px;
     font-weight: 500;
     color: var(--panel-tab);
+    white-space: nowrap;
     cursor: pointer;
     background-color: transparent;
     border: 0;
@@ -719,6 +784,11 @@
 .panel-code-block--wrap {
     white-space: pre-wrap;
     word-break: break-all;
+}
+
+.panel-code-block--scroll {
+    max-height: 16rem;
+    overflow: auto;
 }
 
 /* File manager ---------------------------------------------------------- */
@@ -2048,6 +2118,48 @@
 
 .fm-codemirror .cm-scroller {
     overflow: auto;
+}
+
+/* Responsive polish ----------------------------------------------------- */
+@media (max-width: 639px) {
+    .panel-stack {
+        gap: 12px;
+    }
+
+    .panel-card--padded {
+        padding: 14px;
+    }
+
+    .panel-row--between,
+    .panel-page-intro {
+        align-items: flex-start;
+    }
+
+    .panel-table th,
+    .panel-table td {
+        padding-inline: 10px;
+    }
+
+    .panel-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .panel-tabs::-webkit-scrollbar {
+        display: none;
+    }
+
+    .panel-inline-fields,
+    .panel-inline-fields .panel-field,
+    .panel-inline-fields .panel-field--host {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .btn {
+        padding: 8px 12px;
+    }
 }
 
 /* Modal editor overrides ------------------------------------------------ */

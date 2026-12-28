@@ -15,7 +15,7 @@ class ManageCache extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCommandLine;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Server';
+    protected static string|UnitEnum|null $navigationGroup = 'Maintenance';
 
     protected static ?string $navigationLabel = 'Cache';
 
@@ -23,7 +23,7 @@ class ManageCache extends Page
 
     protected static ?string $slug = 'cache';
 
-    protected static ?int $navigationSort = 7;
+    protected static ?int $navigationSort = 5;
 
     protected string $view = 'filament.pages.manage-cache';
 

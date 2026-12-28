@@ -12,7 +12,7 @@ class SystemSchedules extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClock;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Server';
+    protected static string|UnitEnum|null $navigationGroup = 'Maintenance';
 
     protected static ?string $navigationLabel = 'System schedules';
 
@@ -20,7 +20,7 @@ class SystemSchedules extends Page
 
     protected static ?string $slug = 'system-schedules';
 
-    protected static ?int $navigationSort = 6;
+    protected static ?int $navigationSort = 4;
 
     protected string $view = 'filament.pages.system-schedules';
 

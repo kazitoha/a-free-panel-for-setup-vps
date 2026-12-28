@@ -10,8 +10,8 @@
             </div>
         @endif
 
-        <div class="panel-row panel-row--between">
-            <div>
+        <div class="panel-page-intro">
+            <div class="panel-page-intro-text">
                 <h2 class="panel-title">Server setup</h2>
                 <p class="panel-subtle">
                     Status of the components this panel can use. Missing components can be installed without SSH;
@@ -41,7 +41,7 @@
                             <tr wire:key="setup-{{ $row['component'] }}">
                                 <td>
                                     <span class="panel-value">{{ $row['label'] }}</span>
-                                    <p class="panel-subtle" style="margin: 0.25rem 0 0;">{{ $row['description'] }}</p>
+                                    <p class="panel-subtle">{{ $row['description'] }}</p>
                                 </td>
                                 <td>
                                     @if ($row['installed'])
@@ -59,27 +59,25 @@
                                 <td>
                                     @if ($row['installable'] && ! $row['installed'] && ! $row['pending'])
                                         @if ($row['component'] === 'mailu')
-                                            <div class="panel-row" style="gap: 0.5rem; flex-wrap: wrap; align-items: flex-end;">
-                                                <label style="display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem;">
-                                                    Mail hostname
+                                            <div class="panel-inline-fields">
+                                                <label class="panel-field panel-field--host">
+                                                    <span class="panel-label">Mail hostname</span>
                                                     <input
                                                         type="text"
                                                         wire:model="mailHostname"
                                                         placeholder="mail.example.com"
                                                         autocomplete="off"
-                                                        style="min-width: 13rem;"
-                                                        class="fi-input block rounded-lg border-none bg-white px-2 py-1 text-sm text-gray-950 shadow-sm ring-1 ring-gray-950/10 dark:bg-white/5 dark:text-white dark:ring-white/20"
+                                                        class="panel-input"
                                                     />
                                                 </label>
-                                                <label style="display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem;">
-                                                    Mail domain
+                                                <label class="panel-field">
+                                                    <span class="panel-label">Mail domain</span>
                                                     <input
                                                         type="text"
                                                         wire:model="mailDomain"
                                                         placeholder="example.com"
                                                         autocomplete="off"
-                                                        style="min-width: 10rem;"
-                                                        class="fi-input block rounded-lg border-none bg-white px-2 py-1 text-sm text-gray-950 shadow-sm ring-1 ring-gray-950/10 dark:bg-white/5 dark:text-white dark:ring-white/20"
+                                                        class="panel-input"
                                                     />
                                                 </label>
                                                 <button
@@ -92,7 +90,10 @@
                                                 </button>
                                             </div>
                                             @error('mailHostname')
-                                                <p class="panel-subtle" style="color: var(--color-danger, #dc2626);">{{ $message }}</p>
+                                                <p class="panel-field-error">{{ $message }}</p>
+                                            @enderror
+                                            @error('mailDomain')
+                                                <p class="panel-field-error">{{ $message }}</p>
                                             @enderror
                                         @else
                                             <button
@@ -149,7 +150,7 @@
                                     @if (filled($job->output))
                                         <details>
                                             <summary class="panel-subtle">View output</summary>
-                                            <pre class="panel-mono" style="white-space: pre-wrap; max-height: 18rem; overflow: auto; margin-top: 0.5rem;">{{ $job->output }}</pre>
+                                            <pre class="panel-code-block panel-code-block--wrap panel-code-block--scroll">{{ $job->output }}</pre>
                                         </details>
                                     @else
                                         <span class="panel-subtle">—</span>
