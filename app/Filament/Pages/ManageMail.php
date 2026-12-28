@@ -2,8 +2,10 @@
 
 namespace App\Filament\Pages;
 
+use App\Models\ComponentInstall;
 use App\Services\ActivityLogger;
 use App\Services\MailuClient;
+use App\Services\ServerSetup;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -33,6 +35,10 @@ class ManageMail extends Page
 
     public string $newDomain = '';
 
+    public string $mailHostname = '';
+
+    public string $mailDomain = '';
+
     /**
      * @var array{local: string, name: string, password: string, quota_mb: int|string}
      */
@@ -60,8 +66,11 @@ class ManageMail extends Page
         return auth()->user()?->isAdmin() ?? false;
     }
 
-    public function mount(MailuClient $mailu): void
+    public function mount(MailuClient $mailu, ServerSetup $setup): void
     {
+        $this->mailHostname = $setup->defaultMailHostname();
+        $this->mailDomain = $this->defaultMailDomain($this->mailHostname);
+
         if (! $mailu->configured()) {
             return;
         }
@@ -76,6 +85,56 @@ class ManageMail extends Page
     public function configured(): bool
     {
         return app(MailuClient::class)->configured();
+    }
+
+    public function pendingMailuInstall(): ?ComponentInstall
+    {
+        return ComponentInstall::query()
+            ->where('component', 'mailu')
+            ->whereIn('status', [ComponentInstall::STATUS_REQUESTED, ComponentInstall::STATUS_RUNNING])
+            ->latest('id')
+            ->first();
+    }
+
+    public function installMailu(ServerSetup $setup): void
+    {
+        abort_unless(auth()->user()?->isAdmin() ?? false, 403);
+
+        $this->validate([
+            'mailHostname' => ['required', 'string', 'max:253'],
+            'mailDomain' => ['nullable', 'string', 'max:253'],
+        ]);
+
+        if (! $setup->agentAvailable()) {
+            Notification::make()
+                ->title('Component installer helper is missing')
+                ->body('Run deploy/install.sh once on the server to install /usr/local/bin/panel-setup, then try again.')
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        try {
+            $setup->request('mailu', (string) (auth()->user()?->email ?? 'panel'), [
+                'mail_hostname' => $this->mailHostname,
+                'mail_domain' => $this->mailDomain,
+            ]);
+        } catch (Throwable $exception) {
+            Notification::make()
+                ->title('Could not queue Mailu')
+                ->body($exception->getMessage())
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title('Mailu install queued')
+            ->body('Point the mail hostname, MX and SPF/DKIM/DMARC records at this server. The scheduler starts the install within a minute.')
+            ->success()
+            ->send();
     }
 
     public function webUrl(): string
@@ -350,5 +409,16 @@ class ManageMail extends Page
         }
 
         return $local;
+    }
+
+    private function defaultMailDomain(string $hostname): string
+    {
+        $host = strtolower(trim($hostname));
+
+        if (str_starts_with($host, 'mail.')) {
+            return substr($host, 5);
+        }
+
+        return $host;
     }
 }

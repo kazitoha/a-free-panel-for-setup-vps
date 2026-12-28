@@ -18,6 +18,48 @@
 
     <div class="panel-stack">
         @if (! $configured)
+            @php $pendingMailu = $this->pendingMailuInstall(); @endphp
+            <section class="panel-card panel-card--padded panel-stack--tight" @if ($pendingMailu) wire:poll.10s @endif>
+                <div class="panel-row panel-row--between">
+                    <div>
+                        <h2 class="panel-title">Mail system</h2>
+                        <p class="panel-subtle">Install Mailu on this server: webmail, admin UI, SMTP/IMAP services and a Caddy site for the mail hostname.</p>
+                    </div>
+                    @if ($pendingMailu)
+                        <span class="panel-badge panel-badge--warn">{{ $pendingMailu->status === 'running' ? 'Installing…' : 'Queued' }}</span>
+                    @endif
+                </div>
+
+                @if ($pendingMailu)
+                    <p class="panel-subtle">
+                        Mailu installation is {{ $pendingMailu->status === 'running' ? 'running' : 'queued' }}. The scheduler runs it within a minute;
+                        progress is shown on the <a href="{{ \App\Filament\Pages\Setup::getUrl() }}" wire:navigate class="panel-link">Setup page</a>.
+                    </p>
+                @else
+                    <form wire:submit="installMailu" class="panel-form-grid">
+                        <label class="panel-field">
+                            <span class="panel-label">Mail hostname</span>
+                            <input type="text" wire:model="mailHostname" class="panel-input" placeholder="mail.example.com" autocomplete="off">
+                            @error('mailHostname')
+                                <span class="panel-subtle" style="color: var(--color-danger, #dc2626);">{{ $message }}</span>
+                            @enderror
+                        </label>
+                        <label class="panel-field">
+                            <span class="panel-label">Mail domain</span>
+                            <input type="text" wire:model="mailDomain" class="panel-input" placeholder="example.com" autocomplete="off">
+                            @error('mailDomain')
+                                <span class="panel-subtle" style="color: var(--color-danger, #dc2626);">{{ $message }}</span>
+                            @enderror
+                        </label>
+                        <div class="panel-actions">
+                            <button type="submit" wire:loading.attr="disabled" wire:confirm="Install the Mailu mail system now? This runs in the background and may take a few minutes." class="btn btn-primary">
+                                Install mail system
+                            </button>
+                        </div>
+                    </form>
+                @endif
+            </section>
+
             <div class="panel-notice panel-notice--warning">
                 <p class="panel-notice-title">Mailu API is not configured</p>
                 <p>

@@ -3,7 +3,11 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\ManageMail;
+use App\Models\ComponentInstall;
 use App\Models\User;
+use App\Services\ActivityLogger;
+use App\Services\ServerSetup;
+use App\Services\SetupAgent;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -64,14 +68,93 @@ class MailManagementTest extends TestCase
         ]);
     }
 
-    public function test_page_shows_setup_notice_when_not_configured(): void
+    private function fakeSetup(bool $agentAvailable = true): void
     {
-        config(['panel.mailu_api_url' => '', 'panel.mailu_api_token' => '']);
+        $this->app->instance(ServerSetup::class, new class(app(SetupAgent::class), app(ActivityLogger::class), $agentAvailable) extends ServerSetup
+        {
+            public function __construct(
+                SetupAgent $agent,
+                ActivityLogger $activity,
+                private bool $agentAvailable,
+            ) {
+                parent::__construct($agent, $activity);
+            }
+
+            public function isInstalled(string $component): bool
+            {
+                return false;
+            }
+
+            public function agentAvailable(): bool
+            {
+                return $this->agentAvailable;
+            }
+        });
+    }
+
+    public function test_page_shows_setup_notice_and_install_button_when_not_configured(): void
+    {
+        config([
+            'app.url' => 'https://panel.example.test',
+            'panel.mailu_api_url' => '',
+            'panel.mailu_api_token' => '',
+        ]);
+        $this->fakeSetup();
 
         $this->actingAs(User::factory()->create());
 
         Livewire::test(ManageMail::class)
-            ->assertSee('Mailu API is not configured');
+            ->assertSee('Mailu API is not configured')
+            ->assertSee('Install mail system')
+            ->assertSet('mailHostname', 'mail.example.test')
+            ->assertSet('mailDomain', 'example.test');
+    }
+
+    public function test_install_mail_system_button_queues_a_mailu_install(): void
+    {
+        config([
+            'panel.mailu_api_url' => '',
+            'panel.mailu_api_token' => '',
+        ]);
+        $this->fakeSetup();
+
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(ManageMail::class)
+            ->set('mailHostname', 'Mail.Example.com')
+            ->set('mailDomain', 'Example.com')
+            ->call('installMailu')
+            ->assertHasNoErrors()
+            ->assertNotified('Mailu install queued');
+
+        $row = ComponentInstall::query()->sole();
+        $this->assertSame('mailu', $row->component);
+        $this->assertSame(ComponentInstall::STATUS_REQUESTED, $row->status);
+        $this->assertSame([
+            'mail_hostname' => 'mail.example.com',
+            'mail_domain' => 'example.com',
+        ], $row->options);
+    }
+
+    public function test_pending_mailu_install_replaces_the_install_button(): void
+    {
+        config([
+            'panel.mailu_api_url' => '',
+            'panel.mailu_api_token' => '',
+        ]);
+        $this->fakeSetup();
+
+        ComponentInstall::query()->create([
+            'component' => 'mailu',
+            'status' => ComponentInstall::STATUS_RUNNING,
+            'requested_by' => 'admin@example.com',
+        ]);
+
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(ManageMail::class)
+            ->assertSee('Installing…')
+            ->assertDontSee('Install mail system');
     }
 
     public function test_page_lists_domains_mailboxes_aliases_and_dns_records(): void
