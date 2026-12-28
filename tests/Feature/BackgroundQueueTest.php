@@ -100,6 +100,19 @@ class BackgroundQueueTest extends TestCase
         $this->assertNull($snapshot['running'][0]['percent']);
     }
 
+    public function test_it_labels_php_uninstall_jobs(): void
+    {
+        PackageUpdate::query()->create([
+            'package' => 'php-uninstall-7.4',
+            'requested_by' => 'admin@example.com',
+            'status' => 'requested',
+        ]);
+
+        $snapshot = app(BackgroundQueue::class)->snapshot();
+
+        $this->assertSame('PHP 7.4 uninstall', $snapshot['queued'][0]['label']);
+    }
+
     public function test_it_collects_every_queue_table(): void
     {
         GoogleDriveBackup::query()->create([

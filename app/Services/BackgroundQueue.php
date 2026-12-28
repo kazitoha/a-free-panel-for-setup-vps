@@ -169,7 +169,8 @@ class BackgroundQueue
         return match (true) {
             $package === PackageUpdates::SYSTEM_PACKAGE => 'System upgrade (apt)',
             $package === 'phpmyadmin' => 'phpMyAdmin update',
-            (bool) preg_match('/^php(8\.[0-9]+)$/', $package, $matches) => 'PHP '.$matches[1].' install',
+            (bool) preg_match('/^php([0-9]+\.[0-9]+)$/', $package, $matches) => 'PHP '.$matches[1].' install',
+            (bool) preg_match('/^php-uninstall-([0-9]+\.[0-9]+)$/', $package, $matches) => 'PHP '.$matches[1].' uninstall',
             default => 'Package upgrade · '.$package,
         };
     }

@@ -16,6 +16,7 @@
 #   - `php-versions`: list installed PHP series (e.g. 8.4)
 #   - `php-available`: list PHP series the apt repositories can install
 #   - `php-install <major.minor>`: install an available PHP series with common extensions
+#   - `php-uninstall <major.minor>`: purge packages for an unused PHP series
 # Every call is logged to syslog under the "panel-upgrade" tag.
 set -u
 
@@ -24,7 +25,7 @@ PMA_DIR="/var/www/phpmyadmin"
 PMA_VERSION_URL="https://www.phpmyadmin.net/home_page/version.json"
 
 usage() {
-    echo "usage: panel-upgrade refresh | upgrade <package> | system-upgrade | phpmyadmin-check | phpmyadmin <version> | php-versions | php-available | php-install <major.minor>" >&2
+    echo "usage: panel-upgrade refresh | upgrade <package> | system-upgrade | phpmyadmin-check | phpmyadmin <version> | php-versions | php-available | php-install <major.minor> | php-uninstall <major.minor>" >&2
     exit 2
 }
 
@@ -130,6 +131,49 @@ php_install() {
     fi
 
     echo "PHP ${version} installed"
+}
+
+php_uninstall() {
+    local version="${1:-}"
+    if ! [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]; then
+        echo "invalid PHP version (expected like 7.4 or 8.6)" >&2
+        exit 2
+    fi
+
+    local current_php
+    current_php="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;' 2>/dev/null)" || {
+        echo "could not determine the system PHP version" >&2
+        exit 3
+    }
+
+    if [ "$version" = "$current_php" ]; then
+        echo "cannot uninstall PHP ${version}: it is the system PHP version" >&2
+        exit 3
+    fi
+
+    local status package
+    local packages=()
+    while IFS=' ' read -r status package; do
+        [ "$status" = "installed" ] || continue
+        case "$package" in
+            "php${version}"|"php${version}-"*|"libapache2-mod-php${version}"|"libphp${version}-"*)
+                packages+=("$package")
+                ;;
+        esac
+    done < <(dpkg-query -W -f='${db:Status-Status} ${Package}\n' 2>/dev/null || true)
+
+    if [ "${#packages[@]}" -eq 0 ]; then
+        echo "no installed PHP ${version} packages were found" >&2
+        exit 3
+    fi
+
+    logger -t panel-upgrade "php-uninstall ${version} requested by ${SUDO_USER:-unknown}"
+    if ! DEBIAN_FRONTEND=noninteractive apt-get purge -y "${packages[@]}"; then
+        echo "failed to purge PHP ${version} packages" >&2
+        exit 4
+    fi
+
+    echo "PHP ${version} packages purged"
 }
 
 pma_update() {
@@ -294,6 +338,9 @@ case "${1:-}" in
         ;;
     php-install)
         php_install "${2:-}"
+        ;;
+    php-uninstall)
+        php_uninstall "${2:-}"
         ;;
     *)
         usage

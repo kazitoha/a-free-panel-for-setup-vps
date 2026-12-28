@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\ManagePhpVersions;
+use App\Models\Domain;
 use App\Models\PackageUpdate;
 use App\Models\User;
 use App\Services\PackageUpdates;
@@ -123,6 +124,110 @@ class PhpVersionsPageTest extends TestCase
         ]);
     }
 
+    public function test_it_queues_an_unused_non_current_php_series_for_uninstall(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->fakeServiceWithUninstallVersions();
+
+        Livewire::test(ManagePhpVersions::class)
+            ->assertOk()
+            ->assertSee('Uninstall')
+            ->call('uninstallSeries', '7.4')
+            ->assertNotified('PHP 7.4 uninstall queued');
+
+        $this->assertDatabaseHas('package_updates', [
+            'package' => 'php-uninstall-7.4',
+            'status' => 'requested',
+        ]);
+        $this->assertDatabaseHas('activity_logs', [
+            'event' => 'php.uninstall',
+            'description' => 'Queued the uninstall of PHP 7.4',
+        ]);
+    }
+
+    public function test_it_refuses_to_uninstall_the_current_php_series(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->fakeServiceWithUninstallVersions();
+
+        Livewire::test(ManagePhpVersions::class)
+            ->call('uninstallSeries', '8.4')
+            ->assertNotified('Cannot uninstall PHP 8.4');
+
+        $this->assertDatabaseMissing('package_updates', [
+            'package' => 'php-uninstall-8.4',
+        ]);
+    }
+
+    public function test_it_refuses_to_uninstall_a_series_used_by_an_inactive_domain(): void
+    {
+        Domain::factory()->inactive()->create([
+            'type' => Domain::TYPE_PHP,
+            'php_version' => '7.4',
+        ]);
+
+        $this->actingAs(User::factory()->create());
+        $this->fakeServiceWithUninstallVersions();
+
+        Livewire::test(ManagePhpVersions::class)
+            ->call('uninstallSeries', '7.4')
+            ->assertNotified('Cannot uninstall PHP 7.4');
+
+        $this->assertDatabaseMissing('package_updates', [
+            'package' => 'php-uninstall-7.4',
+        ]);
+    }
+
+    public function test_the_package_worker_rechecks_domain_usage_before_uninstalling(): void
+    {
+        Domain::factory()->create([
+            'php_version' => '7.4',
+        ]);
+
+        $this->fakeServiceWithUninstallVersions();
+
+        $result = app(PackageUpdates::class)->upgrade('php-uninstall-7.4');
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('configured to use it', $result['output']);
+    }
+
+    public function test_it_shows_php_uninstall_jobs_in_history(): void
+    {
+        PackageUpdate::query()->create([
+            'package' => 'php-uninstall-7.4',
+            'requested_by' => 'admin@example.com',
+            'status' => 'success',
+            'exit_code' => 0,
+        ]);
+
+        $this->actingAs(User::factory()->create());
+        $this->fakeServiceWithUninstallVersions();
+
+        Livewire::test(ManagePhpVersions::class)
+            ->assertOk()
+            ->assertSee('Recent PHP jobs')
+            ->assertSee('PHP 7.4 — uninstalled');
+    }
+
+    public function test_it_refuses_to_uninstall_while_a_php_package_operation_is_pending(): void
+    {
+        PackageUpdate::query()->create([
+            'package' => 'php7.4-fpm',
+            'requested_by' => 'admin@example.com',
+            'status' => 'requested',
+        ]);
+
+        $this->actingAs(User::factory()->create());
+        $this->fakeServiceWithUninstallVersions();
+
+        Livewire::test(ManagePhpVersions::class)
+            ->call('uninstallSeries', '7.4')
+            ->assertNotified('PHP 7.4 already has a queued package operation');
+
+        $this->assertSame(1, PackageUpdate::query()->count());
+    }
+
     public function test_it_refuses_a_series_the_repositories_do_not_carry(): void
     {
         Cache::put('package.php.available', ['8.1', '8.2', '8.3', '8.4', '8.5', '8.6']);
@@ -155,6 +260,32 @@ class PhpVersionsPageTest extends TestCase
             public function phpVersions(): array
             {
                 return ['8.4'];
+            }
+        });
+    }
+
+    private function fakeServiceWithUninstallVersions(): void
+    {
+        $this->instance(PackageUpdates::class, new class extends PackageUpdates
+        {
+            public function canRunCommands(): bool
+            {
+                return false;
+            }
+
+            public function agentAvailable(): bool
+            {
+                return true;
+            }
+
+            public function phpVersions(): array
+            {
+                return ['7.4', '8.4'];
+            }
+
+            public function currentPhpSeries(): ?string
+            {
+                return '8.4';
             }
         });
     }

@@ -198,6 +198,7 @@ ssh root@103.159.2.229 '
     panel-upgrade phpmyadmin-check                 # installed + latest version
     panel-upgrade php-versions                     # installed PHP series
     panel-upgrade php-available                    # series apt can still install
+    panel-upgrade php-uninstall 7.4                # purge packages for an unused series
     sudo -u www-data sudo -n /usr/local/bin/panel-upgrade phpmyadmin-check
     sudo -u www-data sudo -n /usr/local/bin/panel-upgrade upgrade nginx   # → denied
 '
@@ -208,6 +209,11 @@ PHP series installs (`/admin/php-versions`) are normalised first, so `7.4`,
 series available from the configured apt repositories and refuses a series those
 repositories do not carry. The list is cached by `updates:check`, so run it (or
 "Update all" on the updates page) after the repositories gain a PHP version.
+
+The panel also offers an uninstall action for non-current PHP series. It refuses
+to remove a series used by a Laravel/PHP domain or another queued PHP package
+operation, and the helper independently refuses the system PHP series. It purges
+only packages matching that exact series; it does not run `apt autoremove`.
 
 The agent installs only the extension packages that exist in the repository
 (from PHP 8.5 on, `opcache` ships inside `php-common` instead of its own

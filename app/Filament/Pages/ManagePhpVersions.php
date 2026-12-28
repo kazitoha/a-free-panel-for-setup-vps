@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Models\Domain;
 use App\Models\PackageUpdate;
 use App\Services\ActivityLogger;
 use App\Services\PackageUpdates;
@@ -94,8 +95,28 @@ class ManagePhpVersions extends Page implements HasTable
                         .implode(', ', array_column($record['updates'], 'name'))
                         .'. The scheduler runs them through the restricted agent within a minute, and php-fpm reloads when it is done. Sites keep the same PHP series.')
                     ->visible(fn (array $record): bool => $record['updates'] !== [] && $this->agentAvailable())
-                    ->disabled(fn (array $record): bool => $record['pending'] > 0)
+                    ->disabled(fn (array $record): bool => $record['pending'] > 0 || $record['uninstall_pending'])
+                    ->tooltip(fn (array $record): ?string => $record['uninstall_pending']
+                        ? 'This PHP uninstall is already queued.'
+                        : ($record['pending'] > 0 ? 'These PHP updates are already queued.' : null))
                     ->action(fn (array $record) => $this->updateSeries($record['version'])),
+                Action::make('uninstallSeries')
+                    ->label('Uninstall')
+                    ->icon(Heroicon::OutlinedTrash)
+                    ->color('danger')
+                    ->button()
+                    ->requiresConfirmation()
+                    ->modalHeading(fn (array $record): string => "Uninstall PHP {$record['version']}?")
+                    ->modalDescription(fn (array $record): string => "This permanently removes PHP {$record['version']} and its package configuration. Switch or remove any manually configured sites using this version first.")
+                    ->visible(fn (array $record): bool => ! $record['current'] && $this->agentAvailable())
+                    ->disabled(fn (array $record): bool => $record['in_use'] || $record['pending'] > 0 || $record['uninstall_pending'])
+                    ->tooltip(fn (array $record): ?string => match (true) {
+                        $record['in_use'] => 'A Laravel or PHP domain is configured to use this version.',
+                        $record['pending'] > 0 => 'Wait for the queued PHP updates to finish.',
+                        $record['uninstall_pending'] => 'This PHP uninstall is already queued.',
+                        default => null,
+                    })
+                    ->action(fn (array $record) => $this->uninstallSeries($record['version'])),
             ])
             ->paginated(false)
             ->emptyStateHeading('No PHP versions detected')
@@ -104,15 +125,21 @@ class ManagePhpVersions extends Page implements HasTable
     }
 
     /**
-     * @return list<array{version: string, current: bool, updates: list<array<string, string>>, pending: int}>
+     * @return list<array{version: string, current: bool, updates: list<array<string, string>>, pending: int, in_use: bool, uninstall_pending: bool}>
      */
     public function records(): array
     {
         $service = app(PackageUpdates::class);
         $current = $service->currentPhpSeries();
         $pending = $this->queuedPackages();
+        $inUse = Domain::query()
+            ->whereIn('type', [Domain::TYPE_LARAVEL, Domain::TYPE_PHP])
+            ->whereNotNull('php_version')
+            ->distinct()
+            ->pluck('php_version')
+            ->all();
 
-        return array_map(function (string $version) use ($service, $current, $pending): array {
+        return array_map(function (string $version) use ($service, $current, $pending, $inUse): array {
             $updates = $service->phpSeriesUpdates($version);
 
             return [
@@ -120,6 +147,8 @@ class ManagePhpVersions extends Page implements HasTable
                 'current' => $version === $current,
                 'updates' => $updates,
                 'pending' => count(array_intersect(array_column($updates, 'name'), $pending)),
+                'in_use' => in_array($version, $inUse, true),
+                'uninstall_pending' => in_array('php-uninstall-'.$version, $pending, true),
             ];
         }, $service->phpVersions());
     }
@@ -153,7 +182,7 @@ class ManagePhpVersions extends Page implements HasTable
         if ($result['queued'] === 0) {
             Notification::make()
                 ->title("No new PHP {$version} upgrades to queue")
-                ->body('The listed packages are already queued or running. Check the background jobs menu for progress.')
+                ->body('A PHP package operation is already queued or running, or every listed patch package is already in progress. Check the background jobs menu for progress.')
                 ->warning()
                 ->send();
 
@@ -219,8 +248,8 @@ class ManagePhpVersions extends Page implements HasTable
                     ->schema([
                         EmbeddedTable::make(),
                     ]),
-                Section::make('Recent PHP install jobs')
-                    ->description('Installs are queued and run by the server scheduler (updates:run) within a minute.')
+                Section::make('Recent PHP jobs')
+                    ->description('PHP installs and uninstalls are queued and run by the server scheduler within a minute.')
                     ->schema([
                         UnorderedList::make($this->historyItems())
                             ->columns(1),
@@ -285,28 +314,86 @@ class ManagePhpVersions extends Page implements HasTable
         }
     }
 
+    public function uninstallSeries(string $version): void
+    {
+        $result = app(PackageUpdates::class)->queuePhpUninstall(
+            $version,
+            auth()->user()?->email ?? 'unknown',
+        );
+
+        match ($result) {
+            'queued' => Notification::make()
+                ->title("PHP {$version} uninstall queued")
+                ->body('The scheduler will remove the PHP packages within a minute. Package configuration is purged.')
+                ->success()
+                ->send(),
+            'pending' => Notification::make()
+                ->title("PHP {$version} already has a queued package operation")
+                ->warning()
+                ->send(),
+            'current' => Notification::make()
+                ->title("Cannot uninstall PHP {$version}")
+                ->body('This PHP version is running the panel.')
+                ->danger()
+                ->send(),
+            'in_use' => Notification::make()
+                ->title("Cannot uninstall PHP {$version}")
+                ->body('A Laravel or PHP domain is configured to use this version. Change its PHP version first.')
+                ->danger()
+                ->send(),
+            'not_installed' => Notification::make()
+                ->title("PHP {$version} is not installed")
+                ->warning()
+                ->send(),
+            default => Notification::make()
+                ->title("PHP {$version} cannot be uninstalled")
+                ->body('The panel did not queue this version.')
+                ->danger()
+                ->send(),
+        };
+
+        if ($result === 'queued') {
+            app(ActivityLogger::class)->log(
+                'php.uninstall',
+                "Queued the uninstall of PHP {$version}",
+                ['version' => $version],
+            );
+        }
+    }
+
     /**
      * @return list<Text>
      */
     private function historyItems(): array
     {
         $updates = PackageUpdate::query()
-            ->where('package', 'like', 'php%.%')
-            ->where('package', 'not like', 'php%.%-%')
+            ->where(function ($query): void {
+                $query
+                    ->where(function ($query): void {
+                        $query
+                            ->where('package', 'like', 'php%.%')
+                            ->where('package', 'not like', 'php%.%-%');
+                    })
+                    ->orWhere('package', 'like', 'php-uninstall-%');
+            })
             ->latest()
             ->limit(10)
             ->get()
-            ->filter(fn (PackageUpdate $u): bool => (bool) preg_match('/^php[0-9]+\.[0-9]+$/', $u->package))
+            ->filter(fn (PackageUpdate $u): bool => (bool) preg_match('/^(?:php[0-9]+\.[0-9]+|php-uninstall-[0-9]+\.[0-9]+)$/', $u->package))
             ->values();
 
         if ($updates->isEmpty()) {
-            return [Text::make('No PHP install jobs yet.')->color('gray')];
+            return [Text::make('No PHP jobs yet.')->color('gray')];
         }
 
         return $updates
             ->map(function (PackageUpdate $update): Text {
+                preg_match('/^php-uninstall-([0-9]+\.[0-9]+)$/', $update->package, $matches);
+                $isUninstall = isset($matches[1]);
+                $label = $isUninstall ? "PHP {$matches[1]}" : strtoupper($update->package);
+
                 [$color, $status] = match ($update->status) {
-                    'success' => [Color::Green, 'installed'],
+                    'success' => [Color::Green, $isUninstall ? 'uninstalled' : 'installed'],
                     'failed' => [Color::Red, 'failed'],
                     'running' => [Color::Amber, 'running'],
                     default => [Color::Gray, 'queued'],
@@ -314,7 +401,7 @@ class ManagePhpVersions extends Page implements HasTable
 
                 return Text::make(sprintf(
                     '%s — %s · %s · requested by %s',
-                    strtoupper($update->package),
+                    $label,
                     $status,
                     $update->created_at?->timezone(config('app.timezone'))->diffForHumans(),
                     $update->requested_by,

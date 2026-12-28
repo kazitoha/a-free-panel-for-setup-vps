@@ -147,6 +147,15 @@ class PackageUpdatesTest extends TestCase
         $this->assertNull($this->service()->agentArguments('php7.4;id'));
     }
 
+    public function test_php_series_uninstall_uses_a_strict_agent_command(): void
+    {
+        $this->writeAgent();
+
+        $this->assertSame(['php-uninstall', '7.4'], $this->service()->agentArguments('php-uninstall-7.4'));
+        $this->assertSame(['php-uninstall', '8.6'], $this->service()->agentArguments('php-uninstall-8.6'));
+        $this->assertNull($this->service()->agentArguments('php-uninstall-7.4;id'));
+    }
+
     public function test_it_parses_installed_php_versions(): void
     {
         $versions = $this->service()->parsePhpVersions("7.4\n8.3\n8.4\nnot-a-version\n8.2\n");

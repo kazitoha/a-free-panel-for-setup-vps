@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Domain;
 use App\Models\PackageUpdate;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
@@ -125,6 +126,18 @@ class PackageUpdates
             return ['ok' => false, 'exit_code' => null, 'output' => "Invalid package name: {$package}"];
         }
 
+        if (preg_match('/^php-uninstall-([0-9]+\.[0-9]+)$/', $package, $matches)) {
+            $refusal = $this->phpUninstallRefusal($matches[1]);
+
+            if ($refusal !== null) {
+                return [
+                    'ok' => false,
+                    'exit_code' => null,
+                    'output' => $this->phpUninstallRefusalMessage($matches[1], $refusal),
+                ];
+            }
+        }
+
         if (! $this->agentAvailable()) {
             return [
                 'ok' => false,
@@ -185,6 +198,10 @@ class PackageUpdates
             return ['php-install', $matches[1]];
         }
 
+        if (preg_match('/^php-uninstall-([0-9]+\.[0-9]+)$/', $package, $matches)) {
+            return ['php-uninstall', $matches[1]];
+        }
+
         if (! preg_match('/^[a-z0-9][a-z0-9+.-]*$/', $package)) {
             return null;
         }
@@ -227,6 +244,44 @@ class PackageUpdates
     }
 
     /**
+     * Queue removal of an installed PHP series unless it is the panel runtime
+     * or a configured Laravel/PHP domain still uses it.
+     *
+     * @return 'queued'|'pending'|'invalid'|'current'|'in_use'|'not_installed'
+     */
+    public function queuePhpUninstall(string $version, string $requestedBy): string
+    {
+        $series = $this->normalizePhpSeries($version);
+
+        if ($series === null) {
+            return 'invalid';
+        }
+
+        $refusal = $this->phpUninstallRefusal($series);
+
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        $package = 'php-uninstall-'.$series;
+        $hasPendingPhpOperation = PackageUpdate::query()
+            ->whereIn('status', ['requested', 'running'])
+            ->where(function ($query) use ($package, $series): void {
+                $query
+                    ->where('package', 'php'.$series)
+                    ->orWhere('package', 'like', 'php'.$series.'-%')
+                    ->orWhere('package', $package);
+            })
+            ->exists();
+
+        if ($hasPendingPhpOperation) {
+            return 'pending';
+        }
+
+        return $this->queueUpgrade($package, $requestedBy, pendingResult: 'pending');
+    }
+
+    /**
      * Patch upgrades the panel may run for an installed PHP series (8.4-fpm,
      * 8.4-cli, 8.4-common ...), from the cached apt list.
      *
@@ -251,6 +306,13 @@ class PackageUpdates
     public function queuePhpSeriesUpgrades(string $series, string $requestedBy): array
     {
         $result = ['queued' => 0, 'pending' => 0];
+
+        if (PackageUpdate::query()
+            ->where('package', 'php-uninstall-'.$series)
+            ->whereIn('status', ['requested', 'running'])
+            ->exists()) {
+            return ['queued' => 0, 'pending' => 1];
+        }
 
         foreach ($this->phpSeriesUpdates($series) as $package) {
             $status = $this->queueUpgrade($package['name'], $requestedBy);
@@ -657,7 +719,7 @@ class PackageUpdates
 
             app(ActivityLogger::class)->log(
                 'update.run',
-                ($result['ok'] ? 'Upgraded ' : 'Failed to upgrade ').$this->upgradeLabel((string) $update->package),
+                $this->updateRunDescription((string) $update->package, $result['ok']),
                 [
                     'package' => $update->package,
                     'ok' => $result['ok'],
@@ -673,6 +735,44 @@ class PackageUpdates
     private function upgradeLabel(string $package): string
     {
         return $package === self::SYSTEM_PACKAGE ? 'every system package' : $package;
+    }
+
+    private function updateRunDescription(string $package, bool $successful): string
+    {
+        if (preg_match('/^php-uninstall-([0-9]+\.[0-9]+)$/', $package, $matches)) {
+            return ($successful ? 'Uninstalled PHP ' : 'Failed to uninstall PHP ').$matches[1];
+        }
+
+        return ($successful ? 'Upgraded ' : 'Failed to upgrade ').$this->upgradeLabel($package);
+    }
+
+    private function phpUninstallRefusal(string $version): ?string
+    {
+        if ($version === $this->currentPhpSeries()) {
+            return 'current';
+        }
+
+        if (Domain::query()
+            ->whereIn('type', [Domain::TYPE_LARAVEL, Domain::TYPE_PHP])
+            ->where('php_version', $version)
+            ->exists()) {
+            return 'in_use';
+        }
+
+        if (! in_array($version, $this->phpVersions(), true)) {
+            return 'not_installed';
+        }
+
+        return null;
+    }
+
+    private function phpUninstallRefusalMessage(string $version, string $reason): string
+    {
+        return match ($reason) {
+            'current' => "Cannot uninstall PHP {$version}: it is running the panel.",
+            'in_use' => "Cannot uninstall PHP {$version}: a Laravel or PHP domain is configured to use it.",
+            default => "Cannot uninstall PHP {$version}: it is not installed.",
+        };
     }
 
     /**

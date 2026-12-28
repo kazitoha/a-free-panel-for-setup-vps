@@ -47,6 +47,7 @@ class ActivityLog extends Model
         'update.request_all' => 'All package updates queued',
         'update.run' => 'Package updates run',
         'php.install' => 'PHP version install queued',
+        'php.uninstall' => 'PHP version uninstall queued',
         'php.update' => 'PHP patch updates queued',
         'setup.request' => 'Component install queued',
         'setup.run' => 'Component install finished',
