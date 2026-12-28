@@ -40,6 +40,8 @@ everything:
 - `www-data` cron entry for `schedule:run`
 - The restricted `panel-upgrade` / `panel-firewall` helpers and their sudoers rules
 - UFW rules for 80/443 when UFW is already active (SSH is never touched)
+- Syncthing installed and running as `panel-syncthing`, with the `panel-connect`
+  helper ready for Server Connect folder/database sync
 
 ### Optional components (on by default for fresh installs)
 

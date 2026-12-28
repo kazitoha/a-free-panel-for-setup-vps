@@ -73,7 +73,8 @@ Then it installs and starts everything:
 - Migrations and the first admin account (`php artisan panel:install`)
 - Caddy site config and PHP-FPM hardening (process execution disabled in FPM; kept for the CLI scheduler)
 - `www-data` cron entry for `php artisan schedule:run` every minute
-- Restricted helpers `/usr/local/bin/panel-upgrade`, `/usr/local/bin/panel-firewall`, `/usr/local/bin/panel-caddy`, `/usr/local/bin/panel-service` with their sudoers rules
+- Restricted helpers `/usr/local/bin/panel-upgrade`, `/usr/local/bin/panel-firewall`, `/usr/local/bin/panel-caddy`, `/usr/local/bin/panel-service`, `/usr/local/bin/panel-connect` with their sudoers rules
+- Syncthing installed and running as `panel-syncthing`, so Server Connect only needs pairing for folder and database sync
 - UFW rules for the panel/phpMyAdmin ports when UFW is already active (SSH is never touched)
 
 ### Optional components (enabled by default on fresh installs)

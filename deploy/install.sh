@@ -1700,6 +1700,24 @@ for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-se
         warn "Invalid sudoers file skipped: $sudoers"
     fi
 done
+
+# ------------------------------------------------------------ server sync ---
+step "Preparing Server Connect sync"
+
+install -d -o root -g root -m 0755 /var/lib/panel-connect
+install -d -o root -g root -m 0700 /var/lib/panel-connect/mysql-backups /var/lib/panel-connect/tmp
+
+sync_probe=""
+if [[ -x /usr/local/bin/panel-connect ]]; then
+    sync_probe="$(/usr/local/bin/panel-connect syncthing-ensure </dev/null 2>&1 || true)"
+fi
+
+if printf '%s' "$sync_probe" | grep -q '"ok":true'; then
+    ok "Syncthing is installed and running; Server Connect only needs pairing"
+else
+    warn "Could not prepare Syncthing for Server Connect."
+    [[ -n "$sync_probe" ]] && info "panel-connect: $sync_probe"
+fi
 fi
 
 # ------------------------------------------------------- optional components
@@ -2749,6 +2767,8 @@ if (( ! SKIP_FIREWALL )) && (( ufw_active )); then
         done
         ok "UFW allows mail ports (25, 143, 465, 587, 993) and 80/443 for Mailu"
     fi
+elif (( WITH_MYSQL )); then
+    info "UFW is inactive; Server Connect database replication needs an active firewall (allow SSH first, then enable UFW)."
 fi
 
 # ------------------------------------------------------------------ mailu ---
