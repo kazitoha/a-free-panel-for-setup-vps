@@ -66,6 +66,44 @@ class ConnectSyncManager
             throw new ConnectException('Connect the two servers before syncing.', 422);
         }
 
+        $this->resetForRetry($peer);
+    }
+
+    /**
+     * Ask the peer to reset its failed steps so one Retry click fixes both sides.
+     */
+    public function requestPeerRetry(ConnectPeer $peer): void
+    {
+        $response = $this->client->retry($peer);
+
+        $peer->peer_sync_status = is_string($response['sync_status'] ?? null) ? $response['sync_status'] : null;
+        $peer->peer_sync_error = is_string($response['sync_error'] ?? null) ? $response['sync_error'] : null;
+        $peer->peer_sync_steps = is_array($response['sync_steps'] ?? null) ? $response['sync_steps'] : null;
+        $peer->peer_sync_at = now();
+        $peer->save();
+    }
+
+    /**
+     * Handle a signed retry request from the peer.
+     *
+     * @return array<string, mixed>
+     */
+    public function receiveRetry(ConnectPeer $peer): array
+    {
+        if ($peer->isConnected()) {
+            $this->resetForRetry($peer);
+        }
+
+        return [
+            'ok' => true,
+            'sync_status' => $peer->sync_status,
+            'sync_steps' => $peer->sync_steps,
+            'sync_error' => $peer->sync_error,
+        ];
+    }
+
+    private function resetForRetry(ConnectPeer $peer): void
+    {
         $steps = is_array($peer->sync_steps) ? $peer->sync_steps : [];
 
         foreach ($steps as $key => $step) {
@@ -151,6 +189,8 @@ class ConnectSyncManager
             'sync_status' => $peer->sync_status,
             'sync_steps' => $peer->sync_steps,
             'sync_error' => $peer->sync_error,
+            'sync_started_at' => $peer->sync_started_at?->toIso8601String(),
+            'sync_finished_at' => $peer->sync_finished_at?->toIso8601String(),
         ];
     }
 
@@ -169,22 +209,32 @@ class ConnectSyncManager
 
     private function applyMaster(ConnectPeer $peer): void
     {
-        $this->runStep($peer, self::STEP_SYNCTHING, function () use ($peer): void {
-            $this->ensureSyncthing($peer, 'master_device_id');
-        });
+        $this->runStep(
+            $peer,
+            self::STEP_SYNCTHING,
+            function () use ($peer): void {
+                $this->ensureSyncthing($peer, 'master_device_id');
+            },
+            'Installing and starting Syncthing…',
+        );
 
-        $this->runStep($peer, self::STEP_MYSQL, function () use ($peer): void {
-            $credentials = $this->ensureReplicationCredentials($peer);
+        $this->runStep(
+            $peer,
+            self::STEP_MYSQL,
+            function () use ($peer): void {
+                $credentials = $this->ensureReplicationCredentials($peer);
 
-            $this->agent->mysqlMaster([
-                'replica_host' => $this->peerHost($peer),
-                'replica_user' => $credentials['replication_user'],
-                'replica_password' => $credentials['replication_password'],
-                'server_id' => (string) self::MASTER_SERVER_ID,
-            ]);
+                $this->agent->mysqlMaster([
+                    'replica_host' => $this->peerHost($peer),
+                    'replica_user' => $credentials['replication_user'],
+                    'replica_password' => $credentials['replication_password'],
+                    'server_id' => (string) self::MASTER_SERVER_ID,
+                ]);
 
-            $this->updatePlan($peer, ['master_mysql_ready' => true]);
-        });
+                $this->updatePlan($peer, ['master_mysql_ready' => true]);
+            },
+            'Configuring MySQL master, firewall and replication user…',
+        );
 
         if ($this->exchangeOrWait($peer) === null) {
             return;
@@ -193,10 +243,15 @@ class ConnectSyncManager
         $plan = $this->plan($peer);
 
         if ($this->selectedFolders($peer) !== [] && ! empty($plan['slave_device_id'])) {
-            $this->runStep($peer, self::STEP_FOLDERS, function () use ($peer): void {
-                $this->configureSyncthingFolders($peer, 'master_device_id', 'slave_device_id');
-                $this->updatePlan($peer, ['master_syncthing_ready' => true]);
-            });
+            $this->runStep(
+                $peer,
+                self::STEP_FOLDERS,
+                function () use ($peer): void {
+                    $this->configureSyncthingFolders($peer, 'master_device_id', 'slave_device_id');
+                    $this->updatePlan($peer, ['master_syncthing_ready' => true]);
+                },
+                'Sharing the selected folders with Server 2…',
+            );
         }
 
         $ownDone = $this->stepsDone($this->steps($peer));
@@ -222,52 +277,63 @@ class ConnectSyncManager
 
     private function applySlave(ConnectPeer $peer): void
     {
-        $this->runStep($peer, self::STEP_SYNCTHING, function () use ($peer): void {
-            $deviceId = $this->ensureSyncthing($peer, 'slave_device_id');
-            $this->updatePlan($peer, ['slave_device_id' => $deviceId]);
-        });
+        $this->runStep(
+            $peer,
+            self::STEP_SYNCTHING,
+            function () use ($peer): void {
+                $deviceId = $this->ensureSyncthing($peer, 'slave_device_id');
+                $this->updatePlan($peer, ['slave_device_id' => $deviceId]);
+            },
+            'Installing and starting Syncthing…',
+        );
 
         if ($this->exchangeOrWait($peer) === null) {
             return;
         }
 
         $plan = $this->plan($peer);
+        $databases = $this->selectedDatabases($peer);
 
-        if (empty($plan['replication_user']) || empty($plan['replication_password'])) {
-            $this->markWaiting($peer, 'Waiting for Server 1 to prepare the MySQL master and share replication credentials.');
-
-            return;
-        }
-
-        $this->runStep($peer, self::STEP_MYSQL, function () use ($peer): void {
-            $plan = $this->plan($peer);
-            $databases = $this->selectedDatabases($peer);
-
-            if ($databases === []) {
-                $this->updatePlan($peer, ['slave_mysql_ready' => true]);
+        if ($databases !== []) {
+            if (empty($plan['replication_user']) || empty($plan['replication_password'])) {
+                $this->markWaiting($peer, 'Waiting for Server 1 to prepare the MySQL master and share replication credentials.');
 
                 return;
             }
 
-            $this->agent->mysqlReplica([
-                'master_host' => $this->peerHost($peer),
-                'master_port' => '3306',
-                'master_user' => (string) $plan['replication_user'],
-                'master_password' => (string) $plan['replication_password'],
-                'server_id' => (string) self::SLAVE_SERVER_ID,
-                'databases' => implode(',', $databases),
-            ]);
+            $this->runStep(
+                $peer,
+                self::STEP_MYSQL,
+                function () use ($peer): void {
+                    $plan = $this->plan($peer);
 
-            $this->updatePlan($peer, ['slave_mysql_ready' => true]);
-        });
+                    $this->agent->mysqlReplica([
+                        'master_host' => $this->peerHost($peer),
+                        'master_port' => '3306',
+                        'master_user' => (string) $plan['replication_user'],
+                        'master_password' => (string) $plan['replication_password'],
+                        'server_id' => (string) self::SLAVE_SERVER_ID,
+                        'databases' => implode(',', $this->selectedDatabases($peer)),
+                    ]);
+
+                    $this->updatePlan($peer, ['slave_mysql_ready' => true]);
+                },
+                'Backing up local copies, importing Server 1 databases and starting MySQL replication — this can take a few minutes…',
+            );
+        }
 
         $plan = $this->plan($peer);
 
         if ($this->selectedFolders($peer) !== [] && ! empty($plan['master_device_id'])) {
-            $this->runStep($peer, self::STEP_FOLDERS, function () use ($peer): void {
-                $this->configureSyncthingFolders($peer, 'slave_device_id', 'master_device_id');
-                $this->updatePlan($peer, ['slave_syncthing_ready' => true]);
-            });
+            $this->runStep(
+                $peer,
+                self::STEP_FOLDERS,
+                function () use ($peer): void {
+                    $this->configureSyncthingFolders($peer, 'slave_device_id', 'master_device_id');
+                    $this->updatePlan($peer, ['slave_syncthing_ready' => true]);
+                },
+                'Joining Server 1 folders through Syncthing…',
+            );
         }
 
         $ownDone = $this->stepsDone($this->steps($peer));
@@ -296,7 +362,7 @@ class ConnectSyncManager
         );
     }
 
-    private function runStep(ConnectPeer $peer, string $key, callable $callback): void
+    private function runStep(ConnectPeer $peer, string $key, callable $callback, ?string $runningMessage = null): void
     {
         $steps = $this->steps($peer);
 
@@ -304,7 +370,7 @@ class ConnectSyncManager
             return;
         }
 
-        $this->setStep($peer, $key, 'running', null);
+        $this->setStep($peer, $key, 'running', $runningMessage);
 
         try {
             $callback();
@@ -416,6 +482,10 @@ class ConnectSyncManager
             $peer->sync_plan = $this->mergePublicPlan($plan, $remotePlan);
         }
 
+        $peer->peer_sync_status = is_string($response['sync_status'] ?? null) ? $response['sync_status'] : null;
+        $peer->peer_sync_error = is_string($response['sync_error'] ?? null) ? $response['sync_error'] : null;
+        $peer->peer_sync_steps = is_array($response['sync_steps'] ?? null) ? $response['sync_steps'] : null;
+        $peer->peer_sync_at = now();
         $peer->last_seen_at = now();
         $peer->save();
 
@@ -493,12 +563,15 @@ class ConnectSyncManager
     {
         $existing = is_array($peer->sync_steps) ? $peer->sync_steps : [];
         $hasFolders = $this->selectedFolders($peer) !== [];
+        $hasDatabases = $this->selectedDatabases($peer) !== [];
 
         $defaults = [
             self::STEP_SYNCTHING => $hasFolders
                 ? ['status' => 'pending', 'message' => null]
                 : ['status' => 'skipped', 'message' => 'No folders selected for Syncthing.'],
-            self::STEP_MYSQL => ['status' => 'pending', 'message' => null],
+            self::STEP_MYSQL => $hasDatabases
+                ? ['status' => 'pending', 'message' => null]
+                : ['status' => 'skipped', 'message' => 'No databases selected for MySQL replication.'],
             self::STEP_FOLDERS => $hasFolders
                 ? ['status' => 'pending', 'message' => null]
                 : ['status' => 'skipped', 'message' => 'No folders selected for Syncthing.'],
@@ -513,6 +586,10 @@ class ConnectSyncManager
 
             if (! $hasFolders && in_array($key, [self::STEP_SYNCTHING, self::STEP_FOLDERS], true)
                 && ($existing[$key]['status'] ?? null) !== 'done') {
+                $existing[$key] = $default;
+            }
+
+            if (! $hasDatabases && $key === self::STEP_MYSQL && ($existing[$key]['status'] ?? null) !== 'done') {
                 $existing[$key] = $default;
             }
         }

@@ -47,7 +47,7 @@ sync_helpers() {
     [ -d "$APP_DIR/deploy" ] || return 0
 
     local helper sudoers_file
-    for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup; do
+    for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-deploy; do
         if [ -f "$APP_DIR/deploy/$helper" ]; then
             install -m 0755 -o root -g root "$APP_DIR/deploy/$helper" "/usr/local/bin/$helper" >/dev/null 2>&1 \
                 && logger -t panel-update "synced helper $helper" || true

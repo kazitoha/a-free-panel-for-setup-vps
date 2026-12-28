@@ -362,6 +362,43 @@ class ConnectPeerApiTest extends TestCase
         $this->assertArrayNotHasKey('evil', $stored);
     }
 
+    public function test_signed_retry_resets_a_failed_sync_to_pending(): void
+    {
+        $peer = $this->makePeer([
+            'status' => ConnectPeer::STATUS_CONNECTED,
+            'connected_at' => now(),
+            'sync_status' => 'failed',
+            'sync_error' => 'MySQL replica setup timed out.',
+            'sync_plan' => [
+                'replication_user' => 'panel_repl',
+                'replication_password' => str_repeat('x', 32),
+                'master_ready' => true,
+            ],
+            'sync_steps' => [
+                'syncthing' => ['status' => 'done', 'message' => null],
+                'mysql' => ['status' => 'failed', 'message' => 'MySQL replica setup timed out.'],
+                'folders' => ['status' => 'running', 'message' => 'Joining folders…'],
+            ],
+        ]);
+
+        $this->signedPost($peer, '/api/connect/retry')
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('sync_status', 'pending')
+            ->assertJsonPath('sync_error', null);
+
+        $peer->refresh();
+
+        $this->assertSame('pending', $peer->sync_status);
+        $this->assertNull($peer->sync_error);
+        $this->assertSame('pending', $peer->sync_steps['mysql']['status']);
+        $this->assertNull($peer->sync_steps['mysql']['message']);
+        $this->assertSame('pending', $peer->sync_steps['folders']['status']);
+        $this->assertSame('done', $peer->sync_steps['syncthing']['status']);
+        $this->assertArrayNotHasKey('master_ready', $peer->sync_plan);
+        $this->assertSame('panel_repl', $peer->sync_plan['replication_user']);
+    }
+
     public function test_signed_sync_rejects_invalid_plan_values(): void
     {
         $peer = $this->makePeer();

@@ -238,6 +238,15 @@
                         selected folders sync with Syncthing.
                     </p>
 
+                    <div class="panel-notice panel-notice--info" role="status">
+                        <p class="panel-notice-title">Two clicks to finish the pairing</p>
+                        <p>
+                            Approve the selection on <strong>this</strong> server, then open
+                            <span class="panel-mono">{{ $peer->url }}</span>
+                            ({{ $peer->peerRoleLabel() }}) and approve the same selection there. You do not need to refresh this page — it updates automatically.
+                        </p>
+                    </div>
+
                     @if ($peer->permissionsConflict())
                         <div class="panel-notice panel-notice--danger" role="status">
                             <p class="panel-notice-title">Selections differ</p>
@@ -337,7 +346,7 @@
                         </div>
                         <div class="panel-actions">
                             <span class="panel-badge {{ $this->syncStatusBadgeClass() }}">{{ $this->syncStatusLabel() }}</span>
-                            @if ($peer->sync_status === 'failed')
+                            @if ($this->canRetrySync())
                                 <button type="button"
                                         wire:click="retrySync"
                                         wire:loading.attr="disabled"
@@ -374,6 +383,24 @@
                                 </span>
                             </div>
                         @endforeach
+                        @if ($peer->peer_sync_status)
+                            <div class="panel-list-row" wire:key="connect-sync-peer">
+                                <div class="fm-grow">
+                                    <p class="panel-text">{{ $peer->peerRoleLabel() }} sync status</p>
+                                    @if ($peer->peer_sync_error)
+                                        <p class="panel-subtle">{{ $peer->peer_sync_error }}</p>
+                                    @endif
+                                </div>
+                                <span class="panel-badge {{ match ($peer->peer_sync_status) {
+                                    'synced' => 'panel-badge--ok',
+                                    'failed' => 'panel-badge--bad',
+                                    'applying', 'waiting' => 'panel-badge--warn',
+                                    default => 'panel-badge--gray',
+                                } }}">
+                                    {{ $this->peerSyncStatusLabel() }}
+                                </span>
+                            </div>
+                        @endif
                     </div>
 
                     @if ($peer->sync_status === 'synced' && $peer->sync_finished_at)

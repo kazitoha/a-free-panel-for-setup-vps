@@ -11,5 +11,6 @@ Route::prefix('connect')
         Route::post('approve', [ConnectPeerController::class, 'approve'])->name('approve');
         Route::post('state', [ConnectPeerController::class, 'state'])->name('state');
         Route::post('sync', [ConnectPeerController::class, 'sync'])->name('sync');
+        Route::post('retry', [ConnectPeerController::class, 'retry'])->name('retry');
         Route::post('disconnect', [ConnectPeerController::class, 'disconnect'])->name('disconnect');
     });

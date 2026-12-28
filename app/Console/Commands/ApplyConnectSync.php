@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\Connect\ConnectAgent;
+use App\Services\Connect\ConnectManager;
 use App\Services\Connect\ConnectSyncManager;
 use Illuminate\Console\Command;
 
@@ -12,12 +13,23 @@ class ApplyConnectSync extends Command
 
     protected $description = 'Apply the approved sync plan (MySQL master/replica + Syncthing) with the connected server';
 
-    public function handle(ConnectSyncManager $sync, ConnectAgent $agent): int
+    public function handle(ConnectSyncManager $sync, ConnectAgent $agent, ConnectManager $connect): int
     {
         $peer = $sync->peer();
 
-        if ($peer === null || ! $peer->isConnected()) {
+        if ($peer === null) {
             return self::SUCCESS;
+        }
+
+        if (! $peer->isConnected()) {
+            // Reconcile approvals from the other server even when no admin has
+            // the Connect page open, so a lost approval notification cannot
+            // leave the pairing stuck waiting forever.
+            $peer = $connect->refreshFromPeer($peer);
+
+            if (! $peer->isConnected()) {
+                return self::SUCCESS;
+            }
         }
 
         if (in_array($peer->sync_status, [ConnectSyncManager::STATUS_SYNCED, ConnectSyncManager::STATUS_FAILED], true)) {

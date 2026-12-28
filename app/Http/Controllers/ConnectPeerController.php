@@ -97,6 +97,13 @@ class ConnectPeerController extends Controller
         }
     }
 
+    public function retry(Request $request): JsonResponse
+    {
+        $peer = $this->verifiedPeer($request);
+
+        return response()->json($this->sync->receiveRetry($peer));
+    }
+
     private function verifiedPeer(Request $request): ConnectPeer
     {
         $nodeId = (string) $request->header(PeerClient::HEADER_NODE, '');

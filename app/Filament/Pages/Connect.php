@@ -8,6 +8,7 @@ use App\Models\ConnectPeer;
 use App\Services\Connect\ConnectException;
 use App\Services\Connect\ConnectInviteManager;
 use App\Services\Connect\ConnectManager;
+use App\Services\Connect\ConnectPermissions;
 use App\Services\Connect\ConnectSyncManager;
 use App\Services\Connect\PanelIdentity;
 use App\Services\Connect\ServerInventory;
@@ -16,6 +17,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Collection;
+use Throwable;
 use UnitEnum;
 
 class Connect extends Page
@@ -228,9 +230,21 @@ class Connect extends Page
             return;
         }
 
+        $peerRetried = false;
+
+        try {
+            $sync->requestPeerRetry($peer);
+            $peerRetried = true;
+        } catch (Throwable) {
+            // The other server may be temporarily unreachable; this server is
+            // still queued and the admin can retry again once it is back.
+        }
+
         Notification::make()
             ->title('Sync queued')
-            ->body('The server scheduler retries the failed steps within a minute.')
+            ->body($peerRetried
+                ? 'Both servers were queued. The scheduler retries the failed steps within a minute.'
+                : 'This server was queued, but the other server could not be reached. Click Retry again once it is back.')
             ->success()
             ->send();
     }
@@ -283,15 +297,17 @@ class Connect extends Page
             ConnectSyncManager::STEP_FOLDERS => 'Share selected folders with Syncthing',
         ];
 
-        $folders = (array) (($peer->permissions ?? [])['folders'] ?? []);
+        $permissions = ConnectPermissions::normalize($peer->permissions ?? []);
+        $folders = $permissions['folders'];
+        $databases = $permissions['databases'];
         $steps = is_array($peer->sync_steps) ? $peer->sync_steps : [];
         $rows = [];
 
         foreach ($labels as $key => $label) {
             $step = is_array($steps[$key] ?? null) ? $steps[$key] : null;
-            $defaultStatus = $folders === [] && in_array($key, [ConnectSyncManager::STEP_SYNCTHING, ConnectSyncManager::STEP_FOLDERS], true)
-                ? 'skipped'
-                : 'pending';
+            $skip = ($folders === [] && in_array($key, [ConnectSyncManager::STEP_SYNCTHING, ConnectSyncManager::STEP_FOLDERS], true))
+                || ($databases === [] && $key === ConnectSyncManager::STEP_MYSQL);
+            $defaultStatus = $skip ? 'skipped' : 'pending';
 
             $rows[] = [
                 'key' => $key,
@@ -302,6 +318,32 @@ class Connect extends Page
         }
 
         return $rows;
+    }
+
+    public function peerSyncStatusLabel(): string
+    {
+        $peer = $this->peer();
+
+        return match ($peer?->peer_sync_status) {
+            ConnectSyncManager::STATUS_PENDING => 'Queued',
+            ConnectSyncManager::STATUS_APPLYING => 'Syncing…',
+            ConnectSyncManager::STATUS_WAITING => 'Waiting',
+            ConnectSyncManager::STATUS_SYNCED => 'Synced',
+            ConnectSyncManager::STATUS_FAILED => 'Failed',
+            default => 'Not started',
+        };
+    }
+
+    public function canRetrySync(): bool
+    {
+        $peer = $this->peer();
+
+        if ($peer === null || ! $peer->isConnected()) {
+            return false;
+        }
+
+        return in_array($peer->sync_status, [ConnectSyncManager::STATUS_FAILED, ConnectSyncManager::STATUS_WAITING], true)
+            || $peer->peerSyncFailed();
     }
 
     public function poll(ConnectManager $connect): void

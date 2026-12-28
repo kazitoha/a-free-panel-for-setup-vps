@@ -75,6 +75,14 @@ class PeerClient
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    public function retry(ConnectPeer $peer): array
+    {
+        return $this->signedPost($peer, '/api/connect/retry', []);
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */

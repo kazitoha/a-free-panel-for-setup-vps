@@ -20,6 +20,26 @@ BACKUP_DIR="${CONNECT_DIR}/mysql-backups"
 TMP_DIR="${CONNECT_DIR}/tmp"
 MYSQL_CONF="/etc/mysql/mysql.conf.d/zz-panel-connect.cnf"
 
+DUMP_PIDS=()
+LOCK_PID=""
+LOCK_FILES=()
+
+cleanup_dump_children() {
+    if [ -n "${LOCK_PID:-}" ]; then
+        kill "$LOCK_PID" 2>/dev/null || true
+    fi
+    if [ "${#DUMP_PIDS[@]}" -gt 0 ]; then
+        kill "${DUMP_PIDS[@]}" 2>/dev/null || true
+    fi
+    if [ "${#LOCK_FILES[@]}" -gt 0 ]; then
+        rm -f "${LOCK_FILES[@]}" 2>/dev/null || true
+    fi
+}
+
+trap 'cleanup_dump_children' EXIT
+trap 'cleanup_dump_children; exit 143' TERM
+trap 'cleanup_dump_children; exit 130' INT
+
 replica_host=""
 replica_user=""
 replica_password=""
@@ -302,131 +322,164 @@ run_mysql_replica() {
         chmod 0600 "$backup_path" 2>/dev/null || true
     fi
 
-    local dump_file="${TMP_DIR}/master-${ts}.sql.gz"
-    local err_file="${TMP_DIR}/dump-err"
-    local source_flag="--source-data=2"
-    local client_version server_version
-    client_version="$(mysqldump --version 2>/dev/null | awk '{print $3}')"
-    client_version="${client_version%%-*}"
+    local server_version
     server_version="$(MYSQL_PWD="$master_password" mysql --protocol=tcp --host="$master_host" --port="$master_port" \
         --user="$master_user" --get-server-public-key -N -B -e 'SELECT VERSION()' 2>/dev/null | head -1)"
     server_version="$(printf '%s' "$server_version" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
 
-    if [[ "$client_version" =~ ^[0-9]+\.[0-9]+ ]] \
-        && dpkg --compare-versions "$client_version" lt "8.0.26" 2>/dev/null; then
-        source_flag="--master-data=2"
+    local status_sql="SHOW MASTER STATUS;"
+    if [[ "$server_version" =~ ^[0-9]+\.[0-9]+ ]] \
+        && dpkg --compare-versions "$server_version" ge "8.4" 2>/dev/null; then
+        status_sql="SHOW BINARY LOG STATUS;"
     fi
 
-    local source_file="" source_pos=""
-    local legacy_source=0
-    if [[ "$client_version" =~ ^[0-9]+\.[0-9]+ && "$server_version" =~ ^[0-9]+\.[0-9]+ ]] \
-        && dpkg --compare-versions "$client_version" ge "8.4" 2>/dev/null \
-        && dpkg --compare-versions "$server_version" lt "8.4" 2>/dev/null; then
-        legacy_source=1
-    fi
+    # Remove stale temp files left behind by crashed or timed-out runs.
+    find "$TMP_DIR" -maxdepth 1 -type f -mtime +1 \( -name 'master-*.sql' -o -name 'master-*.sql.gz' -o -name 'dump-*' -o -name 'import-*' -o -name 'lock-*' \) -delete 2>/dev/null || true
 
-    if [ "$legacy_source" -eq 1 ]; then
-        # A MySQL 8.4 mysqldump always asks an 8.0 source for SHOW BINARY LOG
-        # STATUS, which does not exist there. Hold a global read lock while
-        # the dump starts its consistent snapshot, record SHOW MASTER STATUS,
-        # then release the lock so writes are blocked only for a moment.
-        local lock_in="${TMP_DIR}/lock-${ts}.fifo"
-        local lock_out="${TMP_DIR}/lock-${ts}.out"
-        local lock_err="${TMP_DIR}/lock-${ts}.err"
-        local lock_pid dump_pid source_line
-        rm -f "$lock_in" "$lock_out" "$lock_err"
-        mkfifo "$lock_in" || fail "Could not create the replication lock pipe."
-        : > "$lock_out"
-        MYSQL_PWD="$master_password" timeout 120 mysql --protocol=tcp --host="$master_host" --port="$master_port" \
-            --user="$master_user" --get-server-public-key --batch --raw --skip-column-names --unbuffered \
-            < "$lock_in" > "$lock_out" 2>"$lock_err" &
-        lock_pid=$!
-        exec 9>"$lock_in"
-        printf 'FLUSH TABLES WITH READ LOCK;\nSHOW MASTER STATUS;\n' >&9
-        for _ in $(seq 1 300); do
-            [ -s "$lock_out" ] && break
-            kill -0 "$lock_pid" 2>/dev/null || break
-            sleep 0.1
-        done
-        source_line="$(head -n 1 "$lock_out" 2>/dev/null || true)"
-        source_file="$(printf '%s' "$source_line" | awk -F '\t' '{print $1}')"
-        source_pos="$(printf '%s' "$source_line" | awk -F '\t' '{print $2}')"
-        if [ -z "$source_file" ] || [ -z "$source_pos" ]; then
-            exec 9>&- || true
-            for _ in $(seq 1 20); do
-                kill -0 "$lock_pid" 2>/dev/null || break
-                sleep 0.1
-            done
-            kill "$lock_pid" 2>/dev/null || true
-            wait "$lock_pid" 2>/dev/null || true
-            rm -f "$lock_in" "$lock_out" "$lock_err"
-            fail "Could not read the master binlog status: $(tail -3 "$lock_err" 2>/dev/null)"
-        fi
+    # Dumping tables over a high-latency link is dominated by per-table
+    # metadata round trips, so dump every database over its own connection in
+    # parallel. Hold a global read lock only until every dump has started its
+    # consistent snapshot, record the binlog position, then release it so
+    # writes are blocked only for a moment.
+    local lock_in="${TMP_DIR}/lock-${ts}.fifo"
+    local lock_out="${TMP_DIR}/lock-${ts}.out"
+    local lock_err="${TMP_DIR}/lock-${ts}.err"
+    local lock_pid source_file="" source_pos="" source_line=""
+    local -a dump_parts=() dump_errs=()
+    local part_file part_err i=0 db
+    dump_ready=0
+    dump_failed=0
+    dump_alive=0
 
-        (
-            exec 9>&-
-            set -o pipefail
-            MYSQL_PWD="$master_password" mysqldump --protocol=tcp --host="$master_host" --port="$master_port" \
-                --user="$master_user" --get-server-public-key --single-transaction --quick \
-                --skip-lock-tables --no-tablespaces --default-character-set=utf8mb4 --set-gtid-purged=OFF \
-                --databases "${db_list[@]}" 2>"$err_file" | gzip -c > "$dump_file"
-        ) &
-        dump_pid=$!
-        for _ in $(seq 1 600); do
-            [ -s "$dump_file" ] && break
-            kill -0 "$dump_pid" 2>/dev/null || break
-            sleep 0.1
-        done
-
-        if [ ! -s "$dump_file" ]; then
-            exec 9>&- || true
-            kill "$lock_pid" 2>/dev/null || true
-            wait "$lock_pid" 2>/dev/null || true
-            wait "$dump_pid" 2>/dev/null || true
-            rm -f "$lock_in" "$lock_out" "$lock_err"
-            fail "Could not start the master database dump while holding the read lock: $(tail -3 "$err_file" 2>/dev/null)"
-        fi
-
-        printf 'UNLOCK TABLES;\n' >&9 2>/dev/null || true
+    rm -f "$lock_in" "$lock_out" "$lock_err"
+    mkfifo "$lock_in" || fail "Could not create the replication lock pipe."
+    : > "$lock_out"
+    LOCK_FILES=("$lock_in" "$lock_out" "$lock_err")
+    MYSQL_PWD="$master_password" timeout 120 mysql --protocol=tcp --host="$master_host" --port="$master_port" \
+        --user="$master_user" --get-server-public-key --batch --raw --skip-column-names --unbuffered \
+        < "$lock_in" > "$lock_out" 2>"$lock_err" &
+    lock_pid=$!
+    LOCK_PID="$lock_pid"
+    exec 9>"$lock_in"
+    printf 'FLUSH TABLES WITH READ LOCK;\n%s\n' "$status_sql" >&9
+    for _ in $(seq 1 300); do
+        [ -s "$lock_out" ] && break
+        kill -0 "$lock_pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    source_line="$(head -n 1 "$lock_out" 2>/dev/null || true)"
+    source_file="$(printf '%s' "$source_line" | awk -F '\t' '{print $1}')"
+    source_pos="$(printf '%s' "$source_line" | awk -F '\t' '{print $2}')"
+    if [ -z "$source_file" ] || [ -z "$source_pos" ]; then
         exec 9>&- || true
-        for _ in $(seq 1 50); do
+        for _ in $(seq 1 20); do
             kill -0 "$lock_pid" 2>/dev/null || break
             sleep 0.1
         done
         kill "$lock_pid" 2>/dev/null || true
         wait "$lock_pid" 2>/dev/null || true
+        LOCK_PID=""
         rm -f "$lock_in" "$lock_out" "$lock_err"
-        wait "$dump_pid"
-        local dump_status=$?
-        if [ "$dump_status" -ne 0 ] || [ ! -s "$dump_file" ]; then
-            rm -f "$dump_file"
-            fail "Could not dump the master databases: $(tail -3 "$err_file" 2>/dev/null)"
-        fi
-    else
-        (
-            set -o pipefail
-            MYSQL_PWD="$master_password" mysqldump --protocol=tcp --host="$master_host" --port="$master_port" \
-                --user="$master_user" --get-server-public-key --single-transaction --quick \
-                --skip-lock-tables --no-tablespaces --default-character-set=utf8mb4 \
-                "$source_flag" --set-gtid-purged=OFF --databases "${db_list[@]}" 2>"$err_file" \
-                | gzip -c > "$dump_file"
-        ) &
-        local dump_pid=$!
-        wait "$dump_pid"
-        local dump_status=$?
-        if [ "$dump_status" -ne 0 ] || [ ! -s "$dump_file" ]; then
-            rm -f "$dump_file"
-            fail "Could not dump the master databases: $(tail -3 "$err_file" 2>/dev/null)"
-        fi
-
-        local change_line
-        change_line="$(gzip -dc "$dump_file" | grep -m1 -E 'CHANGE (REPLICATION SOURCE|MASTER) TO' || true)"
-        source_file="$(printf '%s' "$change_line" | sed -n "s/.*LOG_FILE='\([^']*\)'.*/\1/p")"
-        source_pos="$(printf '%s' "$change_line" | sed -n "s/.*LOG_POS=\([0-9][0-9]*\).*/\1/p")"
+        LOCK_FILES=()
+        fail "Could not read the master binlog status: $(tail -3 "$lock_err" 2>/dev/null)"
     fi
 
+    DUMP_PIDS=()
+    for db in "${db_list[@]}"; do
+        part_file="${TMP_DIR}/master-${ts}-${i}.sql"
+        part_err="${TMP_DIR}/master-${ts}-${i}.err"
+        rm -f "$part_file" "$part_err"
+        MYSQL_PWD="$master_password" stdbuf -o0 mysqldump --protocol=tcp --host="$master_host" --port="$master_port" \
+            --user="$master_user" --get-server-public-key --compression-algorithms=zlib --net-buffer-length=1048576 \
+            --single-transaction --quick --skip-lock-tables --no-tablespaces --default-character-set=utf8mb4 \
+            --column-statistics=0 --set-gtid-purged=OFF --databases "$db" > "$part_file" 2>"$part_err" &
+        DUMP_PIDS+=("$!")
+        dump_parts+=("$part_file")
+        dump_errs+=("$part_err")
+        i=$((i + 1))
+    done
+
+    for _ in $(seq 1 1200); do
+        dump_ready=1
+        dump_failed=0
+        dump_alive=0
+        for i in "${!dump_parts[@]}"; do
+            if grep -q -- '-- Current Database:' "${dump_parts[$i]}" 2>/dev/null; then
+                continue
+            fi
+            if kill -0 "${DUMP_PIDS[$i]}" 2>/dev/null; then
+                dump_alive=1
+                dump_ready=0
+            else
+                dump_ready=0
+                dump_failed=1
+                break
+            fi
+        done
+        if [ "$dump_ready" -eq 1 ] || [ "$dump_failed" -eq 1 ] || [ "$dump_alive" -eq 0 ]; then
+            break
+        fi
+        sleep 0.1
+    done
+
+    printf 'UNLOCK TABLES;\n' >&9 2>/dev/null || true
+    exec 9>&- || true
+    for _ in $(seq 1 50); do
+        kill -0 "$lock_pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    kill "$lock_pid" 2>/dev/null || true
+    wait "$lock_pid" 2>/dev/null || true
+    LOCK_PID=""
+    rm -f "$lock_in" "$lock_out" "$lock_err"
+    LOCK_FILES=()
+
+    if [ "$dump_ready" -ne 1 ]; then
+        if [ "${#DUMP_PIDS[@]}" -gt 0 ]; then
+            kill "${DUMP_PIDS[@]}" 2>/dev/null || true
+        fi
+        for pid in "${DUMP_PIDS[@]}"; do
+            wait "$pid" 2>/dev/null || true
+        done
+        DUMP_PIDS=()
+        local err_hint=""
+        for part_err in "${dump_errs[@]}"; do
+            if [ -s "$part_err" ]; then
+                err_hint="$(tail -3 "$part_err" 2>/dev/null)"
+                break
+            fi
+        done
+        rm -f "${dump_parts[@]}" "${dump_errs[@]}"
+        fail "Could not start the master database dumps while holding the read lock: ${err_hint}"
+    fi
+
+    local dump_ok=1 dump_error="" dump_status
+    for i in "${!DUMP_PIDS[@]}"; do
+        wait "${DUMP_PIDS[$i]}"
+        dump_status=$?
+        if [ "$dump_status" -ne 0 ] || [ ! -s "${dump_parts[$i]}" ]; then
+            dump_ok=0
+            if [ -s "${dump_errs[$i]}" ]; then
+                dump_error="$(tail -3 "${dump_errs[$i]}" 2>/dev/null)"
+            fi
+            break
+        fi
+    done
+    if [ "$dump_ok" -ne 1 ]; then
+        if [ "${#DUMP_PIDS[@]}" -gt 0 ]; then
+            kill "${DUMP_PIDS[@]}" 2>/dev/null || true
+        fi
+        for pid in "${DUMP_PIDS[@]}"; do
+            wait "$pid" 2>/dev/null || true
+        done
+        DUMP_PIDS=()
+        rm -f "${dump_parts[@]}" "${dump_errs[@]}"
+        fail "Could not dump the master databases: ${dump_error:-unknown error}"
+    fi
+    DUMP_PIDS=()
+
     if [ -z "$source_file" ] || [ -z "$source_pos" ]; then
-        rm -f "$dump_file"
+        rm -f "${dump_parts[@]}" "${dump_errs[@]}"
         fail "Could not determine the master binlog position from the dump."
     fi
 
@@ -465,10 +518,10 @@ replicate-wild-do-table = ${db}.%"
     mysql_admin -e "$drop_sql" || fail "Could not drop the selected databases before the initial copy."
 
     set -o pipefail
-    gzip -dc "$dump_file" | mysql_admin 2>"${TMP_DIR}/import-err"
+    cat "${dump_parts[@]}" | mysql_admin 2>"${TMP_DIR}/import-err"
     local import_status=$?
     set +o pipefail
-    rm -f "$dump_file"
+    rm -f "${dump_parts[@]}" "${dump_errs[@]}"
     if [ "$import_status" -ne 0 ]; then
         fail "Could not import the master dump: $(tail -3 "${TMP_DIR}/import-err" 2>/dev/null)"
     fi

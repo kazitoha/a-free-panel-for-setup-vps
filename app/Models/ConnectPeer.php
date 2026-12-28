@@ -38,6 +38,10 @@ class ConnectPeer extends Model
         'sync_error',
         'sync_started_at',
         'sync_finished_at',
+        'peer_sync_status',
+        'peer_sync_error',
+        'peer_sync_steps',
+        'peer_sync_at',
     ];
 
     protected function casts(): array
@@ -55,7 +59,14 @@ class ConnectPeer extends Model
             'sync_steps' => 'array',
             'sync_started_at' => 'datetime',
             'sync_finished_at' => 'datetime',
+            'peer_sync_steps' => 'array',
+            'peer_sync_at' => 'datetime',
         ];
+    }
+
+    public function peerSyncFailed(): bool
+    {
+        return $this->peer_sync_status === 'failed';
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Services\Connect\SyncthingClient;
 use App\Services\Connect\SyncthingClientFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Mockery;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -280,9 +281,15 @@ class ConnectSyncTest extends TestCase
         ];
 
         $responses = [
-            ['ok' => true, 'plan' => []],
-            ['ok' => true, 'plan' => $masterPlan],
-            ['ok' => true, 'plan' => $masterPlan],
+            [
+                'ok' => true,
+                'plan' => [],
+                'sync_status' => 'failed',
+                'sync_error' => 'MySQL replica failed on Server 1.',
+                'sync_steps' => ['mysql' => ['status' => 'failed', 'message' => 'MySQL replica failed on Server 1.']],
+            ],
+            ['ok' => true, 'plan' => $masterPlan, 'sync_status' => 'synced', 'sync_error' => null],
+            ['ok' => true, 'plan' => $masterPlan, 'sync_status' => 'synced', 'sync_error' => null],
         ];
         $calls = 0;
 
@@ -304,12 +311,18 @@ class ConnectSyncTest extends TestCase
         $this->assertSame('skipped', $peer->sync_steps['syncthing']['status']);
         $this->assertSame('pending', $peer->sync_steps['mysql']['status']);
         $this->assertSame('skipped', $peer->sync_steps['folders']['status']);
+        $this->assertSame('failed', $peer->peer_sync_status);
+        $this->assertSame('MySQL replica failed on Server 1.', $peer->peer_sync_error);
+        $this->assertSame('failed', $peer->peer_sync_steps['mysql']['status']);
+        $this->assertNotNull($peer->peer_sync_at);
 
         $manager->apply($peer);
         $peer->refresh();
 
         $this->assertSame(ConnectSyncManager::STATUS_SYNCED, $peer->sync_status);
         $this->assertNull($peer->sync_error);
+        $this->assertSame('synced', $peer->peer_sync_status);
+        $this->assertNull($peer->peer_sync_error);
         $this->assertSame('done', $peer->sync_steps['mysql']['status']);
         $this->assertTrue($peer->sync_plan['slave_ready']);
     }
@@ -355,5 +368,51 @@ class ConnectSyncTest extends TestCase
         $this->assertNull($peer->sync_steps['mysql']['message']);
         $this->assertArrayNotHasKey('master_ready', $peer->sync_plan);
         $this->assertSame(1, ActivityLog::query()->where('event', 'connect.sync_failed')->count());
+    }
+
+    public function test_connect_apply_reconciles_a_pending_approval_before_running_the_sync(): void
+    {
+        $peer = $this->makePeer([
+            'status' => ConnectPeer::STATUS_AWAITING_PEER,
+            'local_approved_at' => now(),
+            'permissions' => ['databases' => [], 'folders' => [], 'share_env' => false],
+            'sync_status' => null,
+        ]);
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://203.0.113.20/api/connect/state' => Http::response([
+                'ok' => true,
+                'role' => ConnectPeer::ROLE_SLAVE,
+                'node' => [
+                    'installation_id' => $peer->installation_id,
+                    'label' => $peer->label,
+                    'url' => $peer->url,
+                    'inventory' => ['databases' => [], 'folders' => []],
+                ],
+                'approved' => true,
+                'approved_at' => now()->toIso8601String(),
+                'permissions' => ['databases' => [], 'folders' => [], 'share_env' => false],
+                'connected' => true,
+            ]),
+            'https://203.0.113.20/api/connect/sync' => Http::response([
+                'ok' => true,
+                'plan' => ['slave_ready' => true],
+                'sync_status' => 'synced',
+                'sync_error' => null,
+                'sync_steps' => [],
+            ]),
+        ]);
+
+        $this->artisan('connect:apply')
+            ->expectsOutputToContain('connect sync: synced')
+            ->assertSuccessful();
+
+        $peer->refresh();
+
+        $this->assertSame(ConnectPeer::STATUS_CONNECTED, $peer->status);
+        $this->assertSame(ConnectSyncManager::STATUS_SYNCED, $peer->sync_status);
+        $this->assertTrue($peer->sync_plan['master_ready']);
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://203.0.113.20/api/connect/state');
     }
 }

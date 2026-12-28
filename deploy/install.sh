@@ -1660,7 +1660,7 @@ fi
 if (( ! COMPONENTS_ONLY )); then
 step "Installing privileged helpers"
 
-for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update; do
+for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update panel-deploy; do
     [[ -f "$APP_DIR/deploy/$helper" ]] || continue
     install -o root -g root -m 0755 "$APP_DIR/deploy/$helper" "/usr/local/bin/$helper"
     ok "Installed /usr/local/bin/$helper"

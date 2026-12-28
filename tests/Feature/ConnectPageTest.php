@@ -277,10 +277,22 @@ class ConnectPageTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['event' => 'connect.connected']);
     }
 
-    public function test_connected_page_shows_sync_progress_and_requeues_a_failed_sync(): void
+    public function test_connected_page_shows_sync_progress_and_requeues_both_servers_after_a_failure(): void
     {
         $this->configureOwnServer();
         Http::preventStrayRequests();
+        Http::fake([
+            'https://panel-one.test/api/connect/retry' => Http::response([
+                'ok' => true,
+                'sync_status' => 'pending',
+                'sync_steps' => [
+                    'syncthing' => ['status' => 'done', 'message' => null],
+                    'mysql' => ['status' => 'pending', 'message' => null],
+                    'folders' => ['status' => 'pending', 'message' => null],
+                ],
+                'sync_error' => null,
+            ]),
+        ]);
         $this->actingAs(User::factory()->create());
 
         $peer = $this->makePeer([
@@ -297,6 +309,9 @@ class ConnectPageTest extends TestCase
                 'mysql' => ['status' => 'failed', 'message' => 'MySQL dump failed: access denied'],
                 'folders' => ['status' => 'pending', 'message' => null],
             ],
+            'peer_sync_status' => 'failed',
+            'peer_sync_error' => 'The other server timed out.',
+            'peer_sync_at' => now(),
         ]);
 
         Livewire::test(Connect::class)
@@ -305,6 +320,8 @@ class ConnectPageTest extends TestCase
             ->assertSee('MySQL dump failed: access denied')
             ->assertSee('Backup and create MySQL replica')
             ->assertSee('Retry sync')
+            ->assertSee('Server 1 (Master) sync status')
+            ->assertSee('The other server timed out.')
             ->call('retrySync')
             ->assertNotified('Sync queued');
 
@@ -313,6 +330,43 @@ class ConnectPageTest extends TestCase
         $this->assertSame('pending', $peer->sync_status);
         $this->assertNull($peer->sync_error);
         $this->assertSame('pending', $peer->sync_steps['mysql']['status']);
+        $this->assertSame('pending', $peer->peer_sync_status);
+        $this->assertNull($peer->peer_sync_error);
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://panel-one.test/api/connect/retry'
+            && $request->method() === 'POST'
+            && $request->hasHeader('X-Peer-Signature'));
+    }
+
+    public function test_waiting_page_shows_peer_failure_and_offers_retry(): void
+    {
+        $this->configureOwnServer();
+        Http::preventStrayRequests();
+        $this->actingAs(User::factory()->create());
+
+        $this->makePeer([
+            'status' => ConnectPeer::STATUS_CONNECTED,
+            'connected_at' => now(),
+            'permissions' => ['databases' => ['app_db'], 'folders' => ['/var/www/app'], 'share_env' => false],
+            'peer_permissions' => ['databases' => ['app_db'], 'folders' => ['/var/www/app'], 'share_env' => false],
+            'local_approved_at' => now(),
+            'peer_approved_at' => now(),
+            'sync_status' => 'waiting',
+            'sync_error' => 'Waiting for Server 2 to finish the replica and folder setup.',
+            'sync_steps' => [
+                'syncthing' => ['status' => 'done', 'message' => null],
+                'mysql' => ['status' => 'done', 'message' => null],
+                'folders' => ['status' => 'done', 'message' => null],
+            ],
+            'peer_sync_status' => 'failed',
+            'peer_sync_error' => 'MySQL dump timed out.',
+            'peer_sync_at' => now(),
+        ]);
+
+        Livewire::test(Connect::class)
+            ->assertSee('Waiting for peer')
+            ->assertSee('Server 1 (Master) sync status')
+            ->assertSee('MySQL dump timed out.')
+            ->assertSee('Retry sync');
     }
 
     public function test_connected_page_marks_a_synced_connection(): void
