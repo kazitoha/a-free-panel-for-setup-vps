@@ -107,7 +107,8 @@ class DatabaseManagerTest extends TestCase
             ->get('/admin/databases')
             ->assertOk()
             ->assertSee('MySQL admin access is not configured')
-            ->assertSee('Open phpMyAdmin');
+            ->assertSee('Open phpMyAdmin')
+            ->assertSee(route('admin.phpmyadmin.signon'), false);
 
         $this->actingAs($operator)
             ->get('/admin/databases')

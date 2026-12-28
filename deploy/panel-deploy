@@ -70,8 +70,9 @@ php artisan optimize
 echo "==> Fixing permissions (keeping .git root-owned)"
 find "$APP" -path "$APP/.git" -prune -o -exec chown www-data:www-data {} +
 
-echo "==> Configuring phpMyAdmin automatic database login"
+echo "==> Configuring phpMyAdmin single sign-on"
 sudo -u www-data php artisan phpmyadmin:configure-login --no-interaction
+sudo -u www-data php artisan phpmyadmin:configure-caddy --no-interaction
 
 # optimize:clear flushes the cache, which also drops the cached apt update
 # list. Warm it again so /admin/updates is not empty after every deploy.

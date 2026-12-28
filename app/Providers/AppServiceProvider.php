@@ -10,6 +10,7 @@ use App\Observers\DomainObserver;
 use App\Observers\ScheduledTaskObserver;
 use App\Observers\SiteObserver;
 use App\Services\ActivityLogger;
+use App\Services\PhpMyAdminSso;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse as LoginResponseContract;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
@@ -54,6 +55,8 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Event::listen(function (Logout $event): void {
+            app(PhpMyAdminSso::class)->destroySession(request()->cookie(PhpMyAdminSso::SESSION_NAME));
+
             if ($event->user === null) {
                 return;
             }

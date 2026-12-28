@@ -41,7 +41,7 @@
                 <h2 class="panel-title">Databases &amp; users</h2>
                 <p class="panel-subtle">Host: <code>127.0.0.1</code> · Panel database and system databases are protected.</p>
             </div>
-            <a href="{{ $this->phpMyAdminUrl() }}" target="_blank" rel="noopener" class="btn btn-primary">
+            <a href="{{ $this->phpMyAdminUrl() }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
                 Open phpMyAdmin
             </a>
         </div>

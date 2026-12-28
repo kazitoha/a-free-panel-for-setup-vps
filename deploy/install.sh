@@ -79,11 +79,6 @@ MAILU_DEFAULT_VERSION="2.0.38"
 MAILU_DEFAULT_SUBNET="172.28.90.0/24"
 PMA_PORT="8081"
 PMA_PORT_SET=0
-PMA_USER="dbadmin"
-PMA_PASS=""
-PMA_HASH=""
-MYSQL_WEB_USER="panel_web"
-MYSQL_WEB_PASS=""
 EXISTING_APP_URL=""
 EXISTING_SCHEME=""
 EXISTING_URL_HOST=""
@@ -134,7 +129,7 @@ Usage: bash install.sh [options]
   --no-tls                 Serve plain HTTP (no certificate)
   --with-mysql             Install MySQL (default on fresh installs)
   --no-mysql               Do not install MySQL
-  --with-phpmyadmin        Install phpMyAdmin behind basic auth (default on fresh installs)
+  --with-phpmyadmin        Install phpMyAdmin with panel single sign-on (default on fresh installs)
   --no-phpmyadmin          Do not install phpMyAdmin
   --phpmyadmin-port <port> phpMyAdmin port in IP mode (default: 8081)
   --with-powerdns          Install PowerDNS authoritative DNS with API (default on fresh installs)
@@ -1841,33 +1836,6 @@ SQL
 install_phpmyadmin() {
     step "Installing phpMyAdmin"
 
-    local creds="/root/phpmyadmin-credentials.txt"
-    if [[ -f "$creds" ]]; then
-        [[ -n "$PMA_PASS" ]] || PMA_PASS="$(sed -n 's/^Basic pass: *//p' "$creds" | head -1)"
-        [[ -n "$MYSQL_WEB_PASS" ]] || MYSQL_WEB_PASS="$(sed -n 's/^MySQL pass: *//p' "$creds" | head -1)"
-    fi
-
-    [[ -n "$PMA_PASS" ]] || PMA_PASS="$(random_password)"
-    [[ -n "$MYSQL_WEB_PASS" ]] || MYSQL_WEB_PASS="$(random_password)"
-
-    # phpMyAdmin needs a MySQL account that can log in from the web UI.
-    if mysql_admin_ok; then
-        local web_pass_sql
-        web_pass_sql="$(sql_escape "$MYSQL_WEB_PASS")"
-        mysql_admin <<SQL || { warn "Could not create the MySQL user '${MYSQL_WEB_USER}' for phpMyAdmin."; return 1; }
-CREATE USER IF NOT EXISTS '${MYSQL_WEB_USER}'@'localhost' IDENTIFIED BY '${web_pass_sql}';
-CREATE USER IF NOT EXISTS '${MYSQL_WEB_USER}'@'127.0.0.1' IDENTIFIED BY '${web_pass_sql}';
-ALTER USER '${MYSQL_WEB_USER}'@'localhost' IDENTIFIED BY '${web_pass_sql}';
-ALTER USER '${MYSQL_WEB_USER}'@'127.0.0.1' IDENTIFIED BY '${web_pass_sql}';
-GRANT ALL PRIVILEGES ON *.* TO '${MYSQL_WEB_USER}'@'localhost' WITH GRANT OPTION;
-GRANT ALL PRIVILEGES ON *.* TO '${MYSQL_WEB_USER}'@'127.0.0.1' WITH GRANT OPTION;
-FLUSH PRIVILEGES;
-SQL
-        ok "Created MySQL admin user '${MYSQL_WEB_USER}' for phpMyAdmin"
-    else
-        warn "Could not create a MySQL user for phpMyAdmin; use an existing MySQL admin login."
-    fi
-
     local url="https://files.phpmyadmin.net/phpMyAdmin/5.2.2/phpMyAdmin-5.2.2-all-languages.tar.gz"
     mkdir -p /var/www/phpmyadmin /var/lib/phpmyadmin/tmp || { warn "Could not create phpMyAdmin directories."; return 1; }
     if [[ ! -f /var/www/phpmyadmin/index.php ]]; then
@@ -1913,26 +1881,12 @@ PHPEOF
             || { warn "Could not write phpMyAdmin config."; return 1; }
     fi
 
-    PMA_HASH="$(caddy hash-password --plaintext "$PMA_PASS" 2>/dev/null || true)"
-    if [[ -z "$PMA_HASH" ]]; then
-        warn "Could not hash the phpMyAdmin basic-auth password."
-        return 1
-    fi
-
     chown -R www-data:www-data /var/www/phpmyadmin /var/lib/phpmyadmin \
         || { warn "Could not set phpMyAdmin ownership."; return 1; }
     chmod 640 /var/www/phpmyadmin/config.inc.php || { warn "Could not set phpMyAdmin config permissions."; return 1; }
     chmod 700 /var/lib/phpmyadmin/tmp || { warn "Could not set phpMyAdmin temp permissions."; return 1; }
 
-    save_credentials "$creds" \
-        "phpMyAdmin" \
-        "Basic user: ${PMA_USER}" \
-        "Basic pass: ${PMA_PASS}" \
-        "MySQL user: ${MYSQL_WEB_USER}" \
-        "MySQL pass: ${MYSQL_WEB_PASS}" \
-        || { warn "Could not save phpMyAdmin credentials."; return 1; }
-
-    ok "phpMyAdmin files ready (credentials: ${creds})"
+    ok "phpMyAdmin files ready (single sign-on is configured below)"
 }
 
 install_powerdns() {
@@ -2576,9 +2530,6 @@ if (( WITH_PHPMYADMIN )); then
     redir /phpmyadmin /phpmyadmin/ 301
 
     handle_path /phpmyadmin/* {
-        basic_auth {
-            ${PMA_USER} ${PMA_HASH}
-        }
         root * /var/www/phpmyadmin
         php_fastcgi unix//run/php/php${PHP_VER}-fpm.sock
         file_server
@@ -2593,9 +2544,6 @@ CADDYEOF
 
             cat > /etc/caddy/phpmyadmin.caddy <<CADDYEOF
 :${PMA_PORT} {
-    basic_auth {
-        ${PMA_USER} ${PMA_HASH}
-    }
     root * /var/www/phpmyadmin
     php_fastcgi unix//run/php/php${PHP_VER}-fpm.sock
     file_server
@@ -2799,9 +2747,14 @@ ok "Configuration cached"
 
 if (( WITH_PHPMYADMIN )); then
     if run_as_www phpmyadmin:configure-login --no-interaction; then
-        ok "phpMyAdmin automatic database login configured"
+        ok "phpMyAdmin single sign-on configured"
     else
-        warn "phpMyAdmin automatic database login could not be configured; use its MySQL login."
+        warn "phpMyAdmin single sign-on could not be configured; use its MySQL login."
+    fi
+    if run_as_www phpmyadmin:configure-caddy --no-interaction; then
+        ok "phpMyAdmin Caddy route ready"
+    else
+        warn "phpMyAdmin Caddy route could not be updated."
     fi
 fi
 
@@ -2863,16 +2816,14 @@ if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" ]]; then
         sleep 1
     done
     case "$pma_code" in
-        401) ok "phpMyAdmin: 401 (basic auth required)" ;;
-        200) warn "phpMyAdmin answered 200 without basic auth — check /etc/caddy/phpmyadmin.caddy" ;;
+        302|303) ok "phpMyAdmin: redirects to panel sign-in" ;;
+        200) ok "phpMyAdmin: 200" ;;
+        401) warn "phpMyAdmin still asks for Caddy basic auth — run: sudo -u www-data php /var/www/panel.smaitbd.com/artisan phpmyadmin:configure-caddy" ;;
         *)   warn "phpMyAdmin check returned ${pma_code:-no response}" ;;
     esac
 fi
 
 # ---------------------------------------------------------------- summary ---
-if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" && -f /root/phpmyadmin-credentials.txt ]]; then
-    printf '\nURL: %s\n' "$PMA_URL" >> /root/phpmyadmin-credentials.txt
-fi
 
 if (( CREATED_ADMIN )) && [[ -n "$ADMIN_PASSWORD" ]]; then
     creds="/root/panel-admin-credentials.txt"
@@ -2902,7 +2853,7 @@ if (( WITH_MYSQL )) && [[ -f /root/panel-db-readonly.txt ]]; then
     echo "  MySQL:    read-only panel user in /root/panel-db-readonly.txt"
 fi
 if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" ]]; then
-    echo "  phpMyAdmin: $PMA_URL (Caddy Basic Auth; MySQL auto-login uses DB_ADMIN_*)"
+    echo "  phpMyAdmin: $PMA_URL (open from the panel Databases page; automatic sign-in)"
 fi
 if (( WITH_FAIL2BAN )); then
     echo "  fail2ban: sshd jail (fail2ban-client status sshd)"

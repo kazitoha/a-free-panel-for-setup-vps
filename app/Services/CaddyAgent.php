@@ -11,9 +11,14 @@ class CaddyAgent
 {
     private const AGENT = '/usr/local/bin/panel-caddy';
 
+    public function agentPath(): string
+    {
+        return (string) config('panel.caddy_agent', self::AGENT);
+    }
+
     public function available(): bool
     {
-        return is_executable(self::AGENT);
+        return is_executable($this->agentPath());
     }
 
     /**
@@ -43,7 +48,7 @@ class CaddyAgent
         }
 
         $process = new Process(
-            ['sudo', '-n', self::AGENT, ...$arguments],
+            ['sudo', '-n', $this->agentPath(), ...$arguments],
             base_path(),
             null,
             null,

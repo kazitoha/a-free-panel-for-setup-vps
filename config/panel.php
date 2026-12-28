@@ -95,6 +95,8 @@ return [
 
     'caddy_drafts_path' => (string) env('CADDY_DRAFTS_PATH', storage_path('app/caddy-drafts')),
 
+    'caddy_agent' => (string) env('PANEL_CADDY_AGENT', '/usr/local/bin/panel-caddy'),
+
     /*
     |--------------------------------------------------------------------------
     | Package Upgrades
@@ -113,6 +115,12 @@ return [
     'phpmyadmin_path' => (string) env('PHPMYADMIN_PATH', '/var/www/phpmyadmin'),
 
     'phpmyadmin_url' => (string) env('PHPMYADMIN_URL', '/phpmyadmin/'),
+
+    'phpmyadmin_signon_url' => (string) env('PHPMYADMIN_SIGNON_URL', ''),
+
+    'phpmyadmin_logout_url' => (string) env('PHPMYADMIN_LOGOUT_URL', ''),
+
+    'phpmyadmin_session_save_path' => (string) env('PHPMYADMIN_SESSION_SAVE_PATH', ''),
 
     'phpmyadmin_auth_path' => '/var/lib/phpmyadmin/panel-auth.inc.php',
 

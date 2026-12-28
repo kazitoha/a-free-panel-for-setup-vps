@@ -11,8 +11,10 @@ use Throwable;
 
 class GoogleDriveOAuthController extends Controller
 {
-    public function redirect(GoogleDrive $googleDrive): RedirectResponse
+    public function redirect(Request $request, GoogleDrive $googleDrive): RedirectResponse
     {
+        abort_unless($request->user()?->isAdmin() ?? false, 403);
+
         if (! $googleDrive->hasOAuthCredentials()) {
             return redirect()
                 ->route('filament.admin.pages.backups')
@@ -27,6 +29,8 @@ class GoogleDriveOAuthController extends Controller
 
     public function callback(Request $request, GoogleDrive $googleDrive): RedirectResponse
     {
+        abort_unless($request->user()?->isAdmin() ?? false, 403);
+
         $expectedState = $request->session()->pull('google_drive_oauth_state');
         $state = $request->query('state');
 

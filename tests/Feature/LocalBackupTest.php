@@ -7,6 +7,7 @@ use App\Models\LocalBackup;
 use App\Models\User;
 use App\Services\DatabaseDumper;
 use App\Services\LocalBackupManager;
+use App\Services\PanelSecurity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Livewire\Livewire;
@@ -132,6 +133,26 @@ class LocalBackupTest extends TestCase
 
         $operator = User::factory()->create(['role' => User::ROLE_OPERATOR]);
         $this->actingAs($operator)->get(route('admin.local-backups.download', $backup))->assertForbidden();
+    }
+
+    public function test_download_respects_the_panel_ip_allowlist(): void
+    {
+        $backup = LocalBackup::query()->create([
+            'requested_by' => 'Admin',
+            'type' => 'database',
+            'target' => 'site_db',
+            'status' => 'success',
+            'file_name' => 'site_db.sql.gz',
+            'file_path' => $this->base.'/backups/site_db.sql.gz',
+        ]);
+        file_put_contents($backup->file_path, 'data');
+
+        app(PanelSecurity::class)->saveAllowedIps('203.0.113.5');
+
+        $this->actingAs(User::factory()->create())
+            ->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])
+            ->get(route('admin.local-backups.download', $backup))
+            ->assertForbidden();
     }
 
     public function test_manage_backups_queues_local_database_backup(): void

@@ -56,6 +56,24 @@ class GoogleDriveBackupTest extends TestCase
         $this->assertStringContainsString('https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.file', $response->headers->get('Location'));
     }
 
+    public function test_google_oauth_routes_are_admin_only(): void
+    {
+        config([
+            'services.google_drive.client_id' => 'client-id',
+            'services.google_drive.client_secret' => 'client-secret',
+        ]);
+        $operator = User::factory()->operator()->create();
+
+        $this->actingAs($operator)
+            ->get(route('google-drive.connect'))
+            ->assertForbidden();
+
+        $this->actingAs($operator)
+            ->withSession(['google_drive_oauth_state' => 'valid-state'])
+            ->get(route('google-drive.callback', ['state' => 'valid-state', 'code' => 'authorization-code']))
+            ->assertForbidden();
+    }
+
     public function test_google_callback_rejects_a_mismatched_oauth_state(): void
     {
         Http::preventStrayRequests();

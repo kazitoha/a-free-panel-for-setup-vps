@@ -21,6 +21,22 @@ class AdminSecurityTest extends TestCase
         return $this->withServerVariables(['REMOTE_ADDR' => $ip]);
     }
 
+    public function test_panel_responses_include_security_headers(): void
+    {
+        $this->get('/admin/login')
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
+            ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+            ->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+            ->assertHeader('Content-Security-Policy', "frame-ancestors 'self'")
+            ->assertHeaderMissing('Strict-Transport-Security');
+
+        $this->get('https://localhost/admin/login')
+            ->assertOk()
+            ->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+    }
+
     public function test_every_ip_can_reach_the_login_page_when_the_allowlist_is_empty(): void
     {
         $this->requestFrom('198.51.100.7')

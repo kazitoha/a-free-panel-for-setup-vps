@@ -25,7 +25,7 @@ class ServerSetup
         ],
         'phpmyadmin' => [
             'label' => 'phpMyAdmin',
-            'description' => 'Web database browser behind Caddy basic auth. Installing it also installs MySQL if needed.',
+            'description' => 'Web database browser opened from the Databases page with automatic panel sign-in. Installing it also installs MySQL if needed.',
         ],
         'powerdns' => [
             'label' => 'PowerDNS',

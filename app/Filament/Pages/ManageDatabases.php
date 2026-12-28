@@ -104,9 +104,7 @@ class ManageDatabases extends Page implements HasTable
 
     public function phpMyAdminUrl(): string
     {
-        $url = (string) config('panel.phpmyadmin_url', '/phpmyadmin/');
-
-        return str_starts_with($url, 'http') ? $url : url($url);
+        return route('admin.phpmyadmin.signon');
     }
 
     /**
