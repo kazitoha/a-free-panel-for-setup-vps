@@ -462,4 +462,24 @@ class ConnectSyncTest extends TestCase
         Http::assertSent(fn ($request): bool => $request->url() === 'https://203.0.113.20/api/connect/state');
         Http::assertNotSent(fn ($request): bool => $request->url() === 'https://203.0.113.20/api/connect/sync');
     }
+
+    public function test_stignore_keeps_server_local_phpmyadmin_config_out_of_sync(): void
+    {
+        $manager = app(ConnectSyncManager::class);
+        $write = new \ReflectionMethod($manager, 'writeStignore');
+
+        $phpMyAdmin = $this->base.'/phpmyadmin';
+        mkdir($phpMyAdmin, 0755, true);
+        $write->invoke($manager, $phpMyAdmin, false);
+
+        $contents = (string) file_get_contents($phpMyAdmin.'/.stignore');
+        $this->assertStringContainsString("config.inc.php\n", $contents);
+        $this->assertStringContainsString('bootstrap/cache', $contents);
+
+        $other = $this->base.'/app-with-config';
+        mkdir($other, 0755, true);
+        $write->invoke($manager, $other, false);
+
+        $this->assertStringNotContainsString('config.inc.php', (string) file_get_contents($other.'/.stignore'));
+    }
 }

@@ -694,6 +694,11 @@ class ConnectSyncManager
             $lines[] = '.env.*';
         }
 
+        if (str_starts_with(basename(rtrim($folder, '/')), 'phpmyadmin')) {
+            // phpMyAdmin's config contains server-local panel/phpMyAdmin URLs.
+            $lines[] = 'config.inc.php';
+        }
+
         $contents = implode("\n", $lines)."\n";
         $path = rtrim($folder, '/').'/.stignore';
 
