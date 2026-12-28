@@ -114,6 +114,8 @@ return [
 
     'phpmyadmin_url' => (string) env('PHPMYADMIN_URL', '/phpmyadmin/'),
 
+    'phpmyadmin_auth_path' => '/var/lib/phpmyadmin/panel-auth.inc.php',
+
     /*
     |--------------------------------------------------------------------------
     | Restricted Service Helper

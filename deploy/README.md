@@ -50,8 +50,9 @@ everything:
   panel's Database/Health pages work immediately. Credentials:
   `/root/panel-db-readonly.txt`.
 - **phpMyAdmin 5.2** — at `https://<domain>/phpmyadmin/` (TLS) or
-  `http://<ip>:8081/` (no domain), behind Caddy basic auth, with a
-  full-privilege MySQL user for its login. Credentials:
+  `http://<ip>:8081/` (no domain), behind Caddy basic auth. It automatically
+  logs in to MySQL with the panel's `DB_ADMIN_*` account (credentials:
+  `/root/panel-db-admin.txt`); Caddy credentials are in
   `/root/phpmyadmin-credentials.txt`. In IP mode it is plain HTTP, so use
   `--allow-from` or add a domain before leaving it exposed.
 - **PowerDNS** — authoritative DNS with its API bound to loopback and a MySQL

@@ -2797,6 +2797,14 @@ run_as_www view:cache
 run_as_www filament:optimize >/dev/null 2>&1 || warn "filament:optimize skipped"
 ok "Configuration cached"
 
+if (( WITH_PHPMYADMIN )); then
+    if run_as_www phpmyadmin:configure-login --no-interaction; then
+        ok "phpMyAdmin automatic database login configured"
+    else
+        warn "phpMyAdmin automatic database login could not be configured; use its MySQL login."
+    fi
+fi
+
 # ------------------------------------------------------------- healthcheck --
 step "Verifying the panel"
 
@@ -2894,7 +2902,7 @@ if (( WITH_MYSQL )) && [[ -f /root/panel-db-readonly.txt ]]; then
     echo "  MySQL:    read-only panel user in /root/panel-db-readonly.txt"
 fi
 if (( WITH_PHPMYADMIN )) && [[ -n "$PMA_URL" ]]; then
-    echo "  phpMyAdmin: $PMA_URL (basic + MySQL login in /root/phpmyadmin-credentials.txt)"
+    echo "  phpMyAdmin: $PMA_URL (Caddy Basic Auth; MySQL auto-login uses DB_ADMIN_*)"
 fi
 if (( WITH_FAIL2BAN )); then
     echo "  fail2ban: sshd jail (fail2ban-client status sshd)"
