@@ -305,9 +305,12 @@ php artisan serve
      `Security/`, `Files/`, `Operations/`, `Support/` (+ `Support/Scheduling/RegistersDbScheduledTasks`).
    - `routes/console.php` is grouped by domain; DB cron-task registration lives in
      `App\Services\Support\Scheduling\RegistersDbScheduledTasks`.
-   - Remaining: Phase D — split the large Filament pages (`FileManager`, `ManageDatabases`, `Connect`)
-     into concern traits. **Deferred (2026-12-31):** a parallel UI session is reworking those same
-     pages (aaPanel-style tabs/toolbars); revisit once that lands to avoid merge conflicts.
+   - **Phase D done (2026-12-31):** the three large Filament pages are now thin compositions of
+     concern traits in `app/Filament/Pages/Concerns/`:
+     `FileManager` (8 traits: browser, editor, creation, selection, transfers, renames/deletes,
+     archives, trash), `ManageDatabases` (3 traits: instances, users, read-only table explorer),
+     `Connect` (2 traits: pairing actions, status presentation). Behavior unchanged, all tests green.
+   - Design reorganization is **complete** (A–E).
 4. Before any write-action feature, keep the agent pattern: queue from web, CLI scheduler
    executes through the sudoers-locked helper. Never give the web app a root shell.
 
@@ -334,6 +337,7 @@ php artisan serve
 | 2026-12-31 | Phase B done: all flat services moved into domain namespaces (Databases, Mail, Dns, Security, Monitoring, Hosting, Domains, Files, Backups, Operations, Support); imports, tests and Blade FQCN refs updated; 446 tests green throughout |
 | 2026-12-31 | Phase C done: `routes/console.php` grouped by domain, DB-task registration extracted to `RegistersDbScheduledTasks`; `schedule:list` set unchanged |
 | 2026-12-31 | Phase E done: `App\Services\Dns\DnsProviderClient` contract (configured + findZone) implemented by PowerDNS and Cloudflare clients; Phase D (Filament page traits) deferred until the parallel UI tab work settles |
+| 2026-12-31 | Phase D done: `FileManager`, `ManageDatabases`, `Connect` split into concern traits under `app/Filament/Pages/Concerns/` (13 traits; pages now 59–82 lines each, method sets identical, 446 tests green). Design reorganization A–E complete |
 
 ---
 
