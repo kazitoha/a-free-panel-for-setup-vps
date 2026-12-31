@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Domain;
-use App\Services\CloudflareClient;
+use App\Services\Dns\CloudflareClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;

@@ -2,7 +2,7 @@
 
 **Repo:** `git@github.com:kazitoha/a-free-panel-for-setup-vps.git`
 **Live:** https://panel.smaitbd.com/admin
-**Last updated:** 2026-12-02
+**Last updated:** 2026-12-31
 
 ---
 
@@ -45,44 +45,69 @@ If that file is ever replaced/redeployed, panel TLS renewal can break.
 
 ## 3. Current architecture
 
+Laravel 13 + Filament 5 panel. 27 console commands, 25 models, 50+ services,
+16 Filament pages, 6 resources, 5 dashboard widgets, 7 REST endpoints for
+peer-to-peer connect.
+
 ```
 app/
-├── Console/Commands/CheckSites.php     # php artisan sites:check
-├── Console/Commands/CheckServer.php    # php artisan server:check (disk + services)
-├── Console/Commands/ScanDisk.php       # php artisan disk:scan (CLI-only du/find scan)
+├── Console/Commands/                  # 27 commands (artisan namespace `panel:`, `sites:`, ...)
+│   ├── Monitoring:   CheckSites, CheckServer, CheckPanelUpdate, PruneSiteChecks, PruneActivityLog
+│   ├── Updates:      CheckPackageUpdates, RunPackageUpdates, RunPanelUpdate, SendPanelHeartbeat
+│   ├── Backups:      RunLocalBackups, RunGoogleDriveBackups, RunBackupRestores, VerifyBackups,
+│   │                 PruneGoogleDriveBackups
+│   ├── Domains:      RunDomainSchedulers, RunDomainWorkers, RunDomainDeploys, ApplyCaddyChanges
+│   ├── Services:     RunServiceActions, CheckFirewall, ApplyConnectSync
+│   ├── Ops:          InstallPanel, RunComponentInstalls, ScanDisk, AllowPanelIp,
+│   │                 ConfigurePhpMyAdmin*, RefreshMailQueue, RetryAlertDeliveries,
+│   │                 RefreshSystemSchedules
 ├── Filament/
-│   ├── Pages/ManageSettings.php        # /admin/settings (channels + thresholds)
-│   ├── Pages/ManageDisk.php            # /admin/disk (usage, largest dirs/files, cleanup)
-│   ├── Resources/Sites/               # Sites CRUD (list/edit)
-│   ├── Resources/Incidents/           # /admin/incidents (history)
-│   ├── Resources/ScheduledTasks/      # /admin/scheduler (DB-driven cron tasks)
-│   └── Widgets/
-│       ├── ServerStats.php            # CPU / RAM / disk / services / uptime
-│       └── SitesOverview.php          # sites table with UP/DOWN, ms, SSL days
-├── Models/Site.php
-├── Models/Incident.php
-├── Models/AlertChannel.php
-├── Models/Setting.php
-├── Services/
-│   ├── SiteChecker.php                # HTTP status, response ms, SSL expiry
-│   ├── ServerStats.php                # /proc stats + systemctl is-active
-│   ├── DiskUsage.php                  # df/du/find scan cached for the web UI
-│   ├── ScheduledTaskRunner.php        # runs DB cron tasks as www-data, captures output
-│   └── Alerting/
-│       ├── AlertService.php           # rules, incidents, cooldown, quiet hours
-│       ├── AlertSettings.php          # defaults + stored settings
-│       ├── TelegramSender.php         # Bot API sendMessage
-│       └── EmailSender.php            # Mail::raw to recipients
-└── Providers/Filament/AdminPanelProvider.php
-database/
-├── migrations/*_create_sites_table.php
-├── migrations/*_create_alert_channels_table.php
-├── migrations/*_create_incidents_table.php
-├── migrations/*_create_settings_table.php
-└── seeders/SiteSeeder.php             # 12 live sites
-routes/console.php                     # sites:check every minute, server:check every 5 min
-tests/Feature/PanelDashboardTest.php   # dashboard + sites page render
-tests/Feature/AlertingTest.php         # incidents, cooldown, quiet hours, settings page
+│   ├── Pages/          16 pages: FileManager, ManageDatabases, Connect, ManageSettings,
+│   │                   ManageUpdates, ManageMail, ManagePhpVersions, ManagePorts, ManageBackups,
+│   │                   ManageConfig, ManageServices, ManageCache, SecuritySettings, LogViewer,
+│   │                   Health, Setup, SystemSchedules
+│   ├── Resources/      Sites, Domains, Incidents, ScheduledTasks, Users, ActivityLogs
+│   ├── Auth/Login.php  custom login (login throttling)
+│   └── Widgets/        ServerStats, SitesOverview, SiteResponseTrend, NeedsAttention, HeartbeatStatus
+├── Http/Controllers/   ConnectPeerController (peer REST API), GoogleDriveOAuth,
+│                       LocalBackupDownload, PhpMyAdminSignon
+├── Livewire/           DomainDnsPanel, BackgroundQueueIndicator
+├── Models/             Site, SiteCheck, Domain, DomainDeploy, Incident, AlertChannel, AlertDelivery,
+│                       Setting, ScheduledTask, LocalBackup, GoogleDriveBackup, BackupRestore,
+│                       ServerStatHistory, ServiceAction, PackageUpdate, PanelUpdateRun, PanelMeta,
+│                       ConnectInvite, ConnectPeer, ComponentInstall, CaddyConfigChange,
+│                       FirewallRuleChange, ActivityLog, User
+├── Observers/          Domain, Site, ScheduledTask
+├── Policies/           Site, Domain, Incident, ScheduledTask, User, ActivityLog (admin vs operator)
+├── Rules/              ValidCronExpression, ValidIpOrCidr
+├── Services/           (~50 services; Alerting/ and Connect/ namespaced, rest flat —
+│                       being reorganized into domain folders, see Phase B below)
+│   ├── Monitoring:     SiteChecker, ServerStats, ServerHistory, UptimeHistory, Heartbeat, DiskUsage
+│   ├── Alerting/       AlertService, AlertSettings + Telegram/Slack/Discord/Email/Webhook senders
+│   ├── Domains:        DomainManager, DomainProvisioner, DomainDeployer, DomainRuntime, DomainSyncer
+│   ├── DNS:            PowerDnsClient, CloudflareClient
+│   ├── Hosting:        CaddyAgent, CaddyConfig, PhpMyAdminCaddy, PhpMyAdminSso
+│   ├── Backups:        LocalBackupManager, BackupRestoreManager, BackupVerifier,
+│   │                   GoogleDriveBackupRunner, GoogleDrive, DatabaseDumper
+│   ├── Databases:      DatabaseManager, DatabaseInspector (read-only panel_ro)
+│   ├── Mail:           MailuClient
+│   ├── Security:       FirewallAgent, FirewallManager, PanelSecurity
+│   ├── Files:          FileManager, LogViewer
+│   ├── Operations:     ProcessRunner, PackageUpdates, PanelUpdater, PanelUpdateAgent, ServerSetup,
+│   │                   SetupAgent, ServiceAgent, ServiceActionRunner, BackgroundQueue,
+│   │                   ScheduledTaskRunner, SystemSchedule
+│   ├── Support:        ActivityLogger, PanelGlobalSearchProvider, CacheManager
+│   └── Connect/        ConnectManager, ConnectSyncManager, PeerClient, SyncthingClient, ...
+└── Providers/          AppServiceProvider, Filament/AdminPanelProvider
+
+config/panel.php           all panel paths, agents, integrations (env-driven, secrets stay server-side)
+routes/console.php         25+ scheduled entries (every-minute workers + daily prunes) + DB cron tasks
+routes/api.php             connect peer endpoints (handshake, approve, state, sync, retry, disconnect)
+deploy/                    install.sh + 7 sudoers-locked root agents:
+                           panel-upgrade (apt allowlist), panel-firewall (UFW), panel-caddy (Caddy
+                           drafts), panel-service (reload/restart/crontab/Mailu queue), panel-setup
+                           (optional components), panel-connect (Syncthing), panel-update (self-update)
+tests/                     60+ feature tests (SQLite :memory:), ~10.8k lines
 ```
 
 ---
@@ -184,25 +209,27 @@ enable the channel, then press **Save & send test**.
 - [x] Role separation: `admin` (full) vs `operator` (read-only monitoring), `/admin/users`, policies on sites/incidents/tasks/users
 - [ ] Stronger admin password rotation
 
-### Phase 5 — Sites & DNS write management
-- [ ] Caddy site create/edit (validate + rollback)
-- [ ] PowerDNS API integration (zones + records)
-- [ ] SSL issue/renew button
-- [ ] Tenant custom-domain mapping UI
-- [ ] **Write agent** with command whitelist + HMAC + audit (never raw root shell)
+### Phase 5 — Sites, Domains & DNS write management ✅ (2026-12-27/31)
+- [x] `/admin/domains`: create/edit domains with hosting runtime + deploy fields, provisioning pipeline (`DomainProvisioner` → `domain_deploys` history)
+- [x] Caddy site blocks via queued changes (`caddy_config_changes` drafts → `caddy:apply` → restricted `panel-caddy` agent; panel never writes /etc directly)
+- [x] PowerDNS API integration (`PowerDnsClient`, loopback API) + Cloudflare fallback per-domain encrypted token (`CloudflareClient`)
+- [x] **Write agents** with command whitelist + sudoers lock (panel-caddy, panel-firewall, panel-setup, panel-connect, panel-update) — never a raw root shell
 
-### Phase 6 — Mail management
-- [ ] Mailu REST API integration (`API_TOKEN` in `mailu.env`)
-- [ ] Domains, mailboxes, aliases, quota, password reset
-- [ ] Queue status + SMTP test
-- [ ] DKIM/DMARC record display
+### Phase 6 — Mail management ✅ (2026-12-27)
+- [x] Mailu REST API integration (`MailuClient`, `MAILU_API_*` in server .env)
+- [x] `/admin/mail`: domains, mailboxes, aliases, quota, password reset
+- [x] Queue status + refresh (`mail:queue` scheduler command)
+- [x] Auto-connect flow when Mailu is installed on the panel host (`ConnectMailu`)
 
 ### Phase 7 — Cron / Backup / Deploy
-- [x] Panel scheduler (`/admin/scheduler`): DB tasks with cron expression/timezone, enable toggle,
-  run-now, last status/output — executes as `www-data` through `schedule:run`
-- [ ] System cron (`/etc/cron.d`, systemd timers, root jobs) — needs an allowlisted root agent
-- [ ] DB + file backups to S3/Backblaze, retention, restore
-- [ ] Git deploy pipeline (`pull → composer → migrate → cache → reload`) + rollback
+- [x] Panel scheduler (`/admin/scheduler`): DB tasks with cron expression/timezone, enable toggle, run-now, last status/output — executes as `www-data` through `schedule:run`
+- [x] System cron snapshot (`/admin/system-schedules`): /etc/crontab, /etc/cron.d, user crontabs, systemd timers — read-only, CLI-scheduled (`system:schedules`)
+- [x] Local DB + file backups (`local_backups`, download/delete, retention `backups:prune`)
+- [x] Google Drive backups (OAuth flow, upload, prune, restore verification)
+- [x] Backup restore + verification (`backups:restore`, `backups:verify` weekly + per-row)
+- [ ] Backups to S3/Backblaze (beyond Google Drive)
+- [x] Per-domain deploy pipeline (`domains:deploy` runs the queued deploy command, `domain_deploys` history)
+- [ ] Deploy rollback button
 
 ### Phase 7.5 — Reliability ✅
 - [x] Scheduler heartbeat (`panel:heartbeat`, every 5 min): detects monitoring gaps, opens `panel:scheduler` incident and notifies when it resumes
@@ -272,9 +299,13 @@ php artisan serve
 
 1. Read this file.
 2. Work in **this repo** (`a-free-panel-for-setup-vps`), not `school_management_system`.
-3. Pick the next unchecked phase.
-4. Phase 3 is built: add the Telegram bot token + chat id in **/admin/settings** and send a test.
-5. Before any write-action feature (Phase 5+), design the **agent**; do not give the web app root shell.
+3. **Design reorganization (2026-12-31):** Phase A done. Next: Phase B — move flat
+   `app/Services/*` classes into domain folders (Monitoring, Domains, Dns, Hosting, Backups,
+   Databases, Mail, Security, Files, Operations, Support), updating all imports, tests and the
+   15 Blade FQCN references. Then Phase C (scheduler grouping + registrar), Phase D (Filament
+   FileManager concern traits), Phase E (`DnsProviderClient` contract).
+4. Before any write-action feature, keep the agent pattern: queue from web, CLI scheduler
+   executes through the sudoers-locked helper. Never give the web app a root shell.
 
 ---
 
@@ -294,6 +325,8 @@ php artisan serve
 | 2026-12-02 | Package updates: `/admin/updates`, `updates:check`/`updates:run` scheduler commands, allowlisted `panel-upgrade` root agent |
 | 2026-12-12 | Security phase: audit log (`/admin/activity`, `activity:prune`), IP allowlist (`/admin/security`, `panel:allow-ip`), login throttle + lockout, admin/operator roles with policies and `/admin/users` |
 | 2026-12-12 | Reliability phase: scheduler heartbeat + daily alive summary, alert delivery history/retry, maintenance window, site uptime history with sparkline, backup restore verification (`backups:verify`) |
+| 2026-12-27 → 12-31 | Big build wave (see migrations): domains + DNS providers (PowerDNS/Cloudflare), local + Google Drive backups with restore/verify, connect peer pairing (Syncthing), Mailu management, file manager, php versions, ports, services, config editor, setup wizard |
+| 2026-12-31 | Design reorganization **Phase A**: PLAN.md architecture + roadmap rewritten to match the codebase; Phase B–E queued (services namespaces → scheduler → Filament concerns → DNS contract) |
 
 ---
 

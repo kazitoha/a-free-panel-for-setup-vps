@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Dns;
 
 use App\Models\Domain;
 use Illuminate\Http\Client\PendingRequest;

@@ -3,8 +3,8 @@
 namespace App\Filament\Pages;
 
 use App\Services\ActivityLogger;
-use App\Services\DatabaseInspector;
-use App\Services\DatabaseManager;
+use App\Services\Databases\DatabaseInspector;
+use App\Services\Databases\DatabaseManager;
 use App\Services\LocalBackupManager;
 use BackedEnum;
 use Filament\Actions\Action;

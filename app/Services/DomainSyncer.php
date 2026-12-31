@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Domain;
+use App\Services\Dns\PowerDnsClient;
 use Illuminate\Support\Facades\Cache;
 
 /**

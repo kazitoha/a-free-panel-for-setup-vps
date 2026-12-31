@@ -1,12 +1,12 @@
 <x-filament-panels::page>
     @php
         $activeTab = in_array($tab, ['health', 'browse'], true) ? $tab : 'manage';
-        $manager = app(\App\Services\DatabaseManager::class);
+        $manager = app(\App\Services\Databases\DatabaseManager::class);
         $databases = $activeTab === 'manage' ? $this->databases() : [];
         $users = $activeTab === 'manage' ? $this->users() : [];
         $editableDatabases = array_values(array_filter($databases, fn (array $db): bool => ! $db['protected']));
         $editableUsers = array_values(array_filter($users, fn (array $user): bool => ! $user['protected']));
-        $inspector = app(\App\Services\DatabaseInspector::class);
+        $inspector = app(\App\Services\Databases\DatabaseInspector::class);
         $supported = $inspector->supported();
         $size = static fn (int $bytes): string => $inspector->size($bytes);
         $tabs = ['manage' => 'Databases & users', 'health' => 'Health', 'browse' => 'Browse'];
@@ -75,7 +75,7 @@
                     <label class="panel-field">
                         <span class="panel-label">Charset</span>
                         <select wire:model="newDatabase.charset" class="panel-input">
-                            @foreach (array_keys(\App\Services\DatabaseManager::COLLATIONS) as $charset)
+                            @foreach (array_keys(\App\Services\Databases\DatabaseManager::COLLATIONS) as $charset)
                                 <option value="{{ $charset }}">{{ $charset }}</option>
                             @endforeach
                         </select>
@@ -134,7 +134,7 @@
                 <label class="panel-field">
                     <span class="panel-label">Privilege</span>
                     <select wire:model="grantForm.privilege" class="panel-input">
-                        @foreach (\App\Services\DatabaseManager::PRIVILEGES as $privilege)
+                        @foreach (\App\Services\Databases\DatabaseManager::PRIVILEGES as $privilege)
                             <option value="{{ $privilege }}">{{ $privilege }}</option>
                         @endforeach
                     </select>

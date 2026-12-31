@@ -3,8 +3,8 @@
 namespace App\Filament\Resources\Domains\Pages;
 
 use App\Filament\Resources\Domains\DomainResource;
+use App\Services\Dns\PowerDnsClient;
 use App\Services\DomainSyncer;
-use App\Services\PowerDnsClient;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Notifications\Notification;

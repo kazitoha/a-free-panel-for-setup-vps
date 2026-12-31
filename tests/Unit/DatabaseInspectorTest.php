@@ -2,7 +2,7 @@
 
 namespace Tests\Unit;
 
-use App\Services\DatabaseInspector;
+use App\Services\Databases\DatabaseInspector;
 use Tests\TestCase;
 
 class DatabaseInspectorTest extends TestCase

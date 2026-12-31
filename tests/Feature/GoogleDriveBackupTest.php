@@ -7,7 +7,7 @@ use App\Models\GoogleDriveBackup;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\DatabaseDumper;
-use App\Services\DatabaseInspector;
+use App\Services\Databases\DatabaseInspector;
 use App\Services\GoogleDriveBackupRunner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;

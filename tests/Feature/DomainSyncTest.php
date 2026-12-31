@@ -6,7 +6,7 @@ use App\Filament\Resources\Domains\Pages\ListDomains;
 use App\Models\CaddyConfigChange;
 use App\Models\Domain;
 use App\Models\User;
-use App\Services\PowerDnsClient;
+use App\Services\Dns\PowerDnsClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Mockery\MockInterface;

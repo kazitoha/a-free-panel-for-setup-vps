@@ -4,7 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Models\ComponentInstall;
 use App\Services\ActivityLogger;
-use App\Services\MailuClient;
+use App\Services\Mail\MailuClient;
 use App\Services\ServerSetup;
 use BackedEnum;
 use Filament\Notifications\Notification;

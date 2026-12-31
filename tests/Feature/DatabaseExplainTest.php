@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\ManageDatabases;
 use App\Models\User;
-use App\Services\DatabaseInspector;
+use App\Services\Databases\DatabaseInspector;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;

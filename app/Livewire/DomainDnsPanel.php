@@ -4,9 +4,9 @@ namespace App\Livewire;
 
 use App\Models\Domain;
 use App\Services\ActivityLogger;
-use App\Services\CloudflareClient;
+use App\Services\Dns\CloudflareClient;
+use App\Services\Dns\PowerDnsClient;
 use App\Services\DomainProvisioner;
-use App\Services\PowerDnsClient;
 use Filament\Notifications\Notification;
 use Illuminate\Contracts\View\View;
 use Illuminate\Validation\Rule;

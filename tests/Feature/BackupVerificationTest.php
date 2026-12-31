@@ -7,7 +7,7 @@ use App\Models\GoogleDriveBackup;
 use App\Models\Incident;
 use App\Models\User;
 use App\Services\BackupVerifier;
-use App\Services\DatabaseInspector;
+use App\Services\Databases\DatabaseInspector;
 use App\Services\GoogleDrive;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;

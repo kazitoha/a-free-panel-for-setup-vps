@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Databases\DatabaseInspector;
 use Illuminate\Support\Facades\DB;
 
 class DatabaseBackupTargets

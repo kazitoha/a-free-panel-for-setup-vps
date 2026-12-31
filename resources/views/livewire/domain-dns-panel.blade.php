@@ -110,7 +110,7 @@
                         <label class="panel-field">
                             <span class="panel-label">Type</span>
                             <select wire:model="editRecord.type" class="panel-input">
-                                @foreach (\App\Services\PowerDnsClient::RECORD_TYPES as $type)
+                                @foreach (\App\Services\Dns\PowerDnsClient::RECORD_TYPES as $type)
                                     <option value="{{ $type }}">{{ $type }}</option>
                                 @endforeach
                             </select>
@@ -146,7 +146,7 @@
                         <label class="panel-field">
                             <span class="panel-label">Type</span>
                             <select wire:model.live="newRecord.type" class="panel-input">
-                                @foreach (\App\Services\PowerDnsClient::RECORD_TYPES as $type)
+                                @foreach (\App\Services\Dns\PowerDnsClient::RECORD_TYPES as $type)
                                     <option value="{{ $type }}">{{ $type }}</option>
                                 @endforeach
                             </select>

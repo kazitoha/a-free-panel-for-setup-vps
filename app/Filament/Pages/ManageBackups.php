@@ -9,7 +9,7 @@ use App\Services\ActivityLogger;
 use App\Services\Alerting\AlertService;
 use App\Services\BackupRestoreManager;
 use App\Services\BackupVerifier;
-use App\Services\DatabaseManager;
+use App\Services\Databases\DatabaseManager;
 use App\Services\GoogleDrive;
 use App\Services\GoogleDriveBackupRunner;
 use App\Services\LocalBackupManager;

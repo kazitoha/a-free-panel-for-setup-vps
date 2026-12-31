@@ -3,7 +3,7 @@
 namespace App\Services\Connect;
 
 use App\Models\Domain;
-use App\Services\DatabaseManager;
+use App\Services\Databases\DatabaseManager;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 

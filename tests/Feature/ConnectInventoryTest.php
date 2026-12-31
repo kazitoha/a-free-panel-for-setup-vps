@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\Connect\ServerInventory;
-use App\Services\DatabaseManager;
+use App\Services\Databases\DatabaseManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Mockery\MockInterface;

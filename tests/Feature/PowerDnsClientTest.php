@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Services\PowerDnsClient;
+use App\Services\Dns\PowerDnsClient;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Tests\TestCase;
