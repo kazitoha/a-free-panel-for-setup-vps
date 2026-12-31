@@ -1,0 +1,276 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-31T00:00:00.000Z",
+  "title": "Design System: VPS Panel",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Signal Green",
+        "canonical": "#20a53a"
+      },
+      "primary-dark": {
+        "role": "primary",
+        "displayName": "Signal Green Deep",
+        "canonical": "#1a8a2f"
+      },
+      "primary-text": {
+        "role": "primary",
+        "displayName": "Signal Green Text",
+        "canonical": "#17832c"
+      },
+      "primary-soft": {
+        "role": "primary",
+        "displayName": "Signal Green Wash",
+        "canonical": "#edf8ef"
+      },
+      "neutral-bg": {
+        "role": "neutral",
+        "displayName": "Canvas Mist",
+        "canonical": "#f2f4f7"
+      },
+      "neutral-surface": {
+        "role": "neutral",
+        "displayName": "Surface White",
+        "canonical": "#ffffff"
+      },
+      "neutral-surface-soft": {
+        "role": "neutral",
+        "displayName": "Surface Soft",
+        "canonical": "#f8f9fb"
+      },
+      "neutral-border": {
+        "role": "neutral",
+        "displayName": "Border Neutral",
+        "canonical": "#e5e8ee"
+      },
+      "neutral-border-strong": {
+        "role": "neutral",
+        "displayName": "Border Strong",
+        "canonical": "#d7dce4"
+      },
+      "neutral-text": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#1f2d3d"
+      },
+      "neutral-text-soft": {
+        "role": "neutral",
+        "displayName": "Ink Soft",
+        "canonical": "#445064"
+      },
+      "neutral-muted": {
+        "role": "neutral",
+        "displayName": "Muted Slate",
+        "canonical": "#7a8699"
+      },
+      "success": {
+        "role": "semantic",
+        "displayName": "Success",
+        "canonical": "#16a34a"
+      },
+      "warning": {
+        "role": "semantic",
+        "displayName": "Warning",
+        "canonical": "#f59e0b"
+      },
+      "danger": {
+        "role": "semantic",
+        "displayName": "Danger",
+        "canonical": "#dc2626"
+      },
+      "info": {
+        "role": "semantic",
+        "displayName": "Info",
+        "canonical": "#1d4ed8"
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default UI copy, table cells, descriptions."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Page headers and card titles."
+      },
+      "stat": {
+        "displayName": "Stat",
+        "purpose": "KPI values on dashboard and health pages."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Form labels, table headers, tab labels."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Hostnames, paths, IPs, code and log lines."
+      }
+    },
+    "shadows": [
+      {
+        "name": "panel-shadow",
+        "value": "0 1px 2px rgba(16, 24, 40, 0.04)",
+        "purpose": "Structural card shadow."
+      },
+      {
+        "name": "panel-shadow-hover",
+        "value": "0 3px 10px rgba(16, 24, 40, 0.06)",
+        "purpose": "Interactive card hover."
+      },
+      {
+        "name": "panel-shadow-pop",
+        "value": "0 12px 28px -12px rgba(16, 24, 40, 0.22), 0 2px 6px rgba(16, 24, 40, 0.06)",
+        "purpose": "Modals, dropdowns, popovers."
+      },
+      {
+        "name": "panel-shadow-login",
+        "value": "0 18px 40px -18px rgba(16, 24, 40, 0.22), 0 2px 6px rgba(16, 24, 40, 0.04)",
+        "purpose": "Login card."
+      }
+    ],
+    "motion": [
+      {
+        "name": "fast",
+        "value": "0.12s ease",
+        "purpose": "Buttons, rows, tabs."
+      },
+      {
+        "name": "focus",
+        "value": "0.15s ease",
+        "purpose": "Inputs and borders."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action with Signal Green fill.",
+      "html": "<button class=\"ds-btn-primary\">Queue change</button>",
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:7px 14px; font:500 13px/1.4 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color:#fff; background:#20a53a; border:1px solid #20a53a; border-radius:4px; box-shadow:0 1px 2px rgba(32,165,58,.22); cursor:pointer; transition:background-color .12s ease, box-shadow .12s ease; } .ds-btn-primary:hover { background:#1a8a2f; border-color:#1a8a2f; box-shadow:0 2px 5px rgba(32,165,58,.25); } .ds-btn-primary:focus-visible { outline:2px solid rgba(32,165,58,.35); outline-offset:1px; } .ds-btn-primary:active { background:#176c29; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Neutral bordered action.",
+      "html": "<button class=\"ds-btn-secondary\">Refresh</button>",
+      "css": ".ds-btn-secondary { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:7px 14px; font:500 13px/1.4 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color:#445064; background:#fff; border:1px solid #d7dce4; border-radius:4px; cursor:pointer; transition:background-color .12s ease, border-color .12s ease; } .ds-btn-secondary:hover { color:#1f2d3d; background:#f6f8fa; border-color:#c6ced9; } .ds-btn-secondary:focus-visible { outline:2px solid rgba(32,165,58,.35); outline-offset:1px; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive action in neutral outline with red text.",
+      "html": "<button class=\"ds-btn-danger\">Delete</button>",
+      "css": ".ds-btn-danger { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:7px 14px; font:500 13px/1.4 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color:#b91c1c; background:#fff; border:1px solid #f0b6b2; border-radius:4px; cursor:pointer; transition:background-color .12s ease, border-color .12s ease; } .ds-btn-danger:hover { color:#991b1b; background:#fef2f2; border-color:#e59b96; } .ds-btn-danger:focus-visible { outline:2px solid rgba(220,38,38,.14); outline-offset:1px; }"
+    },
+    {
+      "name": "Panel Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Flat bordered surface with optional header strip.",
+      "html": "<section class=\"ds-card\"><header class=\"ds-card-header\">System components</header><div class=\"ds-card-body\">Card content</div></section>",
+      "css": ".ds-card { background:#fff; border:1px solid #e5e8ee; border-radius:6px; box-shadow:0 1px 2px rgba(16,24,40,.04); overflow:hidden; } .ds-card-header { padding:12px 16px; font:600 14px/1.4 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color:#1f2d3d; background:#fafbfc; border-bottom:1px solid #e5e8ee; } .ds-card-body { padding:16px; font:400 13px/1.55 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color:#445064; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Compact 34px input with green focus ring.",
+      "html": "<input class=\"ds-input\" placeholder=\"example.com\">",
+      "css": ".ds-input { width:100%; min-height:34px; padding:7px 10px; font:400 13px/1.45 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color:#1f2d3d; background:#fff; border:1px solid #d7dce4; border-radius:4px; transition:border-color .15s ease, box-shadow .15s ease; } .ds-input::placeholder { color:#9aa5b4; } .ds-input:focus { border-color:#20a53a; outline:none; box-shadow:0 0 0 2px rgba(32,165,58,.14); }"
+    },
+    {
+      "name": "Active Tab",
+      "kind": "nav",
+      "refersTo": "tab-active",
+      "description": "Horizontal aaPanel-style tab with green underline.",
+      "html": "<nav class=\"ds-tabs\"><button class=\"ds-tab ds-tab-active\">Components</button><button class=\"ds-tab\">Recent installs</button></nav>",
+      "css": ".ds-tabs { display:flex; gap:2px; border-bottom:1px solid #e5e8ee; } .ds-tab { padding:8px 14px; margin-bottom:-1px; font:500 13px/1.4 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color:#6b7785; background:transparent; border:0; border-bottom:2px solid transparent; cursor:pointer; } .ds-tab:hover { color:#1f2d3d; } .ds-tab-active { color:#17832c; border-bottom-color:#20a53a; }"
+    },
+    {
+      "name": "Success Badge",
+      "kind": "chip",
+      "refersTo": "badge-success",
+      "description": "Compact semantic status badge.",
+      "html": "<span class=\"ds-badge\">Installed</span>",
+      "css": ".ds-badge { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; font:500 11px/1.5 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color:#16803c; background:#ecfdf3; border-radius:4px; white-space:nowrap; }"
+    },
+    {
+      "name": "Data Table",
+      "kind": "card",
+      "description": "Dense 13px table with soft header strip.",
+      "html": "<table class=\"ds-table\"><thead><tr><th>Component</th><th>Status</th></tr></thead><tbody><tr><td>PowerDNS</td><td>Installed</td></tr></tbody></table>",
+      "css": ".ds-table { width:100%; border-collapse:collapse; font:400 13px/1.5 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; } .ds-table thead { background:#f7f8fa; } .ds-table th { padding:9px 14px; font:600 12px/1.4 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color:#5b6778; text-align:left; border-bottom:1px solid #e5e8ee; } .ds-table td { padding:10px 14px; color:#445064; border-bottom:1px solid #edf0f4; } .ds-table tbody tr:last-child td { border-bottom:0; } .ds-table tbody tr:hover { background:#f8fafc; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Control Room",
+    "overview": "VPS Panel is an Operate-mode admin surface for people running a server, not for browsing a website. The visual language is deliberately calm and utilitarian: flat white surfaces on a cool gray canvas, compact 13px text, thin neutral borders, and a single Signal Green accent reserved for primary actions, active navigation, and success states.\n\nIt borrows the information density and predictability of aaPanel while removing noise: every page opens with a title/description header, secondary content lives in horizontal tabs, and actions sit in a consistent toolbar. The interface should feel like a reliable instrument panel — dense enough to scan server state quickly, quiet enough that alerts and failures stand out.",
+    "keyCharacteristics": [
+      "Flat, bordered surfaces with near-invisible structural shadows.",
+      "Signal Green (#20a53a) as the sole brand accent; semantic red/amber/blue only for status.",
+      "Compact 13px body, 14px titles, 12px labels, 24px stat values.",
+      "aaPanel-style left sidebar, topbar, page header, tabs, cards, tables, and toolbars.",
+      "Both light (default) and dark themes are defined through the same CSS variables."
+    ],
+    "rules": [
+      {
+        "name": "The One Signal Rule",
+        "body": "Green means primary action, active state, or success — never decoration. Everything else stays neutral.",
+        "section": "colors"
+      },
+      {
+        "name": "The Status Pairs Rule",
+        "body": "Status colors always appear as a foreground/background pair from the panel token set (--panel-*-text on --panel-*-bg), never raw saturated fills.",
+        "section": "colors"
+      },
+      {
+        "name": "The Flat Surface Rule",
+        "body": "Never stack a shadowed card inside another shadowed card; use a header strip (panel-card-header) and dividers instead.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep the Signal Green accent (#20a53a) for primary actions, active nav/tabs and success only.",
+      "Do start every custom page with a panel-page-intro header and keep secondary sections behind panel-tabs.",
+      "Do use 1px borders and surface-tone shifts for separation before reaching for shadows.",
+      "Do use the 4px/6px radius scale and the 4/8/12/16/24px spacing rhythm.",
+      "Do keep body copy at 13px, titles at 14px and monospace at 12px for hostnames, paths, IPs and logs.",
+      "Do support dark mode through the existing CSS variables rather than hard-coded colors."
+    ],
+    "donts": [
+      "Don't add gradients, hero illustrations, glassmorphism or decorative card nesting — this is an Operate-mode console, not a landing page.",
+      "Don't use green for non-primary decoration or statuses that are not success/active.",
+      "Don't replace the compact table/tab/toolbar density with large marketing-style cards.",
+      "Don't introduce new corner radii, shadows or semantic color pairs outside the --panel-* token set.",
+      "Don't hide failures or next steps; use the existing notice/badge patterns with clear copy."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "b03f2ab7a85d362abdba1b5d7e5d8a172f2918b467c2c8c4c13f679ead8b239b"
+  }
+}
