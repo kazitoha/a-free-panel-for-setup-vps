@@ -306,7 +306,8 @@ php artisan serve
    - `routes/console.php` is grouped by domain; DB cron-task registration lives in
      `App\Services\Support\Scheduling\RegistersDbScheduledTasks`.
    - Remaining: Phase D — split the large Filament pages (`FileManager`, `ManageDatabases`, `Connect`)
-     into concern traits. Coordinate with parallel UI work (page tabs) before touching those files.
+     into concern traits. **Deferred (2026-12-31):** a parallel UI session is reworking those same
+     pages (aaPanel-style tabs/toolbars); revisit once that lands to avoid merge conflicts.
 4. Before any write-action feature, keep the agent pattern: queue from web, CLI scheduler
    executes through the sudoers-locked helper. Never give the web app a root shell.
 
@@ -332,7 +333,7 @@ php artisan serve
 | 2026-12-31 | Design reorganization **Phase A**: PLAN.md architecture + roadmap rewritten to match the codebase; Phase B–E queued (services namespaces → scheduler → Filament concerns → DNS contract) |
 | 2026-12-31 | Phase B done: all flat services moved into domain namespaces (Databases, Mail, Dns, Security, Monitoring, Hosting, Domains, Files, Backups, Operations, Support); imports, tests and Blade FQCN refs updated; 446 tests green throughout |
 | 2026-12-31 | Phase C done: `routes/console.php` grouped by domain, DB-task registration extracted to `RegistersDbScheduledTasks`; `schedule:list` set unchanged |
-| 2026-12-31 | Phase E done: `App\Services\Dns\DnsProviderClient` contract (configured + findZone) implemented by PowerDNS and Cloudflare clients; Phase D (Filament page traits) pending — coordinate with parallel UI tab work |
+| 2026-12-31 | Phase E done: `App\Services\Dns\DnsProviderClient` contract (configured + findZone) implemented by PowerDNS and Cloudflare clients; Phase D (Filament page traits) deferred until the parallel UI tab work settles |
 
 ---
 
