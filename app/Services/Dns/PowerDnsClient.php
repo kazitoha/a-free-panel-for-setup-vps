@@ -13,7 +13,7 @@ use RuntimeException;
  * The API listens on the loopback interface only; the key lives in the
  * server .env. All mutations validate their input before talking to PowerDNS.
  */
-class PowerDnsClient
+class PowerDnsClient implements DnsProviderClient
 {
     public const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA', 'PTR'];
 

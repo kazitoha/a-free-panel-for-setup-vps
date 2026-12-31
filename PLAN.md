@@ -80,23 +80,23 @@ app/
 ├── Observers/          Domain, Site, ScheduledTask
 ├── Policies/           Site, Domain, Incident, ScheduledTask, User, ActivityLog (admin vs operator)
 ├── Rules/              ValidCronExpression, ValidIpOrCidr
-├── Services/           (~50 services; Alerting/ and Connect/ namespaced, rest flat —
-│                       being reorganized into domain folders, see Phase B below)
-│   ├── Monitoring:     SiteChecker, ServerStats, ServerHistory, UptimeHistory, Heartbeat, DiskUsage
+├── Services/
+│   ├── Monitoring/     SiteChecker, ServerStats, ServerHistory, UptimeHistory, Heartbeat, DiskUsage
 │   ├── Alerting/       AlertService, AlertSettings + Telegram/Slack/Discord/Email/Webhook senders
-│   ├── Domains:        DomainManager, DomainProvisioner, DomainDeployer, DomainRuntime, DomainSyncer
-│   ├── DNS:            PowerDnsClient, CloudflareClient
-│   ├── Hosting:        CaddyAgent, CaddyConfig, PhpMyAdminCaddy, PhpMyAdminSso
-│   ├── Backups:        LocalBackupManager, BackupRestoreManager, BackupVerifier,
-│   │                   GoogleDriveBackupRunner, GoogleDrive, DatabaseDumper
-│   ├── Databases:      DatabaseManager, DatabaseInspector (read-only panel_ro)
-│   ├── Mail:           MailuClient
-│   ├── Security:       FirewallAgent, FirewallManager, PanelSecurity
-│   ├── Files:          FileManager, LogViewer
-│   ├── Operations:     ProcessRunner, PackageUpdates, PanelUpdater, PanelUpdateAgent, ServerSetup,
+│   ├── Domains/        DomainManager, DomainProvisioner, DomainDeployer, DomainRuntime, DomainSyncer
+│   ├── Dns/            PowerDnsClient, CloudflareClient, DnsProviderClient (contract)
+│   ├── Hosting/        CaddyAgent, CaddyConfig, PhpMyAdminCaddy, PhpMyAdminSso
+│   ├── Backups/        LocalBackupManager, BackupRestoreManager, BackupVerifier,
+│   │                   GoogleDriveBackupRunner, GoogleDrive, DatabaseDumper, DatabaseBackupTargets
+│   ├── Databases/      DatabaseManager, DatabaseInspector (read-only panel_ro)
+│   ├── Mail/           MailuClient
+│   ├── Security/       FirewallAgent, FirewallManager, PanelSecurity
+│   ├── Files/          FileManager, LogViewer
+│   ├── Operations/     ProcessRunner, PackageUpdates, PanelUpdater, PanelUpdateAgent, ServerSetup,
 │   │                   SetupAgent, ServiceAgent, ServiceActionRunner, BackgroundQueue,
 │   │                   ScheduledTaskRunner, SystemSchedule
-│   ├── Support:        ActivityLogger, PanelGlobalSearchProvider, CacheManager
+│   ├── Support/        ActivityLogger, PanelGlobalSearchProvider, CacheManager
+│   │   └── Scheduling/ RegistersDbScheduledTasks
 │   └── Connect/        ConnectManager, ConnectSyncManager, PeerClient, SyncthingClient, ...
 └── Providers/          AppServiceProvider, Filament/AdminPanelProvider
 
@@ -299,11 +299,14 @@ php artisan serve
 
 1. Read this file.
 2. Work in **this repo** (`a-free-panel-for-setup-vps`), not `school_management_system`.
-3. **Design reorganization (2026-12-31):** Phase A done. Next: Phase B — move flat
-   `app/Services/*` classes into domain folders (Monitoring, Domains, Dns, Hosting, Backups,
-   Databases, Mail, Security, Files, Operations, Support), updating all imports, tests and the
-   15 Blade FQCN references. Then Phase C (scheduler grouping + registrar), Phase D (Filament
-   FileManager concern traits), Phase E (`DnsProviderClient` contract).
+3. **Design reorganization (2026-12-31):** Phase A, B, C and E are done.
+   - Services live in domain namespaces: `Monitoring/`, `Alerting/`, `Domains/`, `Dns/` (+ `DnsProviderClient`
+     contract implemented by PowerDNS & Cloudflare), `Hosting/`, `Backups/`, `Databases/`, `Mail/`,
+     `Security/`, `Files/`, `Operations/`, `Support/` (+ `Support/Scheduling/RegistersDbScheduledTasks`).
+   - `routes/console.php` is grouped by domain; DB cron-task registration lives in
+     `App\Services\Support\Scheduling\RegistersDbScheduledTasks`.
+   - Remaining: Phase D — split the large Filament pages (`FileManager`, `ManageDatabases`, `Connect`)
+     into concern traits. Coordinate with parallel UI work (page tabs) before touching those files.
 4. Before any write-action feature, keep the agent pattern: queue from web, CLI scheduler
    executes through the sudoers-locked helper. Never give the web app a root shell.
 
@@ -327,6 +330,9 @@ php artisan serve
 | 2026-12-12 | Reliability phase: scheduler heartbeat + daily alive summary, alert delivery history/retry, maintenance window, site uptime history with sparkline, backup restore verification (`backups:verify`) |
 | 2026-12-27 → 12-31 | Big build wave (see migrations): domains + DNS providers (PowerDNS/Cloudflare), local + Google Drive backups with restore/verify, connect peer pairing (Syncthing), Mailu management, file manager, php versions, ports, services, config editor, setup wizard |
 | 2026-12-31 | Design reorganization **Phase A**: PLAN.md architecture + roadmap rewritten to match the codebase; Phase B–E queued (services namespaces → scheduler → Filament concerns → DNS contract) |
+| 2026-12-31 | Phase B done: all flat services moved into domain namespaces (Databases, Mail, Dns, Security, Monitoring, Hosting, Domains, Files, Backups, Operations, Support); imports, tests and Blade FQCN refs updated; 446 tests green throughout |
+| 2026-12-31 | Phase C done: `routes/console.php` grouped by domain, DB-task registration extracted to `RegistersDbScheduledTasks`; `schedule:list` set unchanged |
+| 2026-12-31 | Phase E done: `App\Services\Dns\DnsProviderClient` contract (configured + findZone) implemented by PowerDNS and Cloudflare clients; Phase D (Filament page traits) pending — coordinate with parallel UI tab work |
 
 ---
 

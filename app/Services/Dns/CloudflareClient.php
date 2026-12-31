@@ -12,7 +12,7 @@ use RuntimeException;
  * Minimal Cloudflare DNS API client used when a domain's DNS is hosted at
  * Cloudflare instead of the server's local PowerDNS instance.
  */
-class CloudflareClient
+class CloudflareClient implements DnsProviderClient
 {
     public function configured(?string $token = null): bool
     {
