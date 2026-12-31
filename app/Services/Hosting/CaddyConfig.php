@@ -1,6 +1,8 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Hosting;
+
+use App\Services\ActivityLogger;
 
 use App\Models\CaddyConfigChange;
 use RuntimeException;

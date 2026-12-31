@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\DomainDeployer;
+use App\Services\Domains\DomainDeployer;
 use Illuminate\Console\Command;
 
 class RunDomainDeploys extends Command

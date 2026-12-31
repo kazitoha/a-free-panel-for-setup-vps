@@ -2,8 +2,8 @@
 
 namespace App\Console\Commands;
 
-use App\Services\CaddyAgent;
-use App\Services\CaddyConfig;
+use App\Services\Hosting\CaddyAgent;
+use App\Services\Hosting\CaddyConfig;
 use Illuminate\Console\Command;
 
 class ApplyCaddyChanges extends Command

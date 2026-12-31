@@ -7,7 +7,7 @@ use App\Models\Domain;
 use App\Models\User;
 use App\Services\Databases\DatabaseManager;
 use App\Services\Dns\PowerDnsClient;
-use App\Services\DomainProvisioner;
+use App\Services\Domains\DomainProvisioner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\File;

@@ -2,8 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Services\CaddyAgent;
-use App\Services\PhpMyAdminCaddy;
+use App\Services\Hosting\CaddyAgent;
+use App\Services\Hosting\PhpMyAdminCaddy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Mockery\MockInterface;

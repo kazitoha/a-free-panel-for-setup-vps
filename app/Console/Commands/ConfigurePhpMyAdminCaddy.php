@@ -2,9 +2,9 @@
 
 namespace App\Console\Commands;
 
-use App\Services\CaddyAgent;
-use App\Services\CaddyConfig;
-use App\Services\PhpMyAdminCaddy;
+use App\Services\Hosting\CaddyAgent;
+use App\Services\Hosting\CaddyConfig;
+use App\Services\Hosting\PhpMyAdminCaddy;
 use Illuminate\Console\Command;
 use RuntimeException;
 use Throwable;

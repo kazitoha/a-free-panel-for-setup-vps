@@ -3,7 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Domain;
-use App\Services\DomainRuntime;
+use App\Services\Domains\DomainRuntime;
 use Illuminate\Console\Command;
 
 class RunDomainSchedulers extends Command

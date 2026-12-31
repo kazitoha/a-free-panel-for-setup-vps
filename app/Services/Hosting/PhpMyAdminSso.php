@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Hosting;
 
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Cookie;

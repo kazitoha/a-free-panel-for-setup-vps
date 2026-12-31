@@ -1,10 +1,11 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Domains;
 
 use App\Models\Domain;
 use App\Models\DomainDeploy;
 use App\Services\Alerting\AlertService;
+use App\Services\ActivityLogger;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 use Throwable;

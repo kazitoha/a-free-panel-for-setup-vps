@@ -1,9 +1,10 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Domains;
 
 use App\Models\CaddyConfigChange;
 use App\Models\Domain;
+use App\Services\Hosting\CaddyConfig;
 use RuntimeException;
 
 class DomainManager

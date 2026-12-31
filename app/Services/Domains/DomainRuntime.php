@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Domains;
 
 use App\Models\Domain;
 use Illuminate\Support\Facades\Cache;

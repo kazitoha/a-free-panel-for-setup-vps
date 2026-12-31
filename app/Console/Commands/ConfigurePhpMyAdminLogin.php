@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\PhpMyAdminSso;
+use App\Services\Hosting\PhpMyAdminSso;
 use Illuminate\Console\Command;
 
 class ConfigurePhpMyAdminLogin extends Command

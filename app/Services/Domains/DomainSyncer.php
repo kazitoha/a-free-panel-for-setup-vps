@@ -1,8 +1,9 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Domains;
 
 use App\Models\Domain;
+use App\Services\ActivityLogger;
 use App\Services\Dns\PowerDnsClient;
 use Illuminate\Support\Facades\Cache;
 

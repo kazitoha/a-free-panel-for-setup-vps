@@ -3,8 +3,8 @@
 namespace App\Filament\Pages;
 
 use App\Models\CaddyConfigChange;
-use App\Services\CaddyAgent;
-use App\Services\CaddyConfig;
+use App\Services\Hosting\CaddyAgent;
+use App\Services\Hosting\CaddyConfig;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;

@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\ActivityLogger;
-use App\Services\PhpMyAdminSso;
+use App\Services\Hosting\PhpMyAdminSso;
 use Filament\Notifications\Notification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;

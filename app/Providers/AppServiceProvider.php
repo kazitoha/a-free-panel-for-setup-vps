@@ -10,7 +10,7 @@ use App\Observers\DomainObserver;
 use App\Observers\ScheduledTaskObserver;
 use App\Observers\SiteObserver;
 use App\Services\ActivityLogger;
-use App\Services\PhpMyAdminSso;
+use App\Services\Hosting\PhpMyAdminSso;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse as LoginResponseContract;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;

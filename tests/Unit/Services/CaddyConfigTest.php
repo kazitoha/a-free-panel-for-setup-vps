@@ -3,8 +3,8 @@
 namespace Tests\Unit\Services;
 
 use App\Models\CaddyConfigChange;
-use App\Services\CaddyAgent;
-use App\Services\CaddyConfig;
+use App\Services\Hosting\CaddyAgent;
+use App\Services\Hosting\CaddyConfig;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use RuntimeException;

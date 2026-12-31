@@ -8,7 +8,7 @@ use App\Filament\Resources\Domains\Pages\ListDomains;
 use App\Models\CaddyConfigChange;
 use App\Models\Domain;
 use App\Models\User;
-use App\Services\DomainManager;
+use App\Services\Domains\DomainManager;
 use App\Services\PackageUpdates;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;

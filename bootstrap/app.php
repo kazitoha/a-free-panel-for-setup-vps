@@ -1,7 +1,7 @@
 <?php
 
 use App\Http\Middleware\SecurityHeaders;
-use App\Services\PhpMyAdminSso;
+use App\Services\Hosting\PhpMyAdminSso;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
