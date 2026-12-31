@@ -40,7 +40,7 @@ class AdminNavigationTest extends TestCase
         $groups = Filament::getPanel('admin')->getNavigationGroups();
 
         $this->assertSame(
-            ['Sites', 'Monitoring', 'Server', 'Maintenance', 'Security', 'Settings'],
+            ['Sites', 'Monitoring', 'Security', 'Server', 'Maintenance', 'Settings'],
             array_map(fn ($group): string => $group->getLabel(), array_values($groups)),
         );
 
@@ -80,7 +80,7 @@ class AdminNavigationTest extends TestCase
             ManageSettings::class => ['Settings', 1],
         ];
 
-        $allowedGroups = ['Sites', 'Monitoring', 'Server', 'Maintenance', 'Security', 'Settings'];
+        $allowedGroups = ['Sites', 'Monitoring', 'Security', 'Server', 'Maintenance', 'Settings'];
 
         foreach ($items as $item => [$group, $sort]) {
             $this->assertContains($item::getNavigationGroup(), $allowedGroups);

@@ -67,13 +67,13 @@ class AdminPanelProvider extends PanelProvider
                     ->collapsible(),
                 NavigationGroup::make('Monitoring')
                     ->collapsible(),
+                NavigationGroup::make('Security')
+                    ->collapsible()
+                    ->collapsed(),
                 NavigationGroup::make('Server')
                     ->collapsible()
                     ->collapsed(),
                 NavigationGroup::make('Maintenance')
-                    ->collapsible()
-                    ->collapsed(),
-                NavigationGroup::make('Security')
                     ->collapsible()
                     ->collapsed(),
                 NavigationGroup::make('Settings')
