@@ -2,8 +2,8 @@
 
 namespace App\Filament\Auth;
 
-use App\Services\ActivityLogger;
 use App\Services\Security\PanelSecurity;
+use App\Services\Support\ActivityLogger;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\Pages\Login as BaseLogin;

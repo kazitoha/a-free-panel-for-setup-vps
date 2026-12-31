@@ -3,8 +3,8 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
-use App\Services\ActivityLogger;
-use App\Services\CacheManager;
+use App\Services\Support\ActivityLogger;
+use App\Services\Support\CacheManager;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;

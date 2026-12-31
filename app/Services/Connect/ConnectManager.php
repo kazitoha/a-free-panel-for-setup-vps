@@ -4,7 +4,7 @@ namespace App\Services\Connect;
 
 use App\Models\ConnectInvite;
 use App\Models\ConnectPeer;
-use App\Services\ActivityLogger;
+use App\Services\Support\ActivityLogger;
 
 class ConnectManager
 {

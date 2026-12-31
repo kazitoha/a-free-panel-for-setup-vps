@@ -4,9 +4,9 @@ namespace App\Filament\Pages;
 
 use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Models\ComponentInstall;
-use App\Services\ActivityLogger;
 use App\Services\Mail\MailuClient;
 use App\Services\Operations\ServerSetup;
+use App\Services\Support\ActivityLogger;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;

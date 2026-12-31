@@ -3,7 +3,7 @@
 namespace App\Services\Backups;
 
 use App\Models\GoogleDriveBackup;
-use App\Services\ActivityLogger;
+use App\Services\Support\ActivityLogger;
 use Illuminate\Support\Facades\Cache;
 use Throwable;
 

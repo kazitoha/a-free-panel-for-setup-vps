@@ -5,7 +5,7 @@ namespace App\Services\Domains;
 use App\Models\Domain;
 use App\Models\DomainDeploy;
 use App\Services\Alerting\AlertService;
-use App\Services\ActivityLogger;
+use App\Services\Support\ActivityLogger;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 use Throwable;

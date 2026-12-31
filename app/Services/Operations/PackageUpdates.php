@@ -4,7 +4,7 @@ namespace App\Services\Operations;
 
 use App\Models\Domain;
 use App\Models\PackageUpdate;
-use App\Services\ActivityLogger;
+use App\Services\Support\ActivityLogger;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Container\Container;

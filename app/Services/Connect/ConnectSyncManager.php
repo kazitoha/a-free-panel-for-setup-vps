@@ -3,7 +3,7 @@
 namespace App\Services\Connect;
 
 use App\Models\ConnectPeer;
-use App\Services\ActivityLogger;
+use App\Services\Support\ActivityLogger;
 use Throwable;
 
 class ConnectSyncManager

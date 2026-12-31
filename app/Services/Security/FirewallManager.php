@@ -3,7 +3,7 @@
 namespace App\Services\Security;
 
 use App\Models\FirewallRuleChange;
-use App\Services\ActivityLogger;
+use App\Services\Support\ActivityLogger;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use InvalidArgumentException;

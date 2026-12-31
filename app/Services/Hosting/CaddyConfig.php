@@ -2,9 +2,8 @@
 
 namespace App\Services\Hosting;
 
-use App\Services\ActivityLogger;
-
 use App\Models\CaddyConfigChange;
+use App\Services\Support\ActivityLogger;
 use RuntimeException;
 use Throwable;
 

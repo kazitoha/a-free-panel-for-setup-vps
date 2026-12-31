@@ -3,10 +3,10 @@
 namespace App\Services\Domains;
 
 use App\Models\Domain;
-use App\Services\ActivityLogger;
 use App\Services\Databases\DatabaseManager;
 use App\Services\Dns\CloudflareClient;
 use App\Services\Dns\PowerDnsClient;
+use App\Services\Support\ActivityLogger;
 use RuntimeException;
 
 /**

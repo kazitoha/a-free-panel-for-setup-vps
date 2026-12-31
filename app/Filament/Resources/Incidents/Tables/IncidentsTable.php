@@ -3,7 +3,7 @@
 namespace App\Filament\Resources\Incidents\Tables;
 
 use App\Models\Incident;
-use App\Services\ActivityLogger;
+use App\Services\Support\ActivityLogger;
 use Filament\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;

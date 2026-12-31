@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\ManageCache;
 use App\Models\User;
-use App\Services\CacheManager;
+use App\Services\Support\CacheManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Mockery\MockInterface;

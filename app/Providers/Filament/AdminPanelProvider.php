@@ -9,7 +9,7 @@ use App\Filament\Widgets\ServerStats;
 use App\Filament\Widgets\SiteResponseTrend;
 use App\Filament\Widgets\SitesOverview;
 use App\Http\Middleware\EnforcePanelIpAllowlist;
-use App\Services\PanelGlobalSearchProvider;
+use App\Services\Support\PanelGlobalSearchProvider;
 use Filament\Enums\ThemeMode;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;

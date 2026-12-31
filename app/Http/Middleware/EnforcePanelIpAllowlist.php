@@ -2,8 +2,8 @@
 
 namespace App\Http\Middleware;
 
-use App\Services\ActivityLogger;
 use App\Services\Security\PanelSecurity;
+use App\Services\Support\ActivityLogger;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;

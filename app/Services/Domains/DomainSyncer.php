@@ -3,8 +3,8 @@
 namespace App\Services\Domains;
 
 use App\Models\Domain;
-use App\Services\ActivityLogger;
 use App\Services\Dns\PowerDnsClient;
+use App\Services\Support\ActivityLogger;
 use Illuminate\Support\Facades\Cache;
 
 /**

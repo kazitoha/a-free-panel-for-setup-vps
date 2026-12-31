@@ -2,8 +2,8 @@
 
 namespace App\Filament\Pages;
 
-use App\Services\ActivityLogger;
 use App\Services\Files\FileManager as FileManagerService;
+use App\Services\Support\ActivityLogger;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;

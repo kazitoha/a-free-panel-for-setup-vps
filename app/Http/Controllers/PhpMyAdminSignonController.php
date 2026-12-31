@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\ActivityLogger;
 use App\Services\Hosting\PhpMyAdminSso;
+use App\Services\Support\ActivityLogger;
 use Filament\Notifications\Notification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;

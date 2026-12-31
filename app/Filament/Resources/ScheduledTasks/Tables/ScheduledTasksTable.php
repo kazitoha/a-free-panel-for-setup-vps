@@ -3,7 +3,7 @@
 namespace App\Filament\Resources\ScheduledTasks\Tables;
 
 use App\Models\ScheduledTask;
-use App\Services\ActivityLogger;
+use App\Services\Support\ActivityLogger;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;

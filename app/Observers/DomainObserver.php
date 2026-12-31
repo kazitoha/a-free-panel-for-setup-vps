@@ -3,7 +3,7 @@
 namespace App\Observers;
 
 use App\Models\Domain;
-use App\Services\ActivityLogger;
+use App\Services\Support\ActivityLogger;
 use Illuminate\Database\Eloquent\Model;
 
 class DomainObserver

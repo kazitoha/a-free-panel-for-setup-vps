@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Domain;
 use App\Models\User;
-use App\Services\PanelGlobalSearchProvider;
+use App\Services\Support\PanelGlobalSearchProvider;
 use Filament\Facades\Filament;
 use Filament\Livewire\GlobalSearch;
 use Illuminate\Foundation\Testing\RefreshDatabase;

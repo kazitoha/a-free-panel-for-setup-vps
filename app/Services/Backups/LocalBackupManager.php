@@ -3,8 +3,8 @@
 namespace App\Services\Backups;
 
 use App\Models\LocalBackup;
-use App\Services\ActivityLogger;
 use App\Services\Databases\DatabaseManager;
+use App\Services\Support\ActivityLogger;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 use Symfony\Component\Process\Process;
