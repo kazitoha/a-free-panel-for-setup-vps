@@ -128,6 +128,42 @@ class DomainForm
                     ->default(true)
                     ->required(),
 
+                Section::make('DNS setup')
+                    ->description('Choose where this domain\'s DNS lives. Direct domains use the PowerDNS server on this VPS; Cloudflare domains are updated through the Cloudflare API.')
+                    ->schema([
+                        Select::make('dns_provider')
+                            ->label('DNS provider')
+                            ->options(Domain::dnsProviders())
+                            ->default(Domain::DNS_PROVIDER_LOCAL)
+                            ->required()
+                            ->live(),
+
+                        TextInput::make('cloudflare_api_token')
+                            ->label('Cloudflare API token')
+                            ->password()
+                            ->revealable()
+                            ->maxLength(255)
+                            ->placeholder('Leave blank to use CLOUDFLARE_API_TOKEN from .env')
+                            ->helperText('Needs Zone:DNS:Edit permission for the domain. Leave blank on edit to keep the saved token.')
+                            ->visible(fn (Get $get): bool => $get('dns_provider') === Domain::DNS_PROVIDER_CLOUDFLARE),
+
+                        TextInput::make('cloudflare_zone_id')
+                            ->label('Cloudflare zone ID (optional)')
+                            ->maxLength(64)
+                            ->placeholder('Auto-detected from the domain name')
+                            ->helperText('Leave blank and the panel finds the zone automatically (example.com for app.example.com).')
+                            ->visible(fn (Get $get): bool => $get('dns_provider') === Domain::DNS_PROVIDER_CLOUDFLARE),
+
+                        Toggle::make('cloudflare_proxied')
+                            ->label('Proxy through Cloudflare (orange cloud)')
+                            ->helperText('Leave off (DNS only) so Caddy can issue a Let\'s Encrypt certificate automatically. Orange cloud needs Cloudflare SSL mode Full (strict) and an origin certificate.')
+                            ->default(false)
+                            ->visible(fn (Get $get): bool => $get('dns_provider') === Domain::DNS_PROVIDER_CLOUDFLARE)
+                            ->columnSpanFull(),
+                    ])
+                    ->columns(2)
+                    ->collapsible(),
+
                 Toggle::make('provision_document_root')
                     ->label('Create document root')
                     ->helperText('Create the directory (and a starter index file) if it does not exist yet.')
@@ -135,8 +171,12 @@ class DomainForm
                     ->default(false),
 
                 Toggle::make('provision_dns')
-                    ->label('Create DNS zone')
-                    ->helperText('Create a PowerDNS zone with default A records when DNS management is configured.')
+                    ->label(fn (Get $get): string => $get('dns_provider') === Domain::DNS_PROVIDER_CLOUDFLARE
+                        ? 'Create/update Cloudflare DNS records'
+                        : 'Create DNS zone (PowerDNS)')
+                    ->helperText(fn (Get $get): string => $get('dns_provider') === Domain::DNS_PROVIDER_CLOUDFLARE
+                        ? 'Creates or updates A records for the domain (and www for an apex domain) via the Cloudflare API. Without a token, manual instructions are shown.'
+                        : 'Create a PowerDNS zone with default A records when DNS management is configured.')
                     ->default(false),
 
                 Toggle::make('provision_database')

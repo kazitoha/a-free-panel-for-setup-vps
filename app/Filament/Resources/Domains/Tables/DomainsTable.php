@@ -24,7 +24,7 @@ class DomainsTable
         return $table
             ->heading('Websites & DNS')
             ->description(fn (): string => sprintf(
-                '%d domains · %d active · DNS records are served by PowerDNS',
+                '%d domains · %d active · DNS is managed by PowerDNS or Cloudflare',
                 Domain::query()->count(),
                 Domain::query()->where('is_active', true)->count(),
             ))

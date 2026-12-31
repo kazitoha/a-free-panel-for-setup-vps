@@ -13,6 +13,7 @@ class DomainProvisioner
 {
     public function __construct(
         private PowerDnsClient $dns,
+        private CloudflareClient $cloudflare,
         private DatabaseManager $databases,
         private ActivityLogger $activity,
     ) {}
@@ -60,6 +61,96 @@ class DomainProvisioner
         $this->activity->log('domain.docroot', $message, ['domain' => $domain->domain, 'path' => $path], subject: $domain);
 
         return $message;
+    }
+
+    /**
+     * Provision DNS through the domain's selected provider.
+     *
+     * @return array{created: bool, message: string, zone: string}
+     */
+    public function provisionDns(Domain $domain): array
+    {
+        if ($domain->usesCloudflareDns()) {
+            return $this->provisionCloudflareDns($domain);
+        }
+
+        return $this->createDnsZone($domain);
+    }
+
+    /**
+     * Create or update the default A records through the Cloudflare API.
+     * Without a token, return the manual records the admin must add.
+     *
+     * @return array{created: bool, message: string, zone: string}
+     */
+    public function provisionCloudflareDns(Domain $domain): array
+    {
+        $zone = $domain->domain;
+        $ip = $this->serverIp();
+
+        if (! $this->cloudflare->configured($domain->cloudflare_api_token)) {
+            $message = $this->cloudflareInstructions($domain);
+
+            $this->activity->log('domain.dns', 'Cloudflare DNS selected; API token missing, manual records required for '.$zone, [
+                'domain' => $domain->domain,
+                'provider' => Domain::DNS_PROVIDER_CLOUDFLARE,
+                'server_ip' => $ip,
+            ], subject: $domain);
+
+            return ['created' => false, 'message' => $message, 'zone' => $zone];
+        }
+
+        if ($ip === null) {
+            $message = "Cloudflare DNS for {$zone} is ready, but PANEL_SERVER_IP is not set so no A records were created.";
+
+            return ['created' => false, 'message' => $message, 'zone' => $zone];
+        }
+
+        $result = $this->cloudflare->syncDomainRecords(
+            $domain,
+            $ip,
+            (bool) $domain->cloudflare_proxied,
+            $domain->cloudflare_api_token,
+        );
+
+        $domain->update(['cloudflare_zone_id' => $result['zone_id']]);
+
+        $changes = array_merge(
+            array_map(fn (string $name): string => "created {$name}", $result['created']),
+            array_map(fn (string $name): string => "updated {$name}", $result['updated']),
+        );
+
+        $message = sprintf(
+            'Cloudflare DNS zone %s %s%s → %s.',
+            $result['zone_name'],
+            $changes === [] ? 'already up to date' : implode(', ', $changes),
+            $domain->cloudflare_proxied ? ' (proxied)' : ' (DNS only)',
+            $ip,
+        );
+
+        $this->activity->log('domain.dns', $message, [
+            'domain' => $domain->domain,
+            'zone' => $result['zone_id'],
+            'provider' => Domain::DNS_PROVIDER_CLOUDFLARE,
+            'created' => $result['created'],
+            'updated' => $result['updated'],
+            'unchanged' => $result['unchanged'],
+        ], subject: $domain);
+
+        return ['created' => $changes !== [], 'message' => $message, 'zone' => $result['zone_name']];
+    }
+
+    public function cloudflareInstructions(Domain $domain): string
+    {
+        $ip = $this->serverIp() ?? 'this server IP';
+        $records = "A @ → {$ip} and A www → {$ip}";
+
+        if (! str_contains($domain->domain, '.')) {
+            $records = "A → {$ip}";
+        }
+
+        return "Cloudflare DNS token is not configured for {$domain->domain}. Add these records in Cloudflare: {$records}, "
+            .'use SSL/TLS mode Full (strict), or add a Cloudflare API token on the domain (or set CLOUDFLARE_API_TOKEN in .env) and run DNS setup again.';
     }
 
     /**

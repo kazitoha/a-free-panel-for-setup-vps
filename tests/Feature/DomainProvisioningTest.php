@@ -9,7 +9,9 @@ use App\Services\DatabaseManager;
 use App\Services\DomainProvisioner;
 use App\Services\PowerDnsClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -130,5 +132,100 @@ class DomainProvisioningTest extends TestCase
 
         $this->assertFalse($result['created']);
         $this->assertSame('example.com', $domain->fresh()->dns_zone);
+    }
+
+    public function test_create_domain_can_store_cloudflare_dns_settings(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(CreateDomain::class)
+            ->fillForm([
+                'domain' => 'example.com',
+                'type' => Domain::TYPE_PHP,
+                'document_root' => $this->base.'/www/example.com',
+                'php_version' => '8.4',
+                'is_active' => true,
+                'dns_provider' => Domain::DNS_PROVIDER_CLOUDFLARE,
+                'cloudflare_api_token' => 'cf-secret-token',
+                'cloudflare_zone_id' => 'zone-123',
+                'cloudflare_proxied' => true,
+                'provision_document_root' => false,
+                'provision_dns' => false,
+                'provision_database' => false,
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $domain = Domain::query()->sole();
+
+        $this->assertSame(Domain::DNS_PROVIDER_CLOUDFLARE, $domain->dns_provider);
+        $this->assertSame('cf-secret-token', $domain->cloudflare_api_token);
+        $this->assertSame('zone-123', $domain->cloudflare_zone_id);
+        $this->assertTrue($domain->cloudflare_proxied);
+    }
+
+    public function test_cloudflare_dns_provisioning_creates_records_via_api(): void
+    {
+        config([
+            'panel.server_ip' => '203.0.113.10',
+            'panel.cloudflare_api_url' => 'https://api.cloudflare.test/client/v4',
+            'panel.cloudflare_api_token' => '',
+        ]);
+
+        Http::fake(function (Request $request) {
+            $path = parse_url($request->url(), PHP_URL_PATH);
+
+            if ($request->method() === 'GET' && str_ends_with($path, '/zones')) {
+                return Http::response(['success' => true, 'result' => [['id' => 'zone-123', 'name' => 'example.com']]]);
+            }
+
+            if ($request->method() === 'GET' && str_ends_with($path, '/dns_records')) {
+                return Http::response(['success' => true, 'result' => []]);
+            }
+
+            if ($request->method() === 'POST' && str_ends_with($path, '/dns_records')) {
+                return Http::response(['success' => true, 'result' => ['id' => 'rec-1']], 201);
+            }
+
+            return Http::response(['success' => false, 'errors' => []], 500);
+        });
+
+        $domain = Domain::factory()->create([
+            'domain' => 'example.com',
+            'dns_provider' => Domain::DNS_PROVIDER_CLOUDFLARE,
+            'cloudflare_api_token' => 'cf-token',
+        ]);
+
+        $result = app(DomainProvisioner::class)->provisionDns($domain);
+
+        $this->assertTrue($result['created']);
+        $this->assertSame('example.com', $result['zone']);
+        $this->assertStringContainsString('Cloudflare DNS zone example.com', $result['message']);
+        $this->assertSame('zone-123', $domain->fresh()->cloudflare_zone_id);
+        $this->assertDatabaseHas('activity_logs', ['event' => 'domain.dns']);
+    }
+
+    public function test_cloudflare_dns_without_a_token_returns_manual_instructions(): void
+    {
+        config([
+            'panel.server_ip' => '203.0.113.10',
+            'panel.cloudflare_api_token' => '',
+        ]);
+
+        Http::fake();
+
+        $domain = Domain::factory()->create([
+            'domain' => 'example.com',
+            'dns_provider' => Domain::DNS_PROVIDER_CLOUDFLARE,
+            'cloudflare_api_token' => null,
+        ]);
+
+        $result = app(DomainProvisioner::class)->provisionDns($domain);
+
+        $this->assertFalse($result['created']);
+        $this->assertStringContainsString('A @', $result['message']);
+        $this->assertStringContainsString('203.0.113.10', $result['message']);
+        $this->assertStringContainsString('Full (strict)', $result['message']);
+        Http::assertNothingSent();
     }
 }

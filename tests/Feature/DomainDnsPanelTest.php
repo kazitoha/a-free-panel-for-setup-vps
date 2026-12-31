@@ -141,6 +141,37 @@ class DomainDnsPanelTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['event' => 'dns.record.delete']);
     }
 
+    public function test_cloudflare_domain_does_not_create_a_local_powerdns_zone(): void
+    {
+        config([
+            'panel.server_ip' => '203.0.113.10',
+            'panel.cloudflare_api_token' => '',
+        ]);
+
+        $this->mock(PowerDnsClient::class, function (MockInterface $mock): void {
+            $mock->shouldNotReceive('findZone');
+            $mock->shouldNotReceive('createZone');
+            $mock->shouldReceive('configured')->andReturnTrue();
+            $mock->shouldReceive('records')->never();
+        });
+
+        $this->actingAs(User::factory()->create());
+
+        $domain = Domain::factory()->create([
+            'domain' => 'example.com',
+            'dns_provider' => Domain::DNS_PROVIDER_CLOUDFLARE,
+            'dns_zone' => null,
+        ]);
+
+        Livewire::test(DomainDnsPanel::class, ['domain' => $domain])
+            ->assertSee('Cloudflare DNS')
+            ->assertSee('Cloudflare API token is not configured')
+            ->assertSee('203.0.113.10');
+
+        $this->assertNull($domain->fresh()->dns_zone);
+        $this->assertDatabaseMissing('activity_logs', ['event' => 'domain.dns']);
+    }
+
     public function test_operator_cannot_open_the_dns_editor(): void
     {
         $this->actingAs(User::factory()->create(['role' => User::ROLE_OPERATOR]));

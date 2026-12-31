@@ -177,6 +177,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Cloudflare DNS (optional)
+    |--------------------------------------------------------------------------
+    |
+    | Fallback API token for domains whose DNS is managed by Cloudflare. A
+    | domain can also store its own encrypted token from the Domains form.
+    |
+    */
+
+    'cloudflare_api_url' => (string) env('CLOUDFLARE_API_URL', 'https://api.cloudflare.com/client/v4'),
+
+    'cloudflare_api_token' => (string) env('CLOUDFLARE_API_TOKEN', ''),
+
+    /*
+    |--------------------------------------------------------------------------
     | Server IP & provisioning defaults
     |--------------------------------------------------------------------------
     |

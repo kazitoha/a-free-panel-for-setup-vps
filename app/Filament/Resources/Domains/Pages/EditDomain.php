@@ -15,6 +15,13 @@ class EditDomain extends EditRecord
      */
     private array $provisionOptions = [];
 
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        $data['cloudflare_api_token'] = '';
+
+        return $data;
+    }
+
     protected function mutateFormDataBeforeSave(array $data): array
     {
         $this->provisionOptions = [

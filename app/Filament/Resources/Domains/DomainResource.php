@@ -102,11 +102,11 @@ class DomainResource extends Resource
 
         if (! empty($options['dns'])) {
             try {
-                if (! $provisioner->dnsAvailable()) {
+                if (! $domain->usesCloudflareDns() && ! $provisioner->dnsAvailable()) {
                     throw new \RuntimeException('PowerDNS API is not configured (PDNS_API_URL / PDNS_API_KEY).');
                 }
 
-                $messages[] = $provisioner->createDnsZone($domain)['message'];
+                $messages[] = $provisioner->provisionDns($domain)['message'];
             } catch (Throwable $exception) {
                 $errors[] = $exception->getMessage();
             }
@@ -184,6 +184,24 @@ class DomainResource extends Resource
         $data['scheduler_enabled'] = $type === Domain::TYPE_LARAVEL && (bool) ($data['scheduler_enabled'] ?? false);
 
         $data['queue_worker_enabled'] = $type === Domain::TYPE_LARAVEL && (bool) ($data['queue_worker_enabled'] ?? false);
+
+        $provider = (string) ($data['dns_provider'] ?? Domain::DNS_PROVIDER_LOCAL);
+        $data['dns_provider'] = array_key_exists($provider, Domain::dnsProviders())
+            ? $provider
+            : Domain::DNS_PROVIDER_LOCAL;
+
+        $data['cloudflare_proxied'] = $data['dns_provider'] === Domain::DNS_PROVIDER_CLOUDFLARE
+            && (bool) ($data['cloudflare_proxied'] ?? false);
+
+        $cloudflareZoneId = trim((string) ($data['cloudflare_zone_id'] ?? ''));
+        $data['cloudflare_zone_id'] = $cloudflareZoneId === '' ? null : $cloudflareZoneId;
+
+        $cloudflareToken = trim((string) ($data['cloudflare_api_token'] ?? ''));
+        unset($data['cloudflare_api_token']);
+
+        if ($cloudflareToken !== '') {
+            $data['cloudflare_api_token'] = $cloudflareToken;
+        }
 
         if ($type === Domain::TYPE_PROXY) {
             $data['document_root'] = null;

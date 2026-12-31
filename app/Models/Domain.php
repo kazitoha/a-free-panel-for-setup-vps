@@ -20,6 +20,10 @@ class Domain extends Model
 
     public const TYPE_PROXY = 'proxy';
 
+    public const DNS_PROVIDER_LOCAL = 'local';
+
+    public const DNS_PROVIDER_CLOUDFLARE = 'cloudflare';
+
     /**
      * @return array<string, string>
      */
@@ -33,6 +37,17 @@ class Domain extends Model
         ];
     }
 
+    /**
+     * @return array<string, string>
+     */
+    public static function dnsProviders(): array
+    {
+        return [
+            self::DNS_PROVIDER_LOCAL => 'Direct domain (PowerDNS on this server)',
+            self::DNS_PROVIDER_CLOUDFLARE => 'Cloudflare DNS (API)',
+        ];
+    }
+
     protected $fillable = [
         'domain',
         'type',
@@ -43,6 +58,10 @@ class Domain extends Model
         'is_active',
         'notes',
         'dns_zone',
+        'dns_provider',
+        'cloudflare_zone_id',
+        'cloudflare_api_token',
+        'cloudflare_proxied',
         'database_name',
         'database_user',
         'scheduler_enabled',
@@ -63,6 +82,8 @@ class Domain extends Model
     {
         return [
             'is_active' => 'boolean',
+            'cloudflare_api_token' => 'encrypted',
+            'cloudflare_proxied' => 'boolean',
             'scheduler_enabled' => 'boolean',
             'queue_worker_enabled' => 'boolean',
             'runtime_state' => 'array',
@@ -92,6 +113,11 @@ class Domain extends Model
     public function isProxy(): bool
     {
         return $this->type === self::TYPE_PROXY;
+    }
+
+    public function usesCloudflareDns(): bool
+    {
+        return $this->dns_provider === self::DNS_PROVIDER_CLOUDFLARE;
     }
 
     /**

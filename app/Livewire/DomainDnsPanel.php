@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Models\Domain;
 use App\Services\ActivityLogger;
+use App\Services\CloudflareClient;
 use App\Services\DomainProvisioner;
 use App\Services\PowerDnsClient;
 use Filament\Notifications\Notification;
@@ -55,7 +56,7 @@ class DomainDnsPanel extends Component
         $this->domain = $domain;
         $this->zone = $this->resolveZone();
 
-        if ($domain->dns_zone === null) {
+        if ($domain->dns_zone === null && ! $domain->usesCloudflareDns()) {
             $this->ensureZone();
         }
     }
@@ -63,6 +64,11 @@ class DomainDnsPanel extends Component
     public function configured(): bool
     {
         return app(PowerDnsClient::class)->configured();
+    }
+
+    public function cloudflareConfigured(): bool
+    {
+        return app(CloudflareClient::class)->configured($this->domain->cloudflare_api_token);
     }
 
     /**
@@ -77,7 +83,7 @@ class DomainDnsPanel extends Component
         $this->error = null;
         $this->recordsCache = null;
 
-        if (! $this->configured()) {
+        if ($this->domain->usesCloudflareDns() || ! $this->configured()) {
             return;
         }
 
@@ -121,7 +127,7 @@ class DomainDnsPanel extends Component
      */
     public function records(): array
     {
-        if (! $this->configured() || $this->zone === '') {
+        if ($this->domain->usesCloudflareDns() || ! $this->configured() || $this->zone === '') {
             return [];
         }
 
@@ -317,11 +323,54 @@ class DomainDnsPanel extends Component
         }
     }
 
+    public function provisionCloudflare(): void
+    {
+        $this->authorizeAdmin();
+
+        $this->error = null;
+
+        try {
+            $result = app(DomainProvisioner::class)->provisionCloudflareDns($this->domain);
+            $this->domain->refresh();
+
+            Notification::make()
+                ->title($this->cloudflareConfigured() ? 'Cloudflare DNS updated' : 'Cloudflare DNS needs manual records')
+                ->body($result['message'])
+                ->success()
+                ->send();
+        } catch (Throwable $exception) {
+            $this->error = $exception->getMessage();
+            Notification::make()->title('Could not update Cloudflare DNS')->body($exception->getMessage())->danger()->send();
+        }
+    }
+
+    /**
+     * @return list<array{name: string, type: string, ttl: int, content: string, proxied: bool, disabled: bool}>
+     */
+    public function cloudflareRecords(): array
+    {
+        if (! $this->domain->usesCloudflareDns() || ! $this->cloudflareConfigured()) {
+            return [];
+        }
+
+        try {
+            return app(CloudflareClient::class)->records($this->domain, $this->domain->cloudflare_api_token);
+        } catch (Throwable $exception) {
+            $this->error = $exception->getMessage();
+
+            return [];
+        }
+    }
+
     public function render(): View
     {
         return view('livewire.domain-dns-panel', [
             'configured' => $this->configured(),
             'records' => $this->records(),
+            'isCloudflare' => $this->domain->usesCloudflareDns(),
+            'cloudflareConfigured' => $this->cloudflareConfigured(),
+            'cloudflareRecords' => $this->cloudflareRecords(),
+            'serverIp' => app(DomainProvisioner::class)->serverIp() ?? 'this server IP',
         ]);
     }
 

@@ -67,6 +67,7 @@ OPT_PHPMYADMIN=""
 OPT_FAIL2BAN=""
 OPT_POWERDNS=""
 OPT_MAILU=""
+PDNS_NAMESERVERS="${PANEL_PDNS_NAMESERVERS:-}"
 MAIL_HOSTNAME=""
 MAIL_DOMAIN=""
 MAIL_ADMIN_PASSWORD=""
@@ -134,6 +135,8 @@ Usage: bash install.sh [options]
   --phpmyadmin-port <port> phpMyAdmin port in IP mode (default: 8081)
   --with-powerdns          Install PowerDNS authoritative DNS with API (default on fresh installs)
   --no-powerdns            Do not install PowerDNS
+  --nameservers <ns1,ns2>  Public PowerDNS nameserver hostnames (default: ns1/ns2.<domain> in domain mode)
+                           Also set with PANEL_PDNS_NAMESERVERS; prompted on interactive installs
   --with-fail2ban          Install fail2ban with an sshd jail (default on fresh installs)
   --no-fail2ban            Do not install fail2ban
   --with-mailu             Install Mailu mail server with Docker (default on fresh installs with a domain)
@@ -306,6 +309,23 @@ valid_domain()  { [[ "$1" =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z
 valid_email()   { [[ "$1" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; }
 valid_timezone(){ [[ -f "/usr/share/zoneinfo/$1" ]]; }
 
+normalize_nameservers() {
+    local raw="$1" clean="" ns
+    local -a parts=()
+
+    raw="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+    [[ -n "$raw" ]] || { printf '%s' ""; return 0; }
+
+    IFS=',' read -r -a parts <<< "$raw"
+    for ns in "${parts[@]}"; do
+        [[ -n "$ns" ]] || continue
+        valid_domain "$ns" || die "Invalid DNS nameserver: $ns"
+        clean="${clean:+${clean},}${ns}"
+    done
+
+    printf '%s' "$clean"
+}
+
 default_domain_base() {
     local domain="$1"
     local IFS=.
@@ -412,6 +432,7 @@ while (( $# )); do
         --phpmyadmin-port) PMA_PORT="${2:-}"; PMA_PORT_SET=1; shift 2 ;;
         --with-powerdns)   OPT_POWERDNS=1; shift ;;
         --no-powerdns)     OPT_POWERDNS=0; shift ;;
+        --nameservers)     PDNS_NAMESERVERS="${2:-}"; shift 2 ;;
         --with-fail2ban)   OPT_FAIL2BAN=1; shift ;;
         --no-fail2ban)     OPT_FAIL2BAN=0; shift ;;
         --with-mailu)      OPT_MAILU=1; shift ;;
@@ -697,6 +718,29 @@ else
 fi
 
 valid_timezone "$TIMEZONE" || die "Unknown timezone: $TIMEZONE"
+
+# ---------------------------------------------------------------- powerdns ---
+if (( WITH_POWERDNS )); then
+    pdns_ns_default="$(read_env PDNS_DEFAULT_NAMESERVERS)"
+    if [[ -z "$pdns_ns_default" ]] && (( ! IS_IP )) && valid_domain "$DOMAIN"; then
+        pdns_ns_base="$(default_domain_base "$DOMAIN")"
+        pdns_ns_default="ns1.${pdns_ns_base},ns2.${pdns_ns_base}"
+    fi
+
+    PDNS_NAMESERVERS="$(normalize_nameservers "$PDNS_NAMESERVERS")"
+    if [[ -z "$PDNS_NAMESERVERS" ]]; then
+        PDNS_NAMESERVERS="$(ask "PowerDNS nameserver hostnames (comma separated, e.g. ns1.example.com,ns2.example.com) [${pdns_ns_default:-none}]: " "$pdns_ns_default")"
+        PDNS_NAMESERVERS="$(normalize_nameservers "$PDNS_NAMESERVERS")"
+    fi
+
+    if [[ -n "$PDNS_NAMESERVERS" ]]; then
+        ok "PowerDNS nameservers: ${PDNS_NAMESERVERS}"
+    elif (( IS_IP )); then
+        warn "No PowerDNS nameservers set yet. Pass --nameservers ns1.example.com,ns2.example.com (or set PDNS_DEFAULT_NAMESERVERS in .env) before creating DNS zones."
+    else
+        warn "No PowerDNS nameservers set yet; DNS zones cannot be created until PDNS_DEFAULT_NAMESERVERS is set."
+    fi
+fi
 
 # --------------------------------------------------------------- mailu ------
 MAIL_HOSTNAME="$(printf '%s' "$MAIL_HOSTNAME" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
@@ -1415,6 +1459,9 @@ PANEL_ADMIN_NAME="__ADMIN_NAME__"
 # PDNS_SERVER_ID=localhost
 # PDNS_DEFAULT_NAMESERVERS=ns1.example.com,ns2.example.com
 
+# Optional Cloudflare DNS fallback token (Zone:DNS:Edit).
+# CLOUDFLARE_API_TOKEN=
+
 # Server IP used for default A records, local backup retention.
 # PANEL_SERVER_IP=
 # PANEL_BACKUP_RETENTION_DAYS=14
@@ -1989,6 +2036,8 @@ PDNSCONF
     }
     pdns_set api yes || { warn "Could not write PowerDNS API settings."; return 1; }
     pdns_set api-key "$api_key" || return 1
+    pdns_set local-address 0.0.0.0 || return 1
+    pdns_set local-port 53 || return 1
     pdns_set webserver yes || return 1
     pdns_set webserver-address 127.0.0.1 || return 1
     pdns_set webserver-port "$api_port" || return 1
@@ -1997,7 +2046,10 @@ PDNSCONF
     set_env PDNS_API_URL "http://127.0.0.1:${api_port}" || { warn "Could not write PDNS_API_URL to .env."; return 1; }
     set_env PDNS_API_KEY "$api_key" || { warn "Could not write PDNS_API_KEY to .env."; return 1; }
     [[ -n "$(read_env PDNS_SERVER_ID)" ]] || set_env PDNS_SERVER_ID localhost || return 1
-    if [[ -z "$(read_env PDNS_DEFAULT_NAMESERVERS)" ]]; then
+    if [[ -n "$PDNS_NAMESERVERS" ]]; then
+        set_env PDNS_DEFAULT_NAMESERVERS "$PDNS_NAMESERVERS" \
+            || { warn "Could not write PDNS_DEFAULT_NAMESERVERS to .env."; return 1; }
+    elif [[ -z "$(read_env PDNS_DEFAULT_NAMESERVERS)" ]]; then
         if (( IS_IP )); then
             info "IP mode: set PDNS_DEFAULT_NAMESERVERS in .env before creating DNS zones."
         else
@@ -2005,18 +2057,28 @@ PDNSCONF
             ns_base="$(default_domain_base "$DOMAIN")"
             set_env PDNS_DEFAULT_NAMESERVERS "ns1.${ns_base},ns2.${ns_base}" \
                 || { warn "Could not write PDNS_DEFAULT_NAMESERVERS to .env."; return 1; }
+            PDNS_NAMESERVERS="ns1.${ns_base},ns2.${ns_base}"
         fi
     fi
+
+    local pdns_ns_saved
+    pdns_ns_saved="$(read_env PDNS_DEFAULT_NAMESERVERS)"
 
     save_credentials /root/powerdns-api.txt \
         "PowerDNS API (loopback only)" \
         "URL: http://127.0.0.1:${api_port}" \
         "API key: ${api_key}" \
+        "Nameservers: ${pdns_ns_saved:-not set}" \
+        "Server IP: ${PUBLIC_IP:-unknown}" \
+        "Point your domain's NS (and glue) records at these nameservers." \
         || { warn "Could not save PowerDNS credentials."; return 1; }
 
     systemctl enable pdns >/dev/null 2>&1 || true
     if systemctl restart pdns; then
-        ok "PowerDNS restarted with API on 127.0.0.1:${api_port}"
+        ok "PowerDNS restarted with API on 127.0.0.1:${api_port} (DNS on 0.0.0.0:53)"
+        if [[ -n "$pdns_ns_saved" ]]; then
+            info "Set your domain's NS records to: ${pdns_ns_saved} (server IP ${PUBLIC_IP:-unknown})"
+        fi
     else
         warn "PowerDNS failed to restart: journalctl -u pdns -n 50"
         return 1
