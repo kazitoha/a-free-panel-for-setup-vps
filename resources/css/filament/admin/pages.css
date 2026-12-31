@@ -148,6 +148,7 @@
 .panel-mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
     color: var(--panel-text-code);
 }
 
@@ -437,6 +438,14 @@ select.panel-input {
 .panel-link:hover {
     color: var(--panel-green-text);
     text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.panel-link:focus-visible,
+.panel-tab:focus-visible,
+.panel-checkbox input:focus-visible {
+    outline: 2px solid var(--panel-green-border);
+    outline-offset: 1px;
 }
 
 /* Tables ---------------------------------------------------------------- */
@@ -555,6 +564,7 @@ select.panel-input {
     margin-top: 6px;
     font-size: 24px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     line-height: 1.25;
     letter-spacing: -0.02em;
     color: var(--panel-text);
@@ -1321,10 +1331,6 @@ select.panel-input {
     background-color: var(--panel-green-softer);
 }
 
-.fm-table tbody tr.fm-row-selected td:first-child {
-    box-shadow: inset 2px 0 0 var(--panel-green);
-}
-
 .fm-check-col {
     width: 2.75rem;
     padding-right: 4px !important;
@@ -1413,6 +1419,7 @@ select.panel-input {
     overflow: hidden;
 }
 
+/* File-type icon tones below are content semantics (file kinds), not surface colors. */
 .fm-file-icon {
     display: inline-flex;
     flex-shrink: 0;
@@ -1420,7 +1427,7 @@ select.panel-input {
     justify-content: center;
     width: 26px;
     height: 26px;
-    border-radius: 5px;
+    border-radius: 4px;
 }
 
 .fm-file-svg {

@@ -40,6 +40,11 @@ typography:
     fontSize: "12px"
     fontWeight: 500
     lineHeight: 1.5
+  micro:
+    fontFamily: "Instrument Sans, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "11px"
+    fontWeight: 500
+    lineHeight: 1.5
   mono:
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace"
     fontSize: "12px"
@@ -149,7 +154,8 @@ Text stays compact because the interface is operational, not editorial. Weight, 
 - **Page title** (600, 14px, 1.4): inner page header title (`panel-title`) and card titles.
 - **Stat value** (600, 24px, 1.25, -0.02em tracking): dashboard/health KPI numbers.
 - **Body** (400, 13px, 1.5–1.55): table cells, descriptions, form values.
-- **Label** (500, 12–13px): form labels, table headers, tab labels, badges at 11px.
+- **Label** (500, 12–13px): form labels, table headers, tab labels.
+- **Micro** (500–600, 11px): badges, compact counters and uppercase section labels.
 - **Mono** (400, 12px, 1.55): `.panel-mono`, code blocks, logs, terminal-like values.
 
 ## Layout
@@ -178,7 +184,7 @@ Flat by default. Depth comes from 1px borders and surface-tone shifts, with shad
 - Cards, panels and modals: `6px` radius (`--panel-radius`), `8px` for login/dialog shells.
 - Inputs, buttons, badges, notices: `4px` radius (`--panel-radius-sm`).
 - Pills/count bubbles and scrollbars: `999px`.
-- Sidebar active rows use a `3px` inset green bar rather than rounded pills.
+- Sidebar active rows use a full green-tinted background with a 1px Signal Green border rather than rounded pills or one-sided bars.
 - Borders are always 1px; hover raises border contrast, not thickness.
 
 ## Components

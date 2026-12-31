@@ -86,8 +86,6 @@
     --panel-shadow-hover: 0 3px 10px rgba(16, 24, 40, 0.06);
     --panel-shadow-pop: 0 12px 28px -12px rgba(16, 24, 40, 0.22), 0 2px 6px rgba(16, 24, 40, 0.06);
     --panel-shadow-login: 0 18px 40px -18px rgba(16, 24, 40, 0.22), 0 2px 6px rgba(16, 24, 40, 0.04);
-    --panel-login-glow-green: rgba(32, 165, 58, 0.12);
-    --panel-login-glow-blue: rgba(24, 99, 220, 0.08);
     --panel-radius: 6px;
     --panel-radius-sm: 4px;
 }
@@ -167,8 +165,6 @@
     --panel-shadow-hover: 0 4px 14px rgba(0, 0, 0, 0.35);
     --panel-shadow-pop: 0 16px 36px -12px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.35);
     --panel-shadow-login: 0 22px 48px -18px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.3);
-    --panel-login-glow-green: rgba(32, 165, 58, 0.16);
-    --panel-login-glow-blue: rgba(24, 99, 220, 0.12);
 }
 
 /* Base ------------------------------------------------------------------ */
@@ -180,6 +176,16 @@ html.fi {
     background-color: var(--panel-bg);
     color: var(--panel-text);
     font-size: 13px;
+    caret-color: var(--panel-green);
+}
+
+::selection {
+    color: var(--panel-text);
+    background-color: var(--panel-green-soft);
+}
+
+html.fi {
+    scrollbar-color: var(--panel-border-strong) transparent;
 }
 
 /* Brand ----------------------------------------------------------------- */
@@ -200,8 +206,7 @@ html.fi {
     height: 30px;
     border-radius: 6px;
     color: #ffffff;
-    background: linear-gradient(145deg, #2bb548, #178a2e);
-    box-shadow: 0 2px 6px rgba(32, 165, 58, 0.28);
+    background-color: var(--panel-green);
 }
 
 .brand-logo-mark svg {
@@ -387,8 +392,9 @@ html.fi {
     min-height: 36px;
     gap: 10px;
     padding: 7px 10px;
+    border: 1px solid transparent;
     border-radius: 4px;
-    transition: background-color 0.12s ease, color 0.12s ease;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .fi-sidebar-item-btn > .fi-icon {
@@ -422,7 +428,7 @@ html.fi {
 .fi-sidebar-item.fi-active > .fi-sidebar-item-btn,
 .fi-sidebar-item.fi-sidebar-item-has-active-child-items > .fi-sidebar-item-btn {
     background-color: var(--panel-green-soft);
-    box-shadow: inset 3px 0 0 var(--panel-green);
+    border-color: var(--panel-green-border);
 }
 
 .fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-sidebar-item-label,
@@ -1027,10 +1033,7 @@ input[type='radio'] {
 .fi-simple-layout {
     position: relative;
     padding: 24px;
-    background:
-        radial-gradient(900px 420px at 12% -10%, var(--panel-login-glow-green), transparent 62%),
-        radial-gradient(760px 380px at 100% 110%, var(--panel-login-glow-blue), transparent 62%),
-        var(--panel-bg);
+    background-color: var(--panel-bg);
 }
 
 .fi-simple-main {
@@ -1042,14 +1045,6 @@ input[type='radio'] {
     border-radius: 8px;
     box-shadow: var(--panel-shadow-login);
     --tw-ring-shadow: 0 0 #0000;
-}
-
-.fi-simple-main::before {
-    position: absolute;
-    inset: 0 0 auto 0;
-    height: 3px;
-    background: linear-gradient(90deg, #20a53a, #4fbe6c);
-    content: '';
 }
 
 .fi-simple-page-content {

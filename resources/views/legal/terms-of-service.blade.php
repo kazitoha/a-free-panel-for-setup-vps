@@ -6,18 +6,20 @@
     <title>Terms of Service - {{ config('app.name', 'Server Panel') }}</title>
     <style>
         :root { color-scheme: light; }
-        body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; line-height: 1.7; color: #1f2937; background: #f8fafc; }
+        ::selection { color: #1f2d3d; background: #edf8ef; }
+        body { margin: 0; font-family: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; font-size: 13px; line-height: 1.65; color: #445064; background: #f2f4f7; caret-color: #20a53a; scrollbar-color: #d7dce4 transparent; }
         .wrap { max-width: 860px; margin: 0 auto; padding: 40px 20px 64px; }
-        .card { background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 32px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
-        h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.2; color: #111827; }
-        .meta { margin: 0 0 28px; color: #6b7280; font-size: 0.95rem; }
-        h2 { margin: 28px 0 10px; font-size: 1.2rem; color: #111827; }
+        .card { background: #ffffff; border: 1px solid #e5e8ee; border-radius: 6px; padding: 32px; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04); }
+        h1 { margin: 0 0 8px; font-size: 24px; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; color: #1f2d3d; }
+        .meta { margin: 0 0 28px; color: #7a8699; font-size: 12px; }
+        h2 { margin: 28px 0 10px; font-size: 14px; font-weight: 600; line-height: 1.4; color: #1f2d3d; }
         p { margin: 0 0 14px; }
         ul { margin: 0 0 14px 20px; padding: 0; }
         li { margin: 6px 0; }
-        a { color: #2563eb; text-decoration: none; }
-        a:hover { text-decoration: underline; }
-        .footer { margin-top: 28px; padding-top: 18px; border-top: 1px solid #e5e7eb; font-size: 0.95rem; color: #6b7280; }
+        a { color: #17832c; text-decoration: none; }
+        a:hover { text-decoration: underline; text-underline-offset: 2px; }
+        a:focus-visible { outline: 2px solid rgba(32, 165, 58, 0.35); outline-offset: 1px; }
+        .footer { margin-top: 28px; padding-top: 18px; border-top: 1px solid #e5e8ee; font-size: 12px; color: #7a8699; }
         .links { margin-top: 10px; }
         .links a { margin-right: 16px; }
     </style>

@@ -14,7 +14,7 @@
 
                 @if ($queue['counts']['running'] + $queue['counts']['queued'] > 0)
                     <span
-                        class="absolute -end-1 -top-1 grid min-w-4 place-items-center rounded-full bg-primary-600 px-1 text-[10px] font-semibold leading-4 text-white"
+                        class="absolute -end-1 -top-1 grid min-w-4 place-items-center rounded-full bg-primary-600 px-1 text-[11px] font-semibold leading-4 text-white"
                     >
                         {{ $queue['counts']['running'] + $queue['counts']['queued'] }}
                     </span>
@@ -96,7 +96,7 @@
                     <ul class="space-y-2">
                         @foreach ($queue['queued'] as $job)
                             <li wire:key="queued-{{ $job['key'] }}" class="flex items-center gap-2">
-                                <span class="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-gray-100 text-[10px] font-semibold text-gray-600 dark:bg-white/10 dark:text-gray-300">
+                                <span class="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-gray-100 text-[11px] font-semibold text-gray-600 dark:bg-white/10 dark:text-gray-300">
                                     {{ $job['position'] }}
                                 </span>
                                 <p class="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200">{{ $job['label'] }}</p>

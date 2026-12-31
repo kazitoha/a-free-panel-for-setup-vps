@@ -102,6 +102,10 @@
         "displayName": "Label",
         "purpose": "Form labels, table headers, tab labels."
       },
+      "micro": {
+        "displayName": "Micro",
+        "purpose": "Badges, compact counters and uppercase section labels."
+      },
       "mono": {
         "displayName": "Mono",
         "purpose": "Hostnames, paths, IPs, code and log lines."
@@ -271,6 +275,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "b03f2ab7a85d362abdba1b5d7e5d8a172f2918b467c2c8c4c13f679ead8b239b"
+    "digest": "8b80298799f239a5edb5557def07cba1c6a3f8d709990cc1b2b05dd69581c6c7"
   }
 }
