@@ -2,17 +2,18 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Models\BackupRestore;
 use App\Models\GoogleDriveBackup;
 use App\Models\LocalBackup;
 use App\Services\ActivityLogger;
 use App\Services\Alerting\AlertService;
-use App\Services\BackupRestoreManager;
-use App\Services\BackupVerifier;
+use App\Services\Backups\BackupRestoreManager;
+use App\Services\Backups\BackupVerifier;
+use App\Services\Backups\GoogleDrive;
+use App\Services\Backups\GoogleDriveBackupRunner;
+use App\Services\Backups\LocalBackupManager;
 use App\Services\Databases\DatabaseManager;
-use App\Services\GoogleDrive;
-use App\Services\GoogleDriveBackupRunner;
-use App\Services\LocalBackupManager;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -24,6 +25,10 @@ use UnitEnum;
 
 class ManageBackups extends Page
 {
+    use InteractsWithPanelTabs;
+
+    private const TABS = ['local', 'google'];
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
 
     protected static string|UnitEnum|null $navigationGroup = 'Maintenance';
@@ -56,6 +61,7 @@ class ManageBackups extends Page
 
     public function mount(GoogleDrive $googleDrive): void
     {
+        $this->initializePanelTab('local');
         $this->dailyBackupsEnabled = $googleDrive->scheduledBackupsEnabled();
         $this->googleConfigured = $googleDrive->isConfigured();
         $this->googleServiceAccount = $googleDrive->usesServiceAccount();

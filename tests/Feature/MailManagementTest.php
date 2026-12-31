@@ -6,8 +6,8 @@ use App\Filament\Pages\ManageMail;
 use App\Models\ComponentInstall;
 use App\Models\User;
 use App\Services\ActivityLogger;
-use App\Services\ServerSetup;
-use App\Services\SetupAgent;
+use App\Services\Operations\ServerSetup;
+use App\Services\Operations\SetupAgent;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -165,12 +165,14 @@ class MailManagementTest extends TestCase
 
         Livewire::test(ManageMail::class)
             ->assertSet('domain', 'example.com')
-            ->assertSee('info@example.com')
-            ->assertDontSee('other@elsewhere.test')
-            ->assertSee('sales@example.com')
             ->assertSee('v=spf1 mx ~all')
             ->assertSee('v=DMARC1; p=quarantine')
-            ->assertSee('mail._domainkey');
+            ->assertSee('mail._domainkey')
+            ->call('setTab', 'mailboxes')
+            ->assertSee('info@example.com')
+            ->assertDontSee('other@elsewhere.test')
+            ->call('setTab', 'aliases')
+            ->assertSee('sales@example.com');
     }
 
     public function test_admin_can_create_reset_and_delete_mailboxes(): void
@@ -252,6 +254,7 @@ class MailManagementTest extends TestCase
         ], 600);
 
         Livewire::test(ManageMail::class)
+            ->call('setTab', 'queue')
             ->assertSee('ABC123* 2048 Mon Dec 27 info@example.com');
     }
 

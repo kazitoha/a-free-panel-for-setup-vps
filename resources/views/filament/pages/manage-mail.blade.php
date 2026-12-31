@@ -103,6 +103,9 @@
                 </div>
             @endif
 
+            <x-panel-tabs :tabs="['overview' => 'Domains & DNS', 'mailboxes' => 'Mailboxes', 'aliases' => 'Aliases', 'queue' => 'Mail queue']" :active="$tab" />
+
+            @if ($tab === 'overview')
             <div class="panel-grid-2">
                 <section class="panel-card panel-card--padded panel-stack--tight">
                     <div>
@@ -156,7 +159,7 @@
                     </div>
                 </section>
             @endif
-
+            @elseif ($tab === 'mailboxes')
             <section class="panel-card panel-card--clip">
                 <div class="panel-card-header">
                     <h3 class="panel-title">Mailboxes{{ $domain ? ' · '.$domain : '' }}</h3>
@@ -250,7 +253,7 @@
                     </div>
                 </form>
             </section>
-
+            @elseif ($tab === 'aliases')
             <section class="panel-card panel-card--clip">
                 <div class="panel-card-header">
                     <h3 class="panel-title">Aliases{{ $domain ? ' · '.$domain : '' }}</h3>
@@ -308,7 +311,7 @@
                     </div>
                 </form>
             </section>
-
+            @else
             <section class="panel-card panel-card--padded panel-stack--tight">
                 <div>
                     <h3 class="panel-title">Mail queue</h3>
@@ -330,6 +333,7 @@
                     <pre class="panel-code-block panel-code-block--wrap">{{ $queue['output'] !== '' ? $queue['output'] : 'The mail queue is empty.' }}</pre>
                 @endif
             </section>
+            @endif
         @endif
     </div>
 </x-filament-panels::page>

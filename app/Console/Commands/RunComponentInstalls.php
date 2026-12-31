@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\ServerSetup;
+use App\Services\Operations\ServerSetup;
 use Illuminate\Console\Command;
 
 class RunComponentInstalls extends Command

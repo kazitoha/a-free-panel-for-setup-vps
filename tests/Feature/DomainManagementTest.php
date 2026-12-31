@@ -9,7 +9,7 @@ use App\Models\CaddyConfigChange;
 use App\Models\Domain;
 use App\Models\User;
 use App\Services\Domains\DomainManager;
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;

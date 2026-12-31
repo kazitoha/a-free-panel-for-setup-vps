@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\GoogleDrive;
+use App\Services\Backups\GoogleDrive;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;

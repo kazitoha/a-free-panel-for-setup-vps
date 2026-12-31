@@ -4,8 +4,8 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\SystemSchedules;
 use App\Models\User;
-use App\Services\ServiceAgent;
-use App\Services\SystemSchedule;
+use App\Services\Operations\ServiceAgent;
+use App\Services\Operations\SystemSchedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Mockery\MockInterface;

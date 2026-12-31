@@ -3,7 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\GoogleDriveBackup;
-use App\Services\GoogleDrive;
+use App\Services\Backups\GoogleDrive;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;

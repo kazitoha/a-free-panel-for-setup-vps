@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\LocalBackup;
-use App\Services\LocalBackupManager;
+use App\Services\Backups\LocalBackupManager;
 use Illuminate\Http\RedirectResponse;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 

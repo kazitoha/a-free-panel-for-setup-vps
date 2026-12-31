@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Resources\ScheduledTasks\Pages\CreateScheduledTask;
 use App\Models\ScheduledTask;
 use App\Models\User;
-use App\Services\ScheduledTaskRunner;
+use App\Services\Operations\ScheduledTaskRunner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;

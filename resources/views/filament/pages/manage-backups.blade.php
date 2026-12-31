@@ -1,5 +1,15 @@
 <x-filament-panels::page>
     <div class="panel-stack" wire:poll.30s>
+        <div class="panel-page-intro">
+            <div class="panel-page-intro-text">
+                <h2 class="panel-title">Backups</h2>
+                <p class="panel-subtle">Create and restore local database/file backups, or mirror database dumps to Google Drive.</p>
+            </div>
+        </div>
+
+        <x-panel-tabs :tabs="['local' => 'Local backups', 'google' => 'Google Drive']" :active="$tab" />
+
+        @if ($tab === 'google')
         <section class="panel-card panel-card--padded panel-stack">
             <div>
                 <h2 class="panel-title">Google Drive</h2>
@@ -98,7 +108,9 @@
                 <p role="status" class="panel-text-success">{{ session('success') }}</p>
             @endif
         </section>
+        @endif
 
+        @if ($tab === 'local')
         <section class="panel-card panel-card--padded panel-stack">
             <div>
                 <h2 class="panel-title">Local backups (server disk)</h2>
@@ -172,7 +184,7 @@
                                     @endif
                                 </td>
                                 <td>{{ $backup->file_name ?? '—' }}</td>
-                                <td>{{ $backup->size_bytes ? \App\Services\FileManager::humanSize($backup->size_bytes) : '—' }}</td>
+                                <td>{{ $backup->size_bytes ? \App\Services\Files\FileManager::humanSize($backup->size_bytes) : '—' }}</td>
                                 <td>{{ $backup->created_at?->diffForHumans() }}</td>
                                 <td>
                                     <div class="panel-actions">
@@ -251,6 +263,9 @@
             </section>
         @endif
 
+        @endif
+
+        @if ($tab === 'google')
         <section class="panel-card panel-card--clip">
             <div class="panel-card-header">
                 <h2 class="panel-title">Backup history</h2>
@@ -311,5 +326,6 @@
                 </table>
             </div>
         </section>
+        @endif
     </div>
 </x-filament-panels::page>

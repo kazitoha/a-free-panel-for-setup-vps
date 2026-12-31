@@ -18,33 +18,38 @@
                 </p>
             </div>
         @else
-            <section class="panel-card panel-card--padded panel-stack--tight">
-                <div class="panel-row">
-                    <div>
-                        <h2 class="panel-title">Log file</h2>
-                        <p class="panel-subtle">
-                            {{ $this->fileSize }} · {{ count($entries) }} {{ \Illuminate\Support\Str::plural('entry', count($entries)) }} shown
-                        </p>
-                    </div>
+            <div class="panel-page-intro">
+                <div class="panel-page-intro-text">
+                    <h2 class="panel-title">Log viewer</h2>
+                    <p class="panel-subtle">
+                        {{ $this->fileSize }} · {{ count($entries) }} {{ \Illuminate\Support\Str::plural('entry', count($entries)) }} shown
+                    </p>
+                </div>
 
-                    <div class="panel-actions">
-                        <button type="button" wire:click="reload" class="btn btn-secondary">
-                            Refresh
-                        </button>
-                        <button type="button"
-                                wire:click="downloadFile"
-                                class="btn btn-secondary">
-                            Download
-                        </button>
-                        @if (auth()->user()?->isAdmin())
-                        <button type="button"
-                                wire:click="clearFile"
-                                wire:confirm="Truncate {{ basename($file) }}? This cannot be undone."
-                                class="btn btn-danger">
-                            Clear log
-                        </button>
-                        @endif
-                    </div>
+                <div class="panel-actions">
+                    <button type="button" wire:click="reload" class="btn btn-secondary">
+                        Refresh
+                    </button>
+                    <button type="button"
+                            wire:click="downloadFile"
+                            class="btn btn-secondary">
+                        Download
+                    </button>
+                    @if (auth()->user()?->isAdmin())
+                    <button type="button"
+                            wire:click="clearFile"
+                            wire:confirm="Truncate {{ basename($file) }}? This cannot be undone."
+                            class="btn btn-danger">
+                        Clear log
+                    </button>
+                    @endif
+                </div>
+            </div>
+
+            <section class="panel-card panel-card--padded panel-stack--tight">
+                <div>
+                    <h3 class="panel-title">File &amp; filters</h3>
+                    <p class="panel-subtle">Pick a log file, filter by level and search within the latest entries.</p>
                 </div>
 
                 <div class="fm-log-controls">
@@ -54,7 +59,7 @@
                             <x-filament::input.select id="log-file" wire:model.live="file">
                                 @foreach ($files as $logFile)
                                     <option value="{{ $logFile['path'] }}">
-                                        {{ $logFile['name'] }} · {{ \App\Services\FileManager::humanSize($logFile['size']) }}
+                                        {{ $logFile['name'] }} · {{ \App\Services\Files\FileManager::humanSize($logFile['size']) }}
                                     </option>
                                 @endforeach
                             </x-filament::input.select>
@@ -65,7 +70,7 @@
                         <label class="panel-label" for="log-level">Level</label>
                         <x-filament::input.wrapper>
                             <x-filament::input.select id="log-level" wire:model.live="level">
-                                @foreach (\App\Services\LogViewer::LEVELS as $logLevel)
+                                @foreach (\App\Services\Files\LogViewer::LEVELS as $logLevel)
                                     <option value="{{ $logLevel }}">{{ ucfirst($logLevel) }}</option>
                                 @endforeach
                             </x-filament::input.select>

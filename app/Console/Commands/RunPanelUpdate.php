@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\PanelUpdater;
+use App\Services\Operations\PanelUpdater;
 use Illuminate\Console\Command;
 
 class RunPanelUpdate extends Command

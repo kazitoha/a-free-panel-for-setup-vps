@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Files;
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;

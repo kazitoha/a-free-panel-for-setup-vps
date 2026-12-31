@@ -26,6 +26,9 @@
             </div>
         @endif
 
+        <x-panel-tabs :tabs="['services' => 'Services', 'history' => 'Recent actions']" :active="$tab" />
+
+        @if ($tab === 'services')
         <section class="panel-card panel-card--clip">
             <div class="panel-card-header">
                 <h3 class="panel-title">Services</h3>
@@ -79,7 +82,7 @@
                 </table>
             </div>
         </section>
-
+        @else
         <section class="panel-card panel-card--clip">
             <div class="panel-card-header">
                 <h3 class="panel-title">Recent service actions</h3>
@@ -120,5 +123,6 @@
                 </table>
             </div>
         </section>
+        @endif
     </div>
 </x-filament-panels::page>

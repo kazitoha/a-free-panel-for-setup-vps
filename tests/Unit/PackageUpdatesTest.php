@@ -2,7 +2,7 @@
 
 namespace Tests\Unit;
 
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use PHPUnit\Framework\TestCase;
 
 class PackageUpdatesTest extends TestCase

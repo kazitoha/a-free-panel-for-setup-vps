@@ -5,7 +5,7 @@ namespace App\Console\Commands;
 use App\Models\GoogleDriveBackup;
 use App\Services\ActivityLogger;
 use App\Services\Alerting\AlertService;
-use App\Services\BackupVerifier;
+use App\Services\Backups\BackupVerifier;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Collection;
 

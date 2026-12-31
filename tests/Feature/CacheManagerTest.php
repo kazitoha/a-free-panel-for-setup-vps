@@ -33,7 +33,11 @@ class CacheManagerTest extends TestCase
         $this->actingAs($admin)
             ->get('/admin/cache')
             ->assertOk()
+            ->assertSee('Cache status');
+
+        Livewire::test(ManageCache::class)
             ->assertSee('Cache status')
+            ->call('setTab', 'actions')
             ->assertSee('Clear app cache')
             ->assertSee('Rebuild caches');
 

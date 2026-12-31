@@ -4,7 +4,7 @@ namespace App\Filament\Resources\Domains\Tables;
 
 use App\Filament\Resources\Domains\DomainResource;
 use App\Models\Domain;
-use App\Services\ServiceActionRunner;
+use App\Services\Operations\ServiceActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;

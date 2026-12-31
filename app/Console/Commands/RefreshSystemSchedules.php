@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\SystemSchedule;
+use App\Services\Operations\SystemSchedule;
 use Illuminate\Console\Command;
 
 class RefreshSystemSchedules extends Command

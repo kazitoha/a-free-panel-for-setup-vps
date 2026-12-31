@@ -1,9 +1,10 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Operations;
 
 use App\Models\Domain;
 use App\Models\PackageUpdate;
+use App\Services\ActivityLogger;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Container\Container;

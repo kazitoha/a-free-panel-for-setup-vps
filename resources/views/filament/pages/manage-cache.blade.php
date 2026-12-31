@@ -1,8 +1,21 @@
 <x-filament-panels::page>
     <div class="panel-stack" wire:poll.60s>
+        <div class="panel-page-intro">
+            <div class="panel-page-intro-text">
+                <h2 class="panel-title">Cache &amp; optimization</h2>
+                <p class="panel-subtle">Inspect cache state and run safe maintenance actions for the panel.</p>
+            </div>
+            <div class="panel-actions">
+                <button type="button" wire:click="refreshStatus" class="btn btn-secondary">Refresh status</button>
+            </div>
+        </div>
+
+        <x-panel-tabs :tabs="['status' => 'Cache status', 'actions' => 'Clear & optimize']" :active="$tab" />
+
+        @if ($tab === 'status')
         <section class="panel-card panel-card--padded panel-stack">
             <div>
-                <h2 class="panel-title">Cache status</h2>
+                <h3 class="panel-title">Cache status</h3>
                 <p class="panel-subtle">Application cache, Laravel caches and PHP OPcache for the panel.</p>
             </div>
             <div class="panel-list">
@@ -43,7 +56,7 @@
                 @endif
             </div>
         </section>
-
+        @else
         <div class="panel-grid-2">
             <section class="panel-card panel-card--padded panel-stack">
                 <div>
@@ -77,5 +90,6 @@
                 </div>
             </section>
         </div>
+        @endif
     </div>
 </x-filament-panels::page>

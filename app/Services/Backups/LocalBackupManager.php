@@ -1,8 +1,9 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Backups;
 
 use App\Models\LocalBackup;
+use App\Services\ActivityLogger;
 use App\Services\Databases\DatabaseManager;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;

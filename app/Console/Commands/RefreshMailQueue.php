@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\ServiceAgent;
+use App\Services\Operations\ServiceAgent;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Throwable;

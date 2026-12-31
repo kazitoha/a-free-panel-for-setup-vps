@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Operations;
 
 use Symfony\Component\Process\Process;
 use Throwable;

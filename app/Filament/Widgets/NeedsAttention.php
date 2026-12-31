@@ -12,7 +12,7 @@ use App\Models\ScheduledTask;
 use App\Models\Site;
 use App\Services\Monitoring\Heartbeat;
 use App\Services\Monitoring\ServerStats;
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use Filament\Widgets\Widget;
 use Illuminate\Support\Str;
 

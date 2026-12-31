@@ -2,11 +2,12 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Models\PackageUpdate;
 use App\Models\PanelUpdateRun;
 use App\Services\ActivityLogger;
-use App\Services\PackageUpdates;
-use App\Services\PanelUpdater;
+use App\Services\Operations\PackageUpdates;
+use App\Services\Operations\PanelUpdater;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -29,7 +30,10 @@ use UnitEnum;
 
 class ManageUpdates extends Page implements HasTable
 {
+    use InteractsWithPanelTabs;
     use InteractsWithTable;
+
+    private const TABS = ['panel', 'packages', 'history'];
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowPath;
 
@@ -44,6 +48,11 @@ class ManageUpdates extends Page implements HasTable
     protected static ?int $navigationSort = 2;
 
     protected string $view = 'filament.pages.manage-updates';
+
+    public function mount(): void
+    {
+        $this->initializePanelTab('panel');
+    }
 
     public static function getNavigationBadge(): ?string
     {
@@ -198,29 +207,38 @@ class ManageUpdates extends Page implements HasTable
 
     public function content(Schema $schema): Schema
     {
-        return $schema
-            ->components([
-                ...($this->agentAvailable()
-                    ? []
-                    : [
-                        Callout::make('Agent not installed')
-                            ->description('The panel-upgrade agent is missing on this server, so upgrades cannot run. See deploy/README.md in the repo for installation steps.')
-                            ->danger(),
-                    ]),
+        if ($this->tab === 'packages') {
+            return $schema
+                ->components([
+                    ...($this->agentAvailable()
+                        ? []
+                        : [
+                            Callout::make('Agent not installed')
+                                ->description('The panel-upgrade agent is missing on this server, so upgrades cannot run. See deploy/README.md in the repo for installation steps.')
+                                ->danger(),
+                        ]),
 
-                Section::make('Upgradable packages')
-                    ->description($this->indexDescription())
-                    ->schema([
-                        EmbeddedTable::make(),
-                    ]),
+                    Section::make('Upgradable packages')
+                        ->description($this->indexDescription())
+                        ->schema([
+                            EmbeddedTable::make(),
+                        ]),
+                ]);
+        }
 
-                Section::make('Upgrade history')
-                    ->description('Queued upgrades are executed by the server scheduler (CLI) within a minute.')
-                    ->schema([
-                        UnorderedList::make($this->historyItems())
-                            ->columns(1),
-                    ]),
-            ]);
+        if ($this->tab === 'history') {
+            return $schema
+                ->components([
+                    Section::make('Upgrade history')
+                        ->description('Queued upgrades are executed by the server scheduler (CLI) within a minute.')
+                        ->schema([
+                            UnorderedList::make($this->historyItems())
+                                ->columns(1),
+                        ]),
+                ]);
+        }
+
+        return $schema->components([]);
     }
 
     /**

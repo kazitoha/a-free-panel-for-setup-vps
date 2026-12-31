@@ -13,17 +13,17 @@
     @endphp
 
     <div class="panel-stack">
-        <div class="panel-tabs" role="tablist">
-            @foreach ($tabs as $key => $label)
-                <button type="button"
-                        role="tab"
-                        aria-selected="{{ $activeTab === $key ? 'true' : 'false' }}"
-                        @class(['panel-tab', 'panel-tab--active' => $activeTab === $key])
-                        wire:click="setTab('{{ $key }}')">
-                    {{ $label }}
-                </button>
-            @endforeach
+        <div class="panel-page-intro">
+            <div class="panel-page-intro-text">
+                <h2 class="panel-title">Databases &amp; users</h2>
+                <p class="panel-subtle">Host: <code>127.0.0.1</code> · Panel database and system databases are protected.</p>
+            </div>
+            <a href="{{ $this->phpMyAdminUrl() }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+                Open phpMyAdmin
+            </a>
         </div>
+
+        <x-panel-tabs :tabs="$tabs" :active="$activeTab" />
 
         @if ($activeTab === 'manage')
         @if (! $this->available())
@@ -35,16 +35,6 @@
                 </p>
             </div>
         @endif
-
-        <div class="panel-page-intro">
-            <div class="panel-page-intro-text">
-                <h2 class="panel-title">Databases &amp; users</h2>
-                <p class="panel-subtle">Host: <code>127.0.0.1</code> · Panel database and system databases are protected.</p>
-            </div>
-            <a href="{{ $this->phpMyAdminUrl() }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
-                Open phpMyAdmin
-            </a>
-        </div>
 
         @if ($credentials)
             <div class="panel-notice panel-notice--success">

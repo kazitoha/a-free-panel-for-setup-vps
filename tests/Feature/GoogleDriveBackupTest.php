@@ -6,9 +6,9 @@ use App\Filament\Pages\ManageBackups;
 use App\Models\GoogleDriveBackup;
 use App\Models\Setting;
 use App\Models\User;
-use App\Services\DatabaseDumper;
+use App\Services\Backups\DatabaseDumper;
+use App\Services\Backups\GoogleDriveBackupRunner;
 use App\Services\Databases\DatabaseInspector;
-use App\Services\GoogleDriveBackupRunner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -31,7 +31,7 @@ class GoogleDriveBackupTest extends TestCase
         $user = User::factory()->create();
 
         $this->actingAs($user)
-            ->get('/admin/backups')
+            ->get('/admin/backups?tab=google')
             ->assertOk()
             ->assertSee('Database backups')
             ->assertSee('Google Drive is not configured yet')
@@ -334,7 +334,7 @@ class GoogleDriveBackupTest extends TestCase
         $user = User::factory()->create();
 
         $this->actingAs($user)
-            ->get('/admin/backups')
+            ->get('/admin/backups?tab=google')
             ->assertOk()
             ->assertSee('Connected as panel-backup@panel-test.iam.gserviceaccount.com')
             ->assertSee('does not expire')
@@ -357,7 +357,7 @@ class GoogleDriveBackupTest extends TestCase
         $this->assertDatabaseCount('google_drive_backups', 0);
 
         $this->actingAs($user)
-            ->get('/admin/backups')
+            ->get('/admin/backups?tab=google')
             ->assertOk()
             ->assertSee('Service account folder is missing')
             ->assertSee('GOOGLE_DRIVE_FOLDER_ID');

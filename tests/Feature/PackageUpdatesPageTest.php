@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Pages\ManageUpdates;
 use App\Models\PackageUpdate;
 use App\Models\User;
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -27,6 +27,7 @@ class PackageUpdatesPageTest extends TestCase
         $this->fakeUpdates();
 
         Livewire::test(ManageUpdates::class)
+            ->call('setTab', 'packages')
             ->assertOk()
             ->assertSee('caddy')
             ->assertSee('mysql-server-8.0')
@@ -115,7 +116,10 @@ class PackageUpdatesPageTest extends TestCase
             }
         });
 
-        Livewire::test(ManageUpdates::class)->assertOk()->assertSee('No updates available');
+        Livewire::test(ManageUpdates::class)
+            ->call('setTab', 'packages')
+            ->assertOk()
+            ->assertSee('No updates available');
     }
 
     /**

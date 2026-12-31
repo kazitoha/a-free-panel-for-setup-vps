@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Models\FirewallRuleChange;
 use App\Services\Security\FirewallManager;
 use BackedEnum;
@@ -32,7 +33,10 @@ use UnitEnum;
 
 class ManagePorts extends Page implements HasTable
 {
+    use InteractsWithPanelTabs;
     use InteractsWithTable;
+
+    private const TABS = ['firewall', 'listening', 'history'];
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedGlobeAlt;
 
@@ -60,6 +64,7 @@ class ManagePorts extends Page implements HasTable
 
     public function mount(FirewallManager $firewall): void
     {
+        $this->initializePanelTab('firewall');
         $this->snapshot = $firewall->snapshot();
         $this->form->fill([
             'operation' => 'allow',
@@ -170,43 +175,49 @@ class ManagePorts extends Page implements HasTable
                 ->danger();
         }
 
-        $components[] = Section::make('UFW firewall')
-            ->description($this->firewallDescription())
-            ->schema([
-                EmbeddedTable::make(),
-            ]);
+        if ($this->tab === 'firewall') {
+            $components[] = Section::make('UFW firewall')
+                ->description($this->firewallDescription())
+                ->schema([
+                    EmbeddedTable::make(),
+                ]);
 
-        $components[] = Section::make('Add or deny a port')
-            ->description('SSH is protected. A blank source applies to all IP addresses. Changes are queued and processed by the server scheduler.')
-            ->schema([
-                Form::make([EmbeddedSchema::make('form')])
-                    ->id('firewall-rule-form')
-                    ->livewireSubmitHandler('requestRule')
-                    ->footer([
-                        Actions::make([
-                            Action::make('requestRule')
-                                ->label('Queue firewall change')
-                                ->requiresConfirmation()
-                                ->modalHeading('Queue this firewall change?')
-                                ->modalDescription('Review the port and source. Blank source means the rule applies to all IP addresses.')
-                                ->submit('requestRule')
-                                ->disabled(! ($this->snapshot['available'] ?? false) || ! ($this->snapshot['active'] ?? false)),
+            $components[] = Section::make('Add or deny a port')
+                ->description('SSH is protected. A blank source applies to all IP addresses. Changes are queued and processed by the server scheduler.')
+                ->schema([
+                    Form::make([EmbeddedSchema::make('form')])
+                        ->id('firewall-rule-form')
+                        ->livewireSubmitHandler('requestRule')
+                        ->footer([
+                            Actions::make([
+                                Action::make('requestRule')
+                                    ->label('Queue firewall change')
+                                    ->requiresConfirmation()
+                                    ->modalHeading('Queue this firewall change?')
+                                    ->modalDescription('Review the port and source. Blank source means the rule applies to all IP addresses.')
+                                    ->submit('requestRule')
+                                    ->disabled(! ($this->snapshot['available'] ?? false) || ! ($this->snapshot['active'] ?? false)),
+                            ]),
                         ]),
-                    ]),
-            ]);
+                ]);
+        }
 
-        $components[] = Section::make('Listening services')
-            ->description('These are local sockets, not firewall rules. A service bound to localhost is not made public by opening its firewall port.')
-            ->schema([
-                UnorderedList::make($this->listenerItems())
-                    ->columns(1),
-            ]);
+        if ($this->tab === 'listening') {
+            $components[] = Section::make('Listening services')
+                ->description('These are local sockets, not firewall rules. A service bound to localhost is not made public by opening its firewall port.')
+                ->schema([
+                    UnorderedList::make($this->listenerItems())
+                        ->columns(1),
+                ]);
+        }
 
-        $components[] = Section::make('Recent firewall changes')
-            ->schema([
-                UnorderedList::make($this->historyItems())
-                    ->columns(1),
-            ]);
+        if ($this->tab === 'history') {
+            $components[] = Section::make('Recent firewall changes')
+                ->schema([
+                    UnorderedList::make($this->historyItems())
+                        ->columns(1),
+                ]);
+        }
 
         return $schema->components($components);
     }

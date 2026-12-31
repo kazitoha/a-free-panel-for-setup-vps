@@ -2,8 +2,9 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Models\ComponentInstall;
-use App\Services\ServerSetup;
+use App\Services\Operations\ServerSetup;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -14,6 +15,10 @@ use UnitEnum;
 
 class Setup extends Page
 {
+    use InteractsWithPanelTabs;
+
+    private const TABS = ['components', 'history'];
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCube;
 
     protected static string|UnitEnum|null $navigationGroup = 'Server';
@@ -39,6 +44,8 @@ class Setup extends Page
 
     public function mount(ServerSetup $setup): void
     {
+        $this->initializePanelTab('components');
+
         $this->mailHostname = $setup->defaultMailHostname();
         $this->mailDomain = $this->defaultMailDomain($this->mailHostname);
         $setup->markOnboardingComplete();

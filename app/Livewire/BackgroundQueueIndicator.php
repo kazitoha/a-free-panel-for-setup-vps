@@ -2,7 +2,7 @@
 
 namespace App\Livewire;
 
-use App\Services\BackgroundQueue;
+use App\Services\Operations\BackgroundQueue;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
 

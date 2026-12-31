@@ -2,7 +2,7 @@
 
 namespace Tests\Unit\Services;
 
-use App\Services\LogViewer;
+use App\Services\Files\LogViewer;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Tests\TestCase;

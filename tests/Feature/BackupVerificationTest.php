@@ -6,9 +6,9 @@ use App\Filament\Pages\ManageBackups;
 use App\Models\GoogleDriveBackup;
 use App\Models\Incident;
 use App\Models\User;
-use App\Services\BackupVerifier;
+use App\Services\Backups\BackupVerifier;
+use App\Services\Backups\GoogleDrive;
 use App\Services\Databases\DatabaseInspector;
-use App\Services\GoogleDrive;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Mockery\MockInterface;
@@ -177,6 +177,7 @@ class BackupVerificationTest extends TestCase
         $this->actingAs($user);
 
         Livewire::test(ManageBackups::class)
+            ->call('setTab', 'google')
             ->assertSee('Verify restore')
             ->call('verifyBackup', $backup->getKey())
             ->assertHasNoErrors();

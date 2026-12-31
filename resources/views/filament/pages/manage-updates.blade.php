@@ -7,6 +7,16 @@
     @endphp
 
     <div class="panel-stack" wire:poll.15s>
+        <div class="panel-page-intro">
+            <div class="panel-page-intro-text">
+                <h2 class="panel-title">Updates</h2>
+                <p class="panel-subtle">Update the panel itself from GitHub or upgrade system and PHP packages through the scheduler.</p>
+            </div>
+        </div>
+
+        <x-panel-tabs :tabs="['panel' => 'Panel update', 'packages' => 'Packages', 'history' => 'History']" :active="$tab" />
+
+        @if ($tab === 'panel')
         <section class="panel-card panel-card--padded panel-stack--tight">
             <div class="panel-row">
                 <div>
@@ -148,7 +158,8 @@
                 </div>
             @endif
         </section>
-
+        @else
         <div>{{ $this->content }}</div>
+        @endif
     </div>
 </x-filament-panels::page>

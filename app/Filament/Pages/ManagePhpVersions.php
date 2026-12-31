@@ -2,10 +2,11 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Models\Domain;
 use App\Models\PackageUpdate;
 use App\Services\ActivityLogger;
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -27,7 +28,10 @@ use UnitEnum;
 
 class ManagePhpVersions extends Page implements HasTable
 {
+    use InteractsWithPanelTabs;
     use InteractsWithTable;
+
+    private const TABS = ['installed', 'install', 'jobs'];
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCommandLine;
 
@@ -44,6 +48,11 @@ class ManagePhpVersions extends Page implements HasTable
     protected string $view = 'filament.pages.manage-php-versions';
 
     public string $installVersion = '';
+
+    public function mount(): void
+    {
+        $this->initializePanelTab('installed');
+    }
 
     public static function canAccess(): bool
     {
@@ -234,27 +243,37 @@ class ManagePhpVersions extends Page implements HasTable
     {
         $service = app(PackageUpdates::class);
 
-        return $schema
-            ->components([
-                ...($service->agentAvailable()
-                    ? []
-                    : [
-                        Callout::make('Agent not installed')
-                            ->description('The panel-upgrade agent is missing on this server, so PHP versions cannot be installed from here. See deploy/README.md in the repo for installation steps.')
-                            ->danger(),
-                    ]),
-                Section::make('Installed PHP versions')
-                    ->description('Detected PHP series on this server. The running panel version is marked Current.')
-                    ->schema([
-                        EmbeddedTable::make(),
-                    ]),
-                Section::make('Recent PHP jobs')
-                    ->description('PHP installs and uninstalls are queued and run by the server scheduler within a minute.')
-                    ->schema([
-                        UnorderedList::make($this->historyItems())
-                            ->columns(1),
-                    ]),
-            ]);
+        if ($this->tab === 'installed') {
+            return $schema
+                ->components([
+                    ...($service->agentAvailable()
+                        ? []
+                        : [
+                            Callout::make('Agent not installed')
+                                ->description('The panel-upgrade agent is missing on this server, so PHP versions cannot be installed from here. See deploy/README.md in the repo for installation steps.')
+                                ->danger(),
+                        ]),
+                    Section::make('Installed PHP versions')
+                        ->description('Detected PHP series on this server. The running panel version is marked Current.')
+                        ->schema([
+                            EmbeddedTable::make(),
+                        ]),
+                ]);
+        }
+
+        if ($this->tab === 'jobs') {
+            return $schema
+                ->components([
+                    Section::make('Recent PHP jobs')
+                        ->description('PHP installs and uninstalls are queued and run by the server scheduler within a minute.')
+                        ->schema([
+                            UnorderedList::make($this->historyItems())
+                                ->columns(1),
+                        ]),
+                ]);
+        }
+
+        return $schema->components([]);
     }
 
     public function queueInstall(): void

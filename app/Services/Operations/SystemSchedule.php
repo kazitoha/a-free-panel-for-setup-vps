@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Operations;
 
 use Illuminate\Support\Facades\Cache;
 use Symfony\Component\Process\Process;

@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use Illuminate\Console\Command;
 
 class CheckPackageUpdates extends Command

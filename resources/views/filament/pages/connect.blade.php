@@ -16,6 +16,9 @@
             </p>
         </section>
 
+        <x-panel-tabs :tabs="['pairing' => 'Pairing & sync', 'activity' => 'Connection activity']" :active="$tab" />
+
+        @if ($tab === 'pairing')
         @if (! $peer)
             <div class="panel-grid-2">
                 <section class="panel-card panel-card--padded panel-stack--tight">
@@ -439,7 +442,9 @@
                 </section>
             @endif
         @endif
+        @endif
 
+        @if ($tab === 'activity')
         @php $events = $this->recentEvents(); @endphp
 
         <section class="panel-card panel-card--padded panel-stack--tight">
@@ -464,5 +469,6 @@
                 </div>
             @endif
         </section>
+        @endif
     </div>
 </x-filament-panels::page>

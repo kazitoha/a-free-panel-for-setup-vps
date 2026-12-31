@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Models\CaddyConfigChange;
 use App\Services\Hosting\CaddyAgent;
 use App\Services\Hosting\CaddyConfig;
@@ -14,6 +15,10 @@ use UnitEnum;
 
 class ManageConfig extends Page
 {
+    use InteractsWithPanelTabs;
+
+    private const TABS = ['editor', 'history'];
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCodeBracketSquare;
 
     protected static string|UnitEnum|null $navigationGroup = 'Server';
@@ -50,6 +55,7 @@ class ManageConfig extends Page
 
     public function mount(CaddyConfig $config, CaddyAgent $agent): void
     {
+        $this->initializePanelTab('editor');
         $this->agentAvailable = $agent->available();
 
         $this->loadFiles($config);

@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\ServiceActionRunner;
+use App\Services\Operations\ServiceActionRunner;
 use Illuminate\Console\Command;
 
 class RunServiceActions extends Command

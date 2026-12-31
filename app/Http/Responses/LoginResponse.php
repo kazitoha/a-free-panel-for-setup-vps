@@ -4,7 +4,7 @@ namespace App\Http\Responses;
 
 use App\Filament\Pages\Setup;
 use App\Models\User;
-use App\Services\ServerSetup;
+use App\Services\Operations\ServerSetup;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse as Responsable;
 use Filament\Facades\Filament;
 use Illuminate\Http\RedirectResponse;

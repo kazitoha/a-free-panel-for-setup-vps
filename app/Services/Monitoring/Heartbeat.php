@@ -6,7 +6,7 @@ use App\Models\Incident;
 use App\Models\Site;
 use App\Services\Alerting\AlertService;
 use App\Services\Alerting\AlertSettings;
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 

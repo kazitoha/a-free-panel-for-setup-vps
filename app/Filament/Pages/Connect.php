@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Models\ActivityLog;
 use App\Models\ConnectInvite;
 use App\Models\ConnectPeer;
@@ -22,6 +23,10 @@ use UnitEnum;
 
 class Connect extends Page
 {
+    use InteractsWithPanelTabs;
+
+    private const TABS = ['pairing', 'activity'];
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedLink;
 
     protected static string|UnitEnum|null $navigationGroup = 'Server';
@@ -69,6 +74,8 @@ class Connect extends Page
 
     public function mount(ConnectManager $connect, ConnectInviteManager $invites): void
     {
+        $this->initializePanelTab('pairing');
+
         $this->seedSelections($connect);
 
         $active = $invites->active();

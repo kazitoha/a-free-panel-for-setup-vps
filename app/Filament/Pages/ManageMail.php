@@ -2,10 +2,11 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Models\ComponentInstall;
 use App\Services\ActivityLogger;
 use App\Services\Mail\MailuClient;
-use App\Services\ServerSetup;
+use App\Services\Operations\ServerSetup;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -17,6 +18,10 @@ use UnitEnum;
 
 class ManageMail extends Page
 {
+    use InteractsWithPanelTabs;
+
+    private const TABS = ['overview', 'mailboxes', 'aliases', 'queue'];
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedEnvelope;
 
     protected static string|UnitEnum|null $navigationGroup = 'Sites';
@@ -68,6 +73,7 @@ class ManageMail extends Page
 
     public function mount(MailuClient $mailu, ServerSetup $setup): void
     {
+        $this->initializePanelTab('overview');
         $this->mailHostname = $setup->defaultMailHostname();
         $this->mailDomain = $this->defaultMailDomain($this->mailHostname);
 

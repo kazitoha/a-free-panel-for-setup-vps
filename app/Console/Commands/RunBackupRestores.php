@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\BackupRestoreManager;
+use App\Services\Backups\BackupRestoreManager;
 use Illuminate\Console\Command;
 
 class RunBackupRestores extends Command

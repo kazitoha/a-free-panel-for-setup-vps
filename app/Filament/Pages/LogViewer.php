@@ -2,8 +2,8 @@
 
 namespace App\Filament\Pages;
 
-use App\Services\FileManager;
-use App\Services\LogViewer as LogViewerService;
+use App\Services\Files\FileManager;
+use App\Services\Files\LogViewer as LogViewerService;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;

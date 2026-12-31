@@ -31,6 +31,9 @@
             </div>
         @endif
 
+        <x-panel-tabs :tabs="['cron' => 'Cron entries', 'timers' => 'Systemd timers', 'root' => 'Root crontab']" :active="$tab" />
+
+        @if ($tab === 'cron')
         <section class="panel-card panel-card--clip">
             <div class="panel-card-header">
                 <h3 class="panel-title">Cron entries ({{ count($cron) }})</h3>
@@ -62,7 +65,7 @@
                 </table>
             </div>
         </section>
-
+        @elseif ($tab === 'timers')
         <section class="panel-card panel-card--clip">
             <div class="panel-card-header">
                 <h3 class="panel-title">systemd timers ({{ count($timers) }})</h3>
@@ -94,12 +97,15 @@
                 </table>
             </div>
         </section>
-
-        @if ($snapshot['root_crontab'] !== '')
-            <section class="panel-card panel-card--padded panel-stack--tight">
-                <h3 class="panel-title">Root crontab (raw)</h3>
-                <pre class="panel-code-block panel-code-block--wrap">{{ $snapshot['root_crontab'] }}</pre>
-            </section>
+        @else
+            @if ($snapshot['root_crontab'] !== '')
+                <section class="panel-card panel-card--padded panel-stack--tight">
+                    <h3 class="panel-title">Root crontab (raw)</h3>
+                    <pre class="panel-code-block panel-code-block--wrap">{{ $snapshot['root_crontab'] }}</pre>
+                </section>
+            @else
+                <div class="panel-notice panel-notice--warning">Root crontab is not available.</div>
+            @endif
         @endif
     </div>
 </x-filament-panels::page>

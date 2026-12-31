@@ -24,6 +24,17 @@
                 </p>
             </div>
         @else
+            <div class="panel-page-intro">
+                <div class="panel-page-intro-text">
+                    <h2 class="panel-title">File manager</h2>
+                    <p class="panel-subtle">
+                        {{ $root }}@if ($path !== '')/{{ $path }}@endif ·
+                        {{ count($entries) }} {{ \Illuminate\Support\Str::plural('item', count($entries)) }} ·
+                        {{ $this->directorySize() }}
+                    </p>
+                </div>
+            </div>
+
             {{-- Path bar ------------------------------------------------------- --}}
             <section class="fm-pathbar" aria-label="Current directory">
                 <div class="fm-pathbar-nav">
@@ -382,7 +393,7 @@
                                     </td>
 
                                     <td class="fm-col-size fm-nowrap">
-                                        {{ $entry['is_directory'] ? '—' : \App\Services\FileManager::humanSize($entry['size']) }}
+                                        {{ $entry['is_directory'] ? '—' : \App\Services\Files\FileManager::humanSize($entry['size']) }}
                                     </td>
 
                                     <td class="fm-col-perms fm-nowrap">
@@ -597,7 +608,7 @@
                                         <span class="fm-chip">
                                             <x-filament::icon icon="heroicon-o-document" class="fm-chip-icon" />
                                             {{ $upload->getClientOriginalName() }}
-                                            <span class="panel-dim">{{ \App\Services\FileManager::humanSize($upload->getSize()) }}</span>
+                                            <span class="panel-dim">{{ \App\Services\Files\FileManager::humanSize($upload->getSize()) }}</span>
                                         </span>
                                     @endif
                                 @endforeach
@@ -688,7 +699,7 @@
                                                     {{ basename($trash['root']) ?: $trash['root'] }} ·
                                                     {{ \Illuminate\Support\Carbon::parse($trash['deleted_at'])->diffForHumans() }}
                                                     @if ($trash['size'] !== null)
-                                                        · {{ \App\Services\FileManager::humanSize($trash['size']) }}
+                                                        · {{ \App\Services\Files\FileManager::humanSize($trash['size']) }}
                                                     @endif
                                                 </p>
                                             </div>
@@ -737,7 +748,7 @@
                                 </h2>
                                 <p class="fm-dialog-sub" title="{{ $editorPath }}">
                                     {{ $editorPath }} ·
-                                    {{ \App\Services\FileManager::humanSize(strlen($editorContents)) }} ·
+                                    {{ \App\Services\Files\FileManager::humanSize(strlen($editorContents)) }} ·
                                     UTF-8
                                 </p>
                             </div>

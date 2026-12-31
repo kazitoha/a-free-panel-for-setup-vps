@@ -9,7 +9,7 @@ use App\Models\FirewallRuleChange;
 use App\Models\GoogleDriveBackup;
 use App\Models\PackageUpdate;
 use App\Models\User;
-use App\Services\BackgroundQueue;
+use App\Services\Operations\BackgroundQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Livewire\Livewire;

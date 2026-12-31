@@ -44,7 +44,7 @@ class FileManagerPageTest extends TestCase
     {
         file_put_contents($this->root.'/note.txt', 'hello');
 
-        $entries = app(\App\Services\FileManager::class)->entries($this->root);
+        $entries = app(\App\Services\Files\FileManager::class)->entries($this->root);
         $entry = collect($entries)->firstWhere('name', 'note.txt');
 
         $this->assertNotNull($entry);

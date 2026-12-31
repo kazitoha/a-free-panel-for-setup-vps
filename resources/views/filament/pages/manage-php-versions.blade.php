@@ -7,6 +7,16 @@
             );
         @endphp
 
+        <div class="panel-page-intro">
+            <div class="panel-page-intro-text">
+                <h2 class="panel-title">PHP versions</h2>
+                <p class="panel-subtle">Manage installed PHP series and queue new PHP installs or updates.</p>
+            </div>
+        </div>
+
+        <x-panel-tabs :tabs="['installed' => 'Installed', 'install' => 'Install new', 'jobs' => 'Recent jobs']" :active="$tab" />
+
+        @if ($tab === 'install')
         <section class="panel-card panel-card--padded panel-stack--tight">
             <div>
                 <h2 class="panel-title">Install a new PHP version</h2>
@@ -47,7 +57,8 @@
                 @endif
             </p>
         </section>
-
-        {{ $this->content }}
+        @else
+        <div>{{ $this->content }}</div>
+        @endif
     </div>
 </x-filament-panels::page>

@@ -2,7 +2,7 @@
 
 namespace Tests\Unit\Services;
 
-use App\Services\FileManager;
+use App\Services\Files\FileManager;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use RuntimeException;

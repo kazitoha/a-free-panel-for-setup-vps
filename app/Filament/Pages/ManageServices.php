@@ -2,10 +2,11 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Models\ServiceAction;
 use App\Services\Monitoring\ServerStats;
-use App\Services\ServiceActionRunner;
-use App\Services\ServiceAgent;
+use App\Services\Operations\ServiceActionRunner;
+use App\Services\Operations\ServiceAgent;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -16,6 +17,10 @@ use UnitEnum;
 
 class ManageServices extends Page
 {
+    use InteractsWithPanelTabs;
+
+    private const TABS = ['services', 'history'];
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBolt;
 
     protected static string|UnitEnum|null $navigationGroup = 'Server';
@@ -29,6 +34,11 @@ class ManageServices extends Page
     protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.manage-services';
+
+    public function mount(): void
+    {
+        $this->initializePanelTab('services');
+    }
 
     public static function canAccess(): bool
     {

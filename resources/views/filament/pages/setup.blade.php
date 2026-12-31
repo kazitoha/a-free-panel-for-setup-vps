@@ -23,6 +23,9 @@
             </a>
         </div>
 
+        <x-panel-tabs :tabs="['components' => 'Components', 'history' => 'Recent installs']" :active="$tab" />
+
+        @if ($tab === 'components')
         <section class="panel-card panel-card--clip">
             <div class="panel-card-header">
                 <h3 class="panel-title">System components</h3>
@@ -116,7 +119,7 @@
                 </table>
             </div>
         </section>
-
+        @else
         <section class="panel-card panel-card--clip">
             <div class="panel-card-header">
                 <h3 class="panel-title">Recent install jobs</h3>
@@ -166,5 +169,6 @@
                 </table>
             </div>
         </section>
+        @endif
     </div>
 </x-filament-panels::page>

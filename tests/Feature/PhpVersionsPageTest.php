@@ -6,7 +6,7 @@ use App\Filament\Pages\ManagePhpVersions;
 use App\Models\Domain;
 use App\Models\PackageUpdate;
 use App\Models\User;
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Livewire\Livewire;
@@ -23,8 +23,9 @@ class PhpVersionsPageTest extends TestCase
 
         Livewire::test(ManagePhpVersions::class)
             ->assertOk()
-            ->assertSee('Install a new PHP version')
-            ->assertSee('Installed PHP versions');
+            ->assertSee('Installed PHP versions')
+            ->call('setTab', 'install')
+            ->assertSee('Install a new PHP version');
     }
 
     public function test_it_lists_available_versions_with_installed_ones_disabled(): void
@@ -35,6 +36,7 @@ class PhpVersionsPageTest extends TestCase
         $this->fakeService();
 
         Livewire::test(ManagePhpVersions::class)
+            ->call('setTab', 'install')
             ->assertOk()
             ->assertSee('Select a PHP version')
             ->assertSeeHtml('<option value="7.4">PHP 7.4</option>')
@@ -68,9 +70,11 @@ class PhpVersionsPageTest extends TestCase
         $this->fakeService();
 
         Livewire::test(ManagePhpVersions::class)
+            ->call('setTab', 'install')
             ->set('installVersion', '7.4')
             ->call('queueInstall')
             ->assertHasNoErrors()
+            ->call('setTab', 'jobs')
             ->assertSee('PHP7.4');
 
         $this->assertDatabaseHas('package_updates', [
@@ -205,6 +209,7 @@ class PhpVersionsPageTest extends TestCase
         $this->fakeServiceWithUninstallVersions();
 
         Livewire::test(ManagePhpVersions::class)
+            ->call('setTab', 'jobs')
             ->assertOk()
             ->assertSee('Recent PHP jobs')
             ->assertSee('PHP 7.4 — uninstalled');

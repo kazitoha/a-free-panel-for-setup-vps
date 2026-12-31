@@ -13,17 +13,14 @@
     @endphp
 
     <div class="panel-stack">
-        <div class="panel-tabs" role="tablist">
-            @foreach ($tabs as $key => $label)
-                <button type="button"
-                        role="tab"
-                        aria-selected="{{ $tab === $key ? 'true' : 'false' }}"
-                        @class(['panel-tab', 'panel-tab--active' => $tab === $key])
-                        wire:click="setTab('{{ $key }}')">
-                    {{ $label }}
-                </button>
-            @endforeach
+        <div class="panel-page-intro">
+            <div class="panel-page-intro-text">
+                <h2 class="panel-title">Server health</h2>
+                <p class="panel-subtle">CPU, memory, disk, services and cleanup actions for this server.</p>
+            </div>
         </div>
+
+        <x-panel-tabs :tabs="$tabs" :active="$tab" />
 
         @if ($tab === 'overview')
             <div class="panel-card panel-card--padded panel-row">

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Services\ActivityLogger;
 use App\Services\CacheManager;
 use BackedEnum;
@@ -13,6 +14,10 @@ use UnitEnum;
 
 class ManageCache extends Page
 {
+    use InteractsWithPanelTabs;
+
+    private const TABS = ['status', 'actions'];
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCommandLine;
 
     protected static string|UnitEnum|null $navigationGroup = 'Maintenance';
@@ -34,6 +39,7 @@ class ManageCache extends Page
 
     public function mount(CacheManager $cache): void
     {
+        $this->initializePanelTab('status');
         $this->summary = $cache->summary();
     }
 

@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use Tests\TestCase;
 
 class PackageUpdatesCommandTest extends TestCase

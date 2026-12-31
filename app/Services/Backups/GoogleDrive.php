@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Backups;
 
 use App\Models\Setting;
 use Illuminate\Http\Client\RequestException;

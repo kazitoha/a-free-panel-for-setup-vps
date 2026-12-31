@@ -1,10 +1,11 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Operations;
 
 use App\Models\ComponentInstall;
 use App\Models\PanelMeta;
 use App\Models\User;
+use App\Services\ActivityLogger;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 use Throwable;

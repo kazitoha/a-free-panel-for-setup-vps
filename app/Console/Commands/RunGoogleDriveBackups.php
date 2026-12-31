@@ -2,8 +2,8 @@
 
 namespace App\Console\Commands;
 
-use App\Services\GoogleDrive;
-use App\Services\GoogleDriveBackupRunner;
+use App\Services\Backups\GoogleDrive;
+use App\Services\Backups\GoogleDriveBackupRunner;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;

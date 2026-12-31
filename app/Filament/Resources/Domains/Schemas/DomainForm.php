@@ -4,7 +4,7 @@ namespace App\Filament\Resources\Domains\Schemas;
 
 use App\Filament\Resources\Domains\DomainResource;
 use App\Models\Domain;
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use Closure;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;

@@ -2,7 +2,7 @@
 
 namespace Tests\Unit\Services;
 
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;

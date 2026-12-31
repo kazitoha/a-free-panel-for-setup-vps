@@ -12,7 +12,7 @@ use App\Services\ActivityLogger;
 use App\Services\Domains\DomainDeployer;
 use App\Services\Domains\DomainManager;
 use App\Services\Domains\DomainProvisioner;
-use App\Services\PackageUpdates;
+use App\Services\Operations\PackageUpdates;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
