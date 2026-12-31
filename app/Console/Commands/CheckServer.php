@@ -3,8 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Services\Alerting\AlertService;
-use App\Services\ServerHistory;
-use App\Services\ServerStats;
+use App\Services\Monitoring\ServerHistory;
+use App\Services\Monitoring\ServerStats;
 use Illuminate\Console\Command;
 
 class CheckServer extends Command

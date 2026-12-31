@@ -6,7 +6,7 @@ use App\Models\AlertDelivery;
 use App\Services\ActivityLogger;
 use App\Services\Alerting\AlertService;
 use App\Services\Alerting\AlertSettings;
-use App\Services\Heartbeat;
+use App\Services\Monitoring\Heartbeat;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;

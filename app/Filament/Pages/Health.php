@@ -3,8 +3,8 @@
 namespace App\Filament\Pages;
 
 use App\Services\ActivityLogger;
-use App\Services\DiskUsage;
-use App\Services\ServerStats;
+use App\Services\Monitoring\DiskUsage;
+use App\Services\Monitoring\ServerStats;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;

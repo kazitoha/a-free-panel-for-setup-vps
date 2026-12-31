@@ -10,7 +10,7 @@ use App\Models\Incident;
 use App\Models\Site;
 use App\Models\User;
 use App\Services\Alerting\AlertSettings;
-use App\Services\Heartbeat;
+use App\Services\Monitoring\Heartbeat;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;

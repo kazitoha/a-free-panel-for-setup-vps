@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Monitoring;
 
 use App\Models\Site;
 use Carbon\Carbon;

@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\Heartbeat;
+use App\Services\Monitoring\Heartbeat;
 use Illuminate\Console\Command;
 
 class SendPanelHeartbeat extends Command

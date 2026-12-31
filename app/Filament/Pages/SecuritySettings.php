@@ -4,7 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Models\Setting;
 use App\Services\ActivityLogger;
-use App\Services\PanelSecurity;
+use App\Services\Security\PanelSecurity;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;

@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\Health;
 use App\Models\User;
-use App\Services\DiskUsage;
+use App\Services\Monitoring\DiskUsage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Livewire\Livewire;

@@ -3,7 +3,7 @@
 namespace Tests\Unit;
 
 use App\Rules\ValidIpOrCidr;
-use App\Services\PanelSecurity;
+use App\Services\Security\PanelSecurity;
 use PHPUnit\Framework\TestCase;
 
 class PanelSecurityTest extends TestCase

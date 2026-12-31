@@ -1,8 +1,9 @@
 <?php
 
-namespace App\Services;
+namespace App\Services\Security;
 
 use App\Models\FirewallRuleChange;
+use App\Services\ActivityLogger;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use InvalidArgumentException;

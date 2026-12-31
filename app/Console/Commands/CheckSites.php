@@ -5,7 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Site;
 use App\Models\SiteCheck;
 use App\Services\Alerting\AlertService;
-use App\Services\SiteChecker;
+use App\Services\Monitoring\SiteChecker;
 use Illuminate\Console\Command;
 
 class CheckSites extends Command

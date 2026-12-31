@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\DiskUsage;
+use App\Services\Monitoring\DiskUsage;
 use Illuminate\Console\Command;
 
 class ScanDisk extends Command

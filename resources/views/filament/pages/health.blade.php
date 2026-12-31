@@ -1,6 +1,6 @@
 <x-filament-panels::page>
     @php
-        $human = static fn (int|float $bytes): string => \App\Services\DiskUsage::humanBytes($bytes);
+        $human = static fn (int|float $bytes): string => \App\Services\Monitoring\DiskUsage::humanBytes($bytes);
         $disk = $snapshot['disk'];
         $inodes = $snapshot['inodes'];
         $load = $stats['load'] ?? [0, 0, 0];

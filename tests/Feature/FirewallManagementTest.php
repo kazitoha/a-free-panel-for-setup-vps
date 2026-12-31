@@ -4,8 +4,8 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\ManagePorts;
 use App\Models\User;
-use App\Services\FirewallAgent;
-use App\Services\FirewallManager;
+use App\Services\Security\FirewallAgent;
+use App\Services\Security\FirewallManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use InvalidArgumentException;

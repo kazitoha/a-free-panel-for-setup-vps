@@ -2,8 +2,8 @@
 
 namespace App\Filament\Widgets;
 
-use App\Services\ServerHistory;
-use App\Services\ServerStats as ServerStatsService;
+use App\Services\Monitoring\ServerHistory;
+use App\Services\Monitoring\ServerStats as ServerStatsService;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 

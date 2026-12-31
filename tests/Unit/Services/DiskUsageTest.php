@@ -2,7 +2,7 @@
 
 namespace Tests\Unit\Services;
 
-use App\Services\DiskUsage;
+use App\Services\Monitoring\DiskUsage;
 use PHPUnit\Framework\TestCase;
 
 class DiskUsageTest extends TestCase

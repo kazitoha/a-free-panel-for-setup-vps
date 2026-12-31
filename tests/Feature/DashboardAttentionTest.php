@@ -6,7 +6,7 @@ use App\Filament\Widgets\NeedsAttention;
 use App\Models\ScheduledTask;
 use App\Models\Site;
 use App\Models\User;
-use App\Services\ServerStats;
+use App\Services\Monitoring\ServerStats;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Livewire\Livewire;

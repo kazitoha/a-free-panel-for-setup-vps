@@ -4,7 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Models\Site;
 use App\Models\SiteCheck;
-use App\Services\UptimeHistory;
+use App\Services\Monitoring\UptimeHistory;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 

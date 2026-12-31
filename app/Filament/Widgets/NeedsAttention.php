@@ -10,9 +10,9 @@ use App\Filament\Resources\Sites\SiteResource;
 use App\Models\GoogleDriveBackup;
 use App\Models\ScheduledTask;
 use App\Models\Site;
-use App\Services\Heartbeat;
+use App\Services\Monitoring\Heartbeat;
+use App\Services\Monitoring\ServerStats;
 use App\Services\PackageUpdates;
-use App\Services\ServerStats;
 use Filament\Widgets\Widget;
 use Illuminate\Support\Str;
 

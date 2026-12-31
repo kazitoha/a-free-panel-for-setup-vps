@@ -7,7 +7,7 @@ use App\Models\LocalBackup;
 use App\Models\User;
 use App\Services\DatabaseDumper;
 use App\Services\LocalBackupManager;
-use App\Services\PanelSecurity;
+use App\Services\Security\PanelSecurity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Livewire\Livewire;

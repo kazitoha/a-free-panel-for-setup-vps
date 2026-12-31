@@ -3,7 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\SiteCheck;
-use App\Services\ServerHistory;
+use App\Services\Monitoring\ServerHistory;
 use Illuminate\Console\Command;
 
 class PruneSiteChecks extends Command

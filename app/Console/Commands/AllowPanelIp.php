@@ -3,7 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Rules\ValidIpOrCidr;
-use App\Services\PanelSecurity;
+use App\Services\Security\PanelSecurity;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
 

@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Models\Incident;
 use App\Models\Site;
 use App\Services\Alerting\AlertService;
-use App\Services\SiteChecker;
+use App\Services\Monitoring\SiteChecker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;

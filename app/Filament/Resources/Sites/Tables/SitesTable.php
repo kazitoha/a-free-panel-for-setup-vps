@@ -4,7 +4,7 @@ namespace App\Filament\Resources\Sites\Tables;
 
 use App\Models\Site;
 use App\Models\SiteCheck;
-use App\Services\UptimeHistory;
+use App\Services\Monitoring\UptimeHistory;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;

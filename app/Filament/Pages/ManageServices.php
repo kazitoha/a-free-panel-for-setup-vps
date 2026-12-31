@@ -3,7 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Models\ServiceAction;
-use App\Services\ServerStats;
+use App\Services\Monitoring\ServerStats;
 use App\Services\ServiceActionRunner;
 use App\Services\ServiceAgent;
 use BackedEnum;

@@ -7,7 +7,7 @@ use App\Filament\Pages\FileManager;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
 use App\Models\ActivityLog;
 use App\Models\User;
-use App\Services\FirewallManager;
+use App\Services\Security\FirewallManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;

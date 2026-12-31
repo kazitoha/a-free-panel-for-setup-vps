@@ -6,7 +6,7 @@ use App\Filament\Auth\Login;
 use App\Filament\Pages\SecuritySettings;
 use App\Models\ActivityLog;
 use App\Models\User;
-use App\Services\PanelSecurity;
+use App\Services\Security\PanelSecurity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;

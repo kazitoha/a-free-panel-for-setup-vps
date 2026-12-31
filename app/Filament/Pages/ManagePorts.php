@@ -3,7 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Models\FirewallRuleChange;
-use App\Services\FirewallManager;
+use App\Services\Security\FirewallManager;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
