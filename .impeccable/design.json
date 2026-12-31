@@ -62,7 +62,7 @@
       "neutral-muted": {
         "role": "neutral",
         "displayName": "Muted Slate",
-        "canonical": "#7a8699"
+        "canonical": "#5f6b7d"
       },
       "success": {
         "role": "semantic",
@@ -251,6 +251,11 @@
         "section": "colors"
       },
       {
+        "name": "The Muted Contrast Rule",
+        "body": "Muted and placeholder text use the documented muted tokens and stay at ≥4.5:1 contrast on every panel surface; never lighten them into decorative gray.",
+        "section": "colors"
+      },
+      {
         "name": "The Flat Surface Rule",
         "body": "Never stack a shadowed card inside another shadowed card; use a header strip (panel-card-header) and dividers instead.",
         "section": "elevation"
@@ -275,6 +280,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "8b80298799f239a5edb5557def07cba1c6a3f8d709990cc1b2b05dd69581c6c7"
+    "digest": "7a553ffc59ba70097c1fbc9ca2458cb4d54206b4dabcd6af3430f3f6d1a3c05d"
   }
 }

@@ -43,13 +43,13 @@
     --panel-text-soft: #445064;
     --panel-text-secondary: #5b6778;
     --panel-text-code: #3f4a5a;
-    --panel-muted: #7a8699;
-    --panel-muted-light: #98a2b3;
-    --panel-placeholder: #9aa5b4;
-    --panel-icon: #7b8798;
-    --panel-icon-muted: #a3adbb;
-    --panel-group-label: #97a1b0;
-    --panel-tab: #6b7785;
+    --panel-muted: #5f6b7d;
+    --panel-muted-light: #647084;
+    --panel-placeholder: #647084;
+    --panel-icon: #687487;
+    --panel-icon-muted: #647084;
+    --panel-group-label: #647084;
+    --panel-tab: #5b6778;
     --panel-editor-text: #1f2937;
     --panel-chip-bg: #f3f5f8;
     --panel-chip-hover: #e7ebf0;
@@ -123,11 +123,11 @@
     --panel-text-secondary: #9aa9ba;
     --panel-text-code: #c7d2df;
     --panel-muted: #8492a5;
-    --panel-muted-light: #6f7f92;
-    --panel-placeholder: #6f7f92;
+    --panel-muted-light: #8a98ac;
+    --panel-placeholder: #7f8ea2;
     --panel-icon: #8d9bb0;
-    --panel-icon-muted: #66768a;
-    --panel-group-label: #748398;
+    --panel-icon-muted: #7f8ea2;
+    --panel-group-label: #8492a5;
     --panel-tab: #98a7b9;
     --panel-editor-text: #dbe4ef;
     --panel-chip-bg: #222b37;
@@ -574,18 +574,34 @@ html.fi {
 }
 
 /* Stat cards ------------------------------------------------------------ */
+.fi-wi-stats-overview .fi-section-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 12px;
+    margin-bottom: 10px;
+}
+
+.fi-wi-stats-overview .fi-section-header-text-ctn {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+}
+
+.fi-wi-stats-overview .fi-section-header-description {
+    margin: 0;
+    font-size: 12px;
+    color: var(--panel-muted);
+}
+
 .fi-wi-stats-overview .fi-grid {
     gap: 16px;
 }
 
 .fi-wi-stats-overview-stat {
-    padding: 16px 18px;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.fi-wi-stats-overview-stat:hover {
-    border-color: var(--panel-border-hover);
-    box-shadow: var(--panel-shadow-hover);
+    padding: 14px 16px;
 }
 
 .fi-wi-stats-overview-stat-content {
@@ -601,6 +617,7 @@ html.fi {
 .fi-wi-stats-overview-stat-value {
     font-size: 24px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
     color: var(--panel-text);
 }

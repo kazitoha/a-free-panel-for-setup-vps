@@ -13,7 +13,7 @@ colors:
   neutral-border-strong: "#d7dce4"
   neutral-text: "#1f2d3d"
   neutral-text-soft: "#445064"
-  neutral-muted: "#7a8699"
+  neutral-muted: "#5f6b7d"
   success: "#16a34a"
   warning: "#f59e0b"
   danger: "#dc2626"
@@ -134,7 +134,7 @@ Signal Green against neutral slate surfaces, with semantic status colors used sp
 - **Surface White** (`#ffffff`): cards, sidebar, topbar, inputs, table body.
 - **Surface Soft** (`#f8f9fb`): card headers, table heads, read-only fields.
 - **Border Neutral** (`#e5e8ee`) and **Border Strong** (`#d7dce4`): 1px card/table/form borders.
-- **Ink** (`#1f2d3d`), **Ink Soft** (`#445064`), **Muted Slate** (`#7a8699`): headings, body copy, helper text.
+- **Ink** (`#1f2d3d`), **Ink Soft** (`#445064`), **Muted Slate** (`#5f6b7d`): headings, body copy, helper text. Muted/placeholder text stays at ≥4.5:1 contrast on panel surfaces.
 
 ### Semantic
 - **Success** (`#16a34a`), **Warning** (`#f59e0b`), **Danger** (`#dc2626`), **Info** (`#1d4ed8`): badges, notices, status text; never decorative.
@@ -143,6 +143,8 @@ Signal Green against neutral slate surfaces, with semantic status colors used sp
 **The One Signal Rule.** Green means primary action, active state, or success — never decoration. Everything else stays neutral.
 
 **The Status Pairs Rule.** Status colors always appear as a foreground/background pair from the panel token set (`--panel-*-text` on `--panel-*-bg`), never raw saturated fills.
+
+**The Muted Contrast Rule.** Muted and placeholder text use the documented muted tokens and stay at ≥4.5:1 contrast on every panel surface; never lighten them into decorative gray.
 
 ## Typography
 

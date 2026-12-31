@@ -11,7 +11,13 @@ class ServerStats extends StatsOverviewWidget
 {
     protected static ?int $sort = 1;
 
+    protected ?string $heading = 'Server';
+
+    protected ?string $description = 'Cached server snapshot · refreshed every 30 seconds';
+
     protected ?string $pollingInterval = '30s';
+
+    protected int|array|null $columns = 4;
 
     protected function getStats(): array
     {
@@ -26,10 +32,15 @@ class ServerStats extends StatsOverviewWidget
             fn (string $state): bool => $state !== 'active'
         ));
 
+        $cpuColor = $load[0] > $cores ? 'danger' : ($load[0] > $cores * 0.7 ? 'warning' : 'success');
+        $memoryColor = $memory['percent'] > 90 ? 'danger' : ($memory['percent'] > 75 ? 'warning' : 'success');
+        $diskColor = $disk['percent'] > 90 ? 'danger' : ($disk['percent'] > 75 ? 'warning' : 'success');
+
         $cpuStat = Stat::make('CPU load', number_format((float) $load[0], 2))
             ->description(sprintf('5m %.2f · 15m %.2f · %d cores', $load[1], $load[2], $cores))
             ->descriptionIcon('heroicon-m-cpu-chip')
-            ->color($load[0] > $cores ? 'danger' : ($load[0] > $cores * 0.7 ? 'warning' : 'success'));
+            ->color($cpuColor)
+            ->chartColor($cpuColor);
 
         if (($series = $history->series('load_1')) !== []) {
             $cpuStat->chart($series);
@@ -42,7 +53,8 @@ class ServerStats extends StatsOverviewWidget
                 $this->gigabytes($memory['total'], 1024 * 1024)
             ))
             ->descriptionIcon('heroicon-m-server-stack')
-            ->color($memory['percent'] > 90 ? 'danger' : ($memory['percent'] > 75 ? 'warning' : 'success'));
+            ->color($memoryColor)
+            ->chartColor($memoryColor);
 
         if (($series = $history->series('memory_percent')) !== []) {
             $memoryStat->chart($series);
@@ -55,7 +67,8 @@ class ServerStats extends StatsOverviewWidget
                 $this->gigabytes($disk['total'], 1024 ** 3)
             ))
             ->descriptionIcon('heroicon-m-circle-stack')
-            ->color($disk['percent'] > 90 ? 'danger' : ($disk['percent'] > 75 ? 'warning' : 'success'));
+            ->color($diskColor)
+            ->chartColor($diskColor);
 
         if (($series = $history->series('disk_percent')) !== []) {
             $diskStat->chart($series);
@@ -68,14 +81,10 @@ class ServerStats extends StatsOverviewWidget
 
             Stat::make('Services', $down === [] ? 'All up' : count($down).' down')
                 ->description($down === []
-                    ? 'caddy · php8.4-fpm · mysql · pdns · docker · fail2ban'
-                    : implode(', ', $down))
+                    ? 'Uptime '.$stats['uptime'].' · PHP '.$stats['php_version']
+                    : implode(', ', $down).' · Uptime '.$stats['uptime'])
                 ->descriptionIcon('heroicon-m-shield-check')
                 ->color($down === [] ? 'success' : 'danger'),
-
-            Stat::make('Uptime', $stats['uptime'])
-                ->description('PHP '.$stats['php_version'])
-                ->descriptionIcon('heroicon-m-clock'),
         ];
     }
 

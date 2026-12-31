@@ -10,9 +10,15 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class SiteResponseTrend extends StatsOverviewWidget
 {
-    protected static ?int $sort = 3;
+    protected static ?int $sort = 2;
+
+    protected ?string $heading = 'Site checks';
+
+    protected ?string $description = 'Last 24 hours across active sites · refreshed every 60 seconds';
 
     protected ?string $pollingInterval = '60s';
+
+    protected int|array|null $columns = 2;
 
     protected function getStats(): array
     {
@@ -25,12 +31,15 @@ class SiteResponseTrend extends StatsOverviewWidget
         $avg = $total > 0 ? (int) round((float) (clone $checks)->avg('response_ms')) : null;
         $down = Site::query()->where('is_active', true)->get()->reject(fn (Site $site): bool => $site->isUp())->count();
 
+        $responseColor = $failures > 0 ? 'warning' : 'success';
+
         $responseStat = Stat::make('Response time', $avg === null ? '—' : $avg.' ms')
             ->description($total > 0
                 ? sprintf('Avg over 24h · %d checks · %d failed', $total, $failures)
                 : 'No checks in the last 24 hours')
             ->descriptionIcon('heroicon-m-bolt')
-            ->color($failures > 0 ? 'warning' : 'success');
+            ->color($responseColor)
+            ->chartColor($responseColor);
 
         if ($series !== []) {
             $responseStat->chart($series);

@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Artisan;
 
 class SitesOverview extends TableWidget
 {
-    protected static ?int $sort = 2;
+    protected static ?int $sort = 3;
 
     protected int|string|array $columnSpan = 'full';
 
@@ -32,7 +32,8 @@ class SitesOverview extends TableWidget
                         ->whereColumn('site_id', 'sites.id')
                         ->where('checked_at', '>=', now()->subDay()),
                 ]))
-            ->heading('Sites')
+            ->heading('Active sites')
+            ->description('Live status, HTTP codes, response time and certificate expiry for monitored sites.')
             ->columns([
                 TextColumn::make('name')
                     ->weight('bold')

@@ -8,11 +8,17 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class HeartbeatStatus extends StatsOverviewWidget
 {
-    protected static ?int $sort = 3;
+    protected static ?int $sort = 4;
+
+    protected ?string $heading = 'Scheduler';
+
+    protected ?string $description = 'Panel scheduler tick and daily heartbeat status';
 
     protected int|string|array $columnSpan = 'full';
 
     protected ?string $pollingInterval = '60s';
+
+    protected int|array|null $columns = 2;
 
     protected function getStats(): array
     {

@@ -23,7 +23,10 @@
                             <span class="attention-sub">{{ $item['description'] }}</span>
                         </span>
 
-                        <span class="attention-go">{{ $item['action'] }} →</span>
+                        <span class="attention-go">
+                            {{ $item['action'] }}
+                            <x-filament::icon icon="heroicon-m-arrow-right" class="attention-go-icon" />
+                        </span>
                     </a>
                 @endforeach
             </div>

@@ -668,6 +668,12 @@ select.panel-input {
     background-color: var(--panel-row-hover);
 }
 
+.attention-row:focus-visible {
+    outline: 2px solid var(--panel-green-border);
+    outline-offset: -2px;
+    border-radius: var(--panel-radius-sm);
+}
+
 .attention-icon {
     display: flex;
     flex-shrink: 0;
@@ -698,32 +704,43 @@ select.panel-input {
     min-width: 0;
 }
 
-.attention-title {
-    display: block;
+.attention-title,
+.attention-sub {
+    display: -webkit-box;
     overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+.attention-title {
     font-size: 13px;
     font-weight: 500;
+    line-height: 1.4;
     color: var(--panel-text);
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .attention-sub {
-    display: block;
     margin-top: 1px;
-    overflow: hidden;
     font-size: 12px;
+    line-height: 1.45;
     color: var(--panel-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .attention-go {
+    display: inline-flex;
     flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
     font-size: 12px;
     font-weight: 500;
     color: var(--panel-green-text);
     white-space: nowrap;
+}
+
+.attention-go-icon {
+    width: 14px;
+    height: 14px;
 }
 
 .attention-empty {

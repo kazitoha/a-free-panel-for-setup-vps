@@ -11,7 +11,7 @@
         .wrap { max-width: 860px; margin: 0 auto; padding: 40px 20px 64px; }
         .card { background: #ffffff; border: 1px solid #e5e8ee; border-radius: 6px; padding: 32px; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04); }
         h1 { margin: 0 0 8px; font-size: 24px; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; color: #1f2d3d; }
-        .meta { margin: 0 0 28px; color: #7a8699; font-size: 12px; }
+        .meta { margin: 0 0 28px; color: #5f6b7d; font-size: 12px; }
         h2 { margin: 28px 0 10px; font-size: 14px; font-weight: 600; line-height: 1.4; color: #1f2d3d; }
         p { margin: 0 0 14px; }
         ul { margin: 0 0 14px 20px; padding: 0; }
@@ -19,7 +19,7 @@
         a { color: #17832c; text-decoration: none; }
         a:hover { text-decoration: underline; text-underline-offset: 2px; }
         a:focus-visible { outline: 2px solid rgba(32, 165, 58, 0.35); outline-offset: 1px; }
-        .footer { margin-top: 28px; padding-top: 18px; border-top: 1px solid #e5e8ee; font-size: 12px; color: #7a8699; }
+        .footer { margin-top: 28px; padding-top: 18px; border-top: 1px solid #e5e8ee; font-size: 12px; color: #5f6b7d; }
         .links { margin-top: 10px; }
         .links a { margin-right: 16px; }
     </style>
