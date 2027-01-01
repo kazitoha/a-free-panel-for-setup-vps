@@ -79,6 +79,24 @@ class SecurityAuditTest extends TestCase
         ]);
     }
 
+    public function test_php_ini_parser_ignores_commented_and_empty_directives(): void
+    {
+        $contents = <<<'INI'
+;disable_functions = system
+; extension_dir. Defining 'disable_functions' or 'disable_classes' will not
+; anything that's acceptable in, exec, passthru, popen
+disable_functions =
+;disable_functions = shell_exec
+INI;
+
+        $this->assertSame([], SecurityAudit::parseDisabledFunctions($contents));
+        $this->assertNull(SecurityAudit::parseDisabledFunctions(";disable_functions = exec,system\n"));
+        $this->assertSame(
+            ['exec', 'shell_exec', 'popen'],
+            SecurityAudit::parseDisabledFunctions('php_admin_value[disable_functions] = exec,shell_exec,popen'),
+        );
+    }
+
     public function test_healthy_panel_scores_100_and_report_is_cached(): void
     {
         $this->cacheSystemSnapshot();

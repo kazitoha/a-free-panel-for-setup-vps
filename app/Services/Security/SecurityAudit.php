@@ -566,26 +566,15 @@ class SecurityAudit
                 continue;
             }
 
-            if (preg_match_all('/^\s*(?:php_(?:admin_)?value\[disable_functions\]|disable_functions)\s*=\s*(.+)$/mi', $contents, $matches) > 0) {
-                foreach ($matches[1] as $line) {
-                    $line = trim($line, " \t\"'");
+            $parsed = self::parseDisabledFunctions($contents);
 
-                    if ($line === '') {
-                        continue;
-                    }
-
-                    $found = true;
-                    $matchedFiles[] = $file;
-
-                    foreach (explode(',', $line) as $function) {
-                        $function = strtolower(trim($function, " \t\"'"));
-
-                        if ($function !== '') {
-                            $functions[] = $function;
-                        }
-                    }
-                }
+            if ($parsed === null) {
+                continue;
             }
+
+            $found = true;
+            $matchedFiles[] = $file;
+            $functions = array_merge($functions, $parsed);
         }
 
         $functions = array_values(array_unique($functions));
@@ -596,6 +585,40 @@ class SecurityAudit
             'functions' => $functions,
             'files' => array_values(array_unique($matchedFiles)),
         ];
+    }
+
+    /**
+     * Parse active disable_functions directives from one php.ini or FPM pool
+     * config. Commented examples and directive lines with an empty value are
+     * handled without bleeding into following lines.
+     *
+     * @return list<string>|null Null when the file has no active directive.
+     */
+    public static function parseDisabledFunctions(string $contents): ?array
+    {
+        if (preg_match_all('/^[ \t]*(?:php_(?:admin_)?value\[disable_functions\]|disable_functions)[ \t]*=[ \t]*(.*)$/mi', $contents, $matches) === 0) {
+            return null;
+        }
+
+        $functions = [];
+
+        foreach ($matches[1] as $line) {
+            $line = trim($line, " \t\"'");
+
+            if ($line === '') {
+                continue;
+            }
+
+            foreach (explode(',', $line) as $function) {
+                $function = strtolower(trim($function, " \t\"'"));
+
+                if ($function !== '') {
+                    $functions[] = $function;
+                }
+            }
+        }
+
+        return array_values(array_unique($functions));
     }
 
     private function fail2banActive(): bool
