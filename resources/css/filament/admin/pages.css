@@ -1902,6 +1902,47 @@ select.panel-input {
     color: var(--panel-text-secondary);
 }
 
+.fm-upload-progress--bar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+}
+
+.fm-upload-progress-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.fm-upload-progress-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.fm-upload-progress-percent {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    color: var(--panel-green-text);
+}
+
+.fm-upload-progress-track {
+    height: 5px;
+    overflow: hidden;
+    background-color: var(--panel-surface-soft);
+    border: 1px solid var(--panel-border);
+    border-radius: 999px;
+}
+
+.fm-upload-progress-fill {
+    height: 100%;
+    background-color: var(--panel-green);
+    border-radius: inherit;
+    transition: width 0.15s ease;
+}
+
 .fm-spinner {
     width: 14px;
     height: 14px;

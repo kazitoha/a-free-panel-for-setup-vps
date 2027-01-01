@@ -563,6 +563,8 @@
                     <div class="fm-dialog-body"
                          x-data="{
                              dragging: false,
+                             uploading: false,
+                             progress: 0,
                              maxKb: {{ $uploadMaxKb }},
                              sizeError: '',
                              checkSizes(event) {
@@ -576,7 +578,12 @@
                                      event.target.value = '';
                                  }
                              }
-                         }">
+                         }"
+                         x-on:livewire-upload-start="uploading = true; progress = 0"
+                         x-on:livewire-upload-progress="progress = $event.detail.progress"
+                         x-on:livewire-upload-finish="progress = 100; uploading = false"
+                         x-on:livewire-upload-error="uploading = false"
+                         x-on:livewire-upload-cancel="uploading = false">
                         <label class="fm-dropzone"
                                :class="{ 'fm-dropzone--drag': dragging }"
                                x-on:dragover.prevent="dragging = true"
@@ -596,7 +603,27 @@
 
                         <p class="panel-text-danger" x-show="sizeError" x-cloak x-text="sizeError"></p>
 
-                        <div wire:loading wire:target="uploads" class="fm-upload-progress">
+                        <div class="fm-upload-progress fm-upload-progress--bar"
+                             x-show="uploading"
+                             x-cloak
+                             role="progressbar"
+                             aria-label="Upload progress"
+                             aria-valuemin="0"
+                             aria-valuemax="100"
+                             x-bind:aria-valuenow="progress">
+                            <div class="fm-upload-progress-head">
+                                <span class="fm-upload-progress-label">
+                                    <span class="fm-spinner" aria-hidden="true"></span>
+                                    Uploading…
+                                </span>
+                                <span class="fm-upload-progress-percent" x-text="progress + '%'">0%</span>
+                            </div>
+                            <div class="fm-upload-progress-track" aria-hidden="true">
+                                <div class="fm-upload-progress-fill" x-bind:style="`width: ${progress}%`"></div>
+                            </div>
+                        </div>
+
+                        <div wire:loading wire:target="uploads" x-show="! uploading" class="fm-upload-progress">
                             <span class="fm-spinner" aria-hidden="true"></span>
                             Uploading… <span class="panel-dim">(large files take a moment)</span>
                         </div>
@@ -630,6 +657,7 @@
                                     wire:click="uploadFiles"
                                     wire:loading.attr="disabled"
                                     wire:target="uploads,uploadFiles"
+                                    x-bind:disabled="uploading"
                                     class="btn btn-primary">
                                 Upload files
                             </button>
