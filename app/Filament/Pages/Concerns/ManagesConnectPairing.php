@@ -4,6 +4,7 @@ namespace App\Filament\Pages\Concerns;
 
 use App\Services\Connect\ConnectException;
 use App\Services\Connect\ConnectManager;
+use App\Services\Connect\ConnectPermissions;
 use App\Services\Connect\ConnectSyncManager;
 use Filament\Notifications\Notification;
 use Throwable;
@@ -169,6 +170,105 @@ trait ManagesConnectPairing
         Notification::make()
             ->title('Approval sent')
             ->body('Waiting for the other server to confirm the same selection.')
+            ->success()
+            ->send();
+    }
+
+    public function selectAllDatabases(): void
+    {
+        $this->ensureAdmin();
+
+        $this->selectedDatabases = array_values($this->sourceDatabases());
+    }
+
+    public function clearDatabases(): void
+    {
+        $this->ensureAdmin();
+
+        $this->selectedDatabases = [];
+    }
+
+    public function selectAllFolders(): void
+    {
+        $this->ensureAdmin();
+
+        $this->selectedFolders = array_values($this->sourceFolders());
+    }
+
+    public function clearFolders(): void
+    {
+        $this->ensureAdmin();
+
+        $this->selectedFolders = [];
+    }
+
+    /**
+     * One-click "Add to sync" for a newly created database or folder on Server 1.
+     * Adds the item to the approved selection and asks the peer to approve it.
+     */
+    public function addSharedItem(string $type, string $value, ConnectManager $connect): void
+    {
+        $this->ensureAdmin();
+        $this->approvalError = null;
+
+        $peer = $connect->peer();
+
+        if ($peer === null) {
+            return;
+        }
+
+        $allowed = match ($type) {
+            'databases' => $this->sourceDatabases(),
+            'folders' => $this->sourceFolders(),
+            default => [],
+        };
+
+        if (! in_array($value, $allowed, true)) {
+            Notification::make()
+                ->title('Item is not available on Server 1')
+                ->body('Refresh the page to load the latest list of databases and folders.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        $permissions = ConnectPermissions::normalize($peer->permissions ?? []);
+        $permissions[$type][] = $value;
+        $permissions = ConnectPermissions::normalize($permissions);
+
+        try {
+            $updated = $connect->approveLocal($peer, $permissions, (string) auth()->user()?->email);
+        } catch (ConnectException $exception) {
+            $this->approvalError = $exception->getMessage();
+
+            Notification::make()
+                ->title('Could not update shared data')
+                ->body($exception->getMessage())
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        $this->seededPeerId = $updated->getKey();
+        $this->selectedDatabases = array_values(array_map('strval', (array) ($updated->permissions['databases'] ?? [])));
+        $this->selectedFolders = array_values(array_map('strval', (array) ($updated->permissions['folders'] ?? [])));
+        $this->shareEnv = (bool) ($updated->permissions['share_env'] ?? false);
+
+        if ($updated->isConnected()) {
+            Notification::make()
+                ->title('Added to sync')
+                ->body('Sync will start again within a minute. Selected databases are refreshed from Server 1 (a backup is kept on Server 2).')
+                ->success()
+                ->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title('Added to sync — waiting for confirmation')
+            ->body('Open the other server → Connect and approve the same selection to apply the change.')
             ->success()
             ->send();
     }

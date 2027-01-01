@@ -231,6 +231,7 @@ class ConnectManager
         }
 
         $wasConnected = $peer->isConnected();
+        $previousPermissionsHash = ConnectPermissions::hash($peer->permissions ?? []);
 
         $peer->permissions = $permissions;
         $peer->local_approved_at = now();
@@ -258,7 +259,7 @@ class ConnectManager
         }
 
         $this->refreshStatus($peer);
-        $this->applySyncStateTransition($peer, $wasConnected);
+        $this->applySyncStateTransition($peer, $wasConnected, $previousPermissionsHash);
         $peer->save();
 
         if (! $wasConnected && $peer->isConnected()) {
@@ -489,30 +490,19 @@ class ConnectManager
         ];
     }
 
-    private function applySyncStateTransition(ConnectPeer $peer, bool $wasConnected): void
+    private function applySyncStateTransition(ConnectPeer $peer, bool $wasConnected, ?string $previousPermissionsHash = null): void
     {
+        $permissionsChanged = $previousPermissionsHash !== null
+            && $previousPermissionsHash !== ConnectPermissions::hash($peer->permissions ?? []);
+
+        if ($permissionsChanged && $peer->isConnected()) {
+            $this->resetSyncForPermissionsChange($peer);
+
+            return;
+        }
+
         if (! $wasConnected && $peer->isConnected()) {
-            $peer->sync_status = 'pending';
-            $peer->sync_steps = null;
-            $peer->sync_error = null;
-            $peer->sync_started_at = null;
-            $peer->sync_finished_at = null;
-
-            $plan = is_array($peer->sync_plan) ? $peer->sync_plan : [];
-
-            foreach ([
-                'master_mysql_ready',
-                'master_syncthing_ready',
-                'master_ready',
-                'slave_mysql_ready',
-                'slave_syncthing_ready',
-                'slave_ready',
-            ] as $flag) {
-                unset($plan[$flag]);
-            }
-
-            $plan['permissions_hash'] = ConnectPermissions::hash($peer->permissions ?? []);
-            $peer->sync_plan = $plan;
+            $this->resetSyncForPermissionsChange($peer);
 
             return;
         }
@@ -524,6 +514,39 @@ class ConnectManager
             $peer->sync_started_at = null;
             $peer->sync_finished_at = null;
         }
+    }
+
+    /**
+     * A connected/synced pair whose shared selection changed must run the sync
+     * plan again so the new folders are shared and new databases replicated.
+     */
+    private function resetSyncForPermissionsChange(ConnectPeer $peer): void
+    {
+        $peer->sync_status = 'pending';
+        $peer->sync_steps = null;
+        $peer->sync_error = null;
+        $peer->sync_started_at = null;
+        $peer->sync_finished_at = null;
+        $peer->peer_sync_status = null;
+        $peer->peer_sync_error = null;
+        $peer->peer_sync_steps = null;
+        $peer->peer_sync_at = null;
+
+        $plan = is_array($peer->sync_plan) ? $peer->sync_plan : [];
+
+        foreach ([
+            'master_mysql_ready',
+            'master_syncthing_ready',
+            'master_ready',
+            'slave_mysql_ready',
+            'slave_syncthing_ready',
+            'slave_ready',
+        ] as $flag) {
+            unset($plan[$flag]);
+        }
+
+        $plan['permissions_hash'] = ConnectPermissions::hash($peer->permissions ?? []);
+        $peer->sync_plan = $plan;
     }
 
     private function logConnected(ConnectPeer $peer, string $actor): void

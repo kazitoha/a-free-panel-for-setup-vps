@@ -7,8 +7,11 @@ use App\Models\ConnectInvite;
 use App\Models\ConnectPeer;
 use App\Models\User;
 use App\Services\Connect\ConnectInviteManager;
+use App\Services\Connect\ConnectPermissions;
+use App\Services\Connect\ConnectSyncManager;
 use App\Services\Connect\PanelIdentity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -522,5 +525,141 @@ class ConnectPageTest extends TestCase
             ->set('peerKeyInput', 'AAAA-BBBB-CCCC-DDDD')
             ->call('connect')
             ->assertSet('connectError', 'This server is already connected to panel-one. Disconnect it first.');
+    }
+
+    public function test_selection_controls_select_and_clear_all_items(): void
+    {
+        $this->configureOwnServer();
+        $this->actingAs(User::factory()->create());
+
+        $inventory = $this->masterInventory();
+        $inventory['databases'] = ['app_db', 'extra_db'];
+        $inventory['folders'] = ['/var/www/app', '/var/www/new'];
+
+        $this->makePeer(['remote_inventory' => $inventory]);
+
+        Livewire::test(Connect::class)
+            ->call('clearDatabases')
+            ->assertSet('selectedDatabases', [])
+            ->call('clearFolders')
+            ->assertSet('selectedFolders', [])
+            ->call('selectAllDatabases')
+            ->assertSet('selectedDatabases', ['app_db', 'extra_db'])
+            ->call('selectAllFolders')
+            ->assertSet('selectedFolders', ['/var/www/app', '/var/www/new']);
+    }
+
+    public function test_synced_page_lists_unshared_items_and_one_click_add_requeues_sync(): void
+    {
+        $this->configureOwnServer();
+        $this->actingAs(User::factory()->create());
+
+        $permissions = [
+            'databases' => ['app_db'],
+            'folders' => ['/var/www/app'],
+            'share_env' => false,
+        ];
+        $newPermissions = [
+            'databases' => ['app_db', 'extra_db'],
+            'folders' => ['/var/www/app'],
+            'share_env' => false,
+        ];
+
+        Http::fake([
+            'https://panel-one.test/api/connect/approve' => Http::response([
+                'ok' => true,
+                'approved' => true,
+                'approved_at' => now()->toIso8601String(),
+                'permissions' => $newPermissions,
+                'connected' => true,
+            ]),
+        ]);
+
+        $inventory = $this->masterInventory();
+        $inventory['databases'] = ['app_db', 'extra_db'];
+
+        $peer = $this->makePeer([
+            'status' => ConnectPeer::STATUS_CONNECTED,
+            'connected_at' => now(),
+            'local_approved_at' => now(),
+            'peer_approved_at' => now(),
+            'permissions' => $permissions,
+            'peer_permissions' => $permissions,
+            'remote_inventory' => $inventory,
+            'sync_status' => ConnectSyncManager::STATUS_SYNCED,
+            'sync_finished_at' => now(),
+            'sync_steps' => [
+                'syncthing' => ['status' => 'done', 'message' => null],
+                'mysql' => ['status' => 'done', 'message' => null],
+                'folders' => ['status' => 'done', 'message' => null],
+            ],
+            'sync_plan' => [
+                'master_device_id' => 'MASTER-DEVICE-ID-1234',
+                'slave_device_id' => 'SLAVE-DEVICE-ID-5678',
+                'replication_user' => 'panel_repl',
+                'replication_password' => 'replication-secret-123456',
+                'master_ready' => true,
+                'slave_ready' => true,
+                'permissions_hash' => ConnectPermissions::hash($permissions),
+            ],
+        ]);
+
+        Livewire::test(Connect::class)
+            ->assertSee('Servers connected and synced')
+            ->assertSee('Not syncing yet')
+            ->assertSee('extra_db')
+            ->assertSee('Add to sync')
+            ->call('addSharedItem', 'databases', 'extra_db')
+            ->assertNotified('Added to sync')
+            ->assertSet('selectedDatabases', ['app_db', 'extra_db']);
+
+        $peer->refresh();
+
+        $this->assertSame($newPermissions, $peer->permissions);
+        $this->assertSame($newPermissions, $peer->peer_permissions);
+        $this->assertSame(ConnectSyncManager::STATUS_PENDING, $peer->sync_status);
+        $this->assertNull($peer->sync_steps);
+        $this->assertArrayNotHasKey('master_ready', $peer->sync_plan);
+        $this->assertArrayNotHasKey('slave_ready', $peer->sync_plan);
+        $this->assertSame(
+            ConnectPermissions::hash($newPermissions),
+            $peer->sync_plan['permissions_hash'],
+        );
+    }
+
+    public function test_synced_page_explains_items_that_exist_only_on_this_server(): void
+    {
+        $base = sys_get_temp_dir().'/connect-local-only-'.bin2hex(random_bytes(6));
+        mkdir($base.'/local-only-site', 0755, true);
+
+        try {
+            $this->configureOwnServer();
+            config(['panel.domain_roots' => [$base]]);
+            $this->actingAs(User::factory()->create());
+
+            $permissions = [
+                'databases' => ['app_db'],
+                'folders' => ['/var/www/app'],
+                'share_env' => false,
+            ];
+
+            $this->makePeer([
+                'status' => ConnectPeer::STATUS_CONNECTED,
+                'connected_at' => now(),
+                'local_approved_at' => now(),
+                'peer_approved_at' => now(),
+                'permissions' => $permissions,
+                'peer_permissions' => $permissions,
+                'sync_status' => ConnectSyncManager::STATUS_SYNCED,
+                'sync_finished_at' => now(),
+            ]);
+
+            Livewire::test(Connect::class)
+                ->assertSee('Only on Server 2 (this server)')
+                ->assertSee('local-only-site')
+                ->assertSee('create or copy them on Server 1 first');
+        } finally {
+            File::deleteDirectory($base);
+        }
     }
 }

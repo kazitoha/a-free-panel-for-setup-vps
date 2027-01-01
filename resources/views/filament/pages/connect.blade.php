@@ -4,154 +4,66 @@
         $identity = $this->ownIdentity();
         $activeInvite = $this->activeInvite();
         $connected = $peer?->isConnected() ?? false;
+        $synced = $peer?->isSynced() ?? false;
+        $health = $this->syncHealth($peer);
+        $mysql = $peer ? $this->mysqlHealth($peer) : null;
+        $approvedPermissions = \App\Services\Connect\ConnectPermissions::normalize($peer?->permissions ?? []);
+        $stepOneState = $peer ? 'done' : 'current';
+        $stepTwoState = $peer ? ($connected ? 'done' : 'current') : '';
+        $stepThreeState = $synced ? 'done' : ($connected ? 'current' : '');
     @endphp
 
-    <div class="panel-stack" wire:poll.15s="poll">
-        <section class="panel-notice panel-notice--info" role="status">
-            <h2 class="panel-notice-title">Pair two VPS panels</h2>
-            <p>
-                Server 1 (Master) generates an invite URL and one-time key; Server 2 (Slave) enters them under
-                <strong>Connect 1st server</strong>. Both panels compare what is inside each server, you choose what may be
-                shared, and both sides must approve the same selection before they connect.
-            </p>
-        </section>
-
-        <x-panel-tabs :tabs="['pairing' => 'Pairing & sync', 'activity' => 'Connection activity']" :active="$tab" />
-
-        @if ($tab === 'pairing')
+    <div class="panel-stack connect-page"
+         wire:poll.15s="poll"
+         x-data="{
+             copied: null,
+             copy(text, key) {
+                 if (! navigator.clipboard) { return; }
+                 navigator.clipboard.writeText(text).then(() => {
+                     this.copied = key;
+                     setTimeout(() => { if (this.copied === key) { this.copied = null; } }, 1600);
+                 });
+             }
+         }">
         @if (! $peer)
-            <div class="panel-grid-2">
-                <section class="panel-card panel-card--padded panel-stack--tight">
-                    <div>
-                        <h2 class="panel-title">Add 2nd server</h2>
-                        <p class="panel-subtle">You are on Server 1. Generate an invite and enter it on the other server.</p>
-                    </div>
-
-                    @if ($this->inviteKey !== null)
-                        <div class="panel-notice panel-notice--success">
-                            <p class="panel-notice-title">Invite ready — the key is shown only once</p>
-                            <div>
-                                <p class="panel-label">Server URL</p>
-                                <code class="panel-code">{{ $identity['url'] }}</code>
-                            </div>
-                            <div>
-                                <p class="panel-label">Connect key</p>
-                                <code class="panel-code">{{ $this->inviteKey }}</code>
-                            </div>
-                            <p class="panel-subtle">Expires: {{ $this->inviteExpiresAt ?? '—' }}</p>
-                            <p class="panel-subtle">
-                                On the other VPS open <strong>Connect</strong> → <strong>Connect 1st server</strong> and paste
-                                this URL and key.
-                            </p>
-                        </div>
-                    @elseif ($activeInvite)
-                        <div class="panel-notice panel-notice--warning">
-                            <p class="panel-notice-title">An invite is active</p>
-                            <p>
-                                The key was shown when it was generated and cannot be displayed again.
-                                Expires: {{ $activeInvite->expires_at?->toDateTimeString() }}.
-                            </p>
-                        </div>
-                    @else
-                        <p class="panel-subtle">No active invite. Generate one and share it with the other server's admin.</p>
-                    @endif
-
-                    <div class="panel-actions">
-                        <button type="button"
-                                wire:click="createInvite"
-                                wire:loading.attr="disabled"
-                                class="btn btn-primary">
-                            {{ $activeInvite ? 'Generate new invite' : 'Generate invite' }}
-                        </button>
-                        @if ($activeInvite)
-                            <button type="button"
-                                    wire:click="revokeInvite"
-                                    wire:loading.attr="disabled"
-                                    class="btn btn-secondary">
-                                Revoke invite
-                            </button>
-                        @endif
-                    </div>
-
+            <section class="panel-card panel-card--padded connect-hero">
+                <div class="panel-page-intro-text">
+                    <h2 class="panel-title">Pair two VPS panels</h2>
                     <p class="panel-subtle">
-                        This server's URL: <span class="panel-mono">{{ $identity['url'] }}</span>
+                        Server 1 (Master) makes an invite URL and one-time key. Server 2 (Slave) enters them once.
+                        Then both servers approve the same list of databases and folders to keep in sync.
                     </p>
-                </section>
-
-                <section class="panel-card panel-card--padded panel-stack--tight">
-                    <div>
-                        <h2 class="panel-title">Connect 1st server</h2>
-                        <p class="panel-subtle">You are on Server 2. Enter the URL and key generated by Server 1.</p>
-                    </div>
-
-                    <form wire:submit="connect" class="panel-stack--tight">
-                        <label class="panel-field">
-                            <span class="panel-label">Server 1 URL</span>
-                            <input type="text"
-                                   wire:model="peerUrlInput"
-                                   class="panel-input"
-                                   placeholder="https://panel1.example.com"
-                                   autocomplete="off">
-                        </label>
-                        @error('peerUrlInput')
-                            <p class="panel-text-danger">{{ $message }}</p>
-                        @enderror
-
-                        <label class="panel-field">
-                            <span class="panel-label">Connect key</span>
-                            <input type="text"
-                                   wire:model="peerKeyInput"
-                                   class="panel-input panel-mono"
-                                   placeholder="XXXX-XXXX-XXXX-XXXX"
-                                   autocomplete="off">
-                        </label>
-                        @error('peerKeyInput')
-                            <p class="panel-text-danger">{{ $message }}</p>
-                        @enderror
-
-                        @if ($this->connectError)
-                            <div class="panel-notice panel-notice--danger" role="alert">
-                                <p class="panel-notice-title">Connection failed</p>
-                                <p>{{ $this->connectError }}</p>
-                            </div>
-                        @endif
-
-                        <div class="panel-actions">
-                            <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Connect</button>
-                        </div>
-                    </form>
-
-                    <p class="panel-subtle">
-                        This server's URL: <span class="panel-mono">{{ $identity['url'] }}</span>
-                    </p>
-                    <p class="panel-subtle">
-                        This server: {{ $identity['label'] }} · ID <span class="panel-mono">{{ $identity['id'] }}</span>
-                    </p>
-                </section>
-            </div>
+                </div>
+                <ol class="connect-steps" aria-label="Connection steps">
+                    <li class="connect-step connect-step--current">
+                        <span class="connect-step-number">1</span>
+                        <span>Invite &amp; connect</span>
+                    </li>
+                    <li class="connect-step">
+                        <span class="connect-step-number">2</span>
+                        <span>Choose shared data</span>
+                    </li>
+                    <li class="connect-step">
+                        <span class="connect-step-number">3</span>
+                        <span>Sync starts</span>
+                    </li>
+                </ol>
+            </section>
         @else
-            <section class="panel-card panel-card--padded panel-stack--tight">
-                <div class="panel-row">
+            <section class="panel-card panel-card--padded panel-stack--tight connect-health connect-health--{{ $health['tone'] }}">
+                <div class="connect-health-main">
                     <div>
-                        <h2 class="panel-title">Connection</h2>
-                        <p class="panel-subtle">
-                            This server: <strong>{{ $peer->localRoleLabel() }}</strong>
-                            · {{ $identity['label'] }}
-                            · <span class="panel-mono">{{ $identity['url'] }}</span>
-                        </p>
-                        <p class="panel-subtle">
-                            Peer: <strong>{{ $peer->peerRoleLabel() }}</strong>
-                            · {{ $peer->label }}
-                            · <span class="panel-mono">{{ $peer->url }}</span>
-                            @if ($peer->last_seen_at)
-                                · last seen {{ $peer->last_seen_at->diffForHumans() }}
-                            @endif
-                        </p>
+                        <p class="panel-label">Server Connect</p>
+                        <h2 class="connect-health-title">{{ $health['title'] }}</h2>
+                        <p class="panel-subtle">{{ $health['subtitle'] }}</p>
                     </div>
-                    <div class="panel-actions">
-                        <span class="panel-badge {{ $connected ? 'panel-badge--ok' : 'panel-badge--warn' }}">
-                            {{ $this->statusLabel() }}
-                        </span>
+                    <div class="panel-actions connect-health-actions">
+                        <span class="panel-badge {{ match ($health['tone']) {
+                            'ok' => 'panel-badge--ok',
+                            'warn' => 'panel-badge--warn',
+                            'bad' => 'panel-badge--bad',
+                            default => 'panel-badge--gray',
+                        } }}">{{ $this->statusLabel() }}</span>
                         <button type="button"
                                 wire:click="refreshNow"
                                 wire:loading.attr="disabled"
@@ -167,74 +79,223 @@
                     </div>
                 </div>
 
+                <div class="connect-health-grid">
+                    <div class="connect-stat">
+                        <p class="connect-stat-label">This server</p>
+                        <p class="connect-stat-value">{{ $peer->localRoleLabel() }} · {{ $identity['label'] }}</p>
+                        <p class="connect-stat-detail panel-mono">{{ $identity['url'] }}</p>
+                    </div>
+                    <div class="connect-stat">
+                        <p class="connect-stat-label">Peer server</p>
+                        <p class="connect-stat-value">{{ $peer->peerRoleLabel() }} · {{ $peer->label }}</p>
+                        <p class="connect-stat-detail">
+                            @if ($peer->last_seen_at)
+                                Last seen {{ $peer->last_seen_at->diffForHumans() }}
+                            @else
+                                Not contacted yet
+                            @endif
+                        </p>
+                    </div>
+                    <div class="connect-stat">
+                        <p class="connect-stat-label">Shared data</p>
+                        <p class="connect-stat-value">
+                            {{ count($approvedPermissions['databases']) }} databases · {{ count($approvedPermissions['folders']) }} folders
+                        </p>
+                        <p class="connect-stat-detail">{{ $approvedPermissions['share_env'] ? '.env is shared' : '.env stays private' }}</p>
+                    </div>
+                    <div class="connect-stat">
+                        <p class="connect-stat-label">Sync</p>
+                        <p class="connect-stat-value">{{ $this->syncStatusLabel() }}</p>
+                        <p class="connect-stat-detail">
+                            @if ($peer->sync_status === 'failed' && $peer->sync_error)
+                                {{ \Illuminate\Support\Str::limit($peer->sync_error, 140) }}
+                            @elseif ($peer->sync_finished_at)
+                                Completed {{ $peer->sync_finished_at->diffForHumans() }}
+                            @else
+                                Scheduler checks every minute
+                            @endif
+                        </p>
+                    </div>
+                    @if ($mysql !== null)
+                        <div class="connect-stat">
+                            <p class="connect-stat-label">Database</p>
+                            <p class="connect-stat-value">{{ $mysql['label'] }}</p>
+                            <p class="connect-stat-detail">{{ $mysql['detail'] }}</p>
+                        </div>
+                    @endif
+                </div>
+
+                @if (! $synced)
+                    <ol class="connect-steps" aria-label="Connection steps">
+                        <li class="connect-step connect-step--{{ $stepOneState }}">
+                            <span class="connect-step-number">1</span>
+                            <span>Invite &amp; connect</span>
+                        </li>
+                        <li class="connect-step connect-step--{{ $stepTwoState }}">
+                            <span class="connect-step-number">2</span>
+                            <span>Choose shared data</span>
+                        </li>
+                        <li class="connect-step connect-step--{{ $stepThreeState }}">
+                            <span class="connect-step-number">3</span>
+                            <span>Sync starts</span>
+                        </li>
+                    </ol>
+                @endif
+
                 @if ($peer->last_error)
                     <div class="panel-notice panel-notice--warning" role="status">
                         <p class="panel-notice-title">Peer sync notice</p>
                         <p>{{ $peer->last_error }}</p>
                     </div>
                 @endif
+            </section>
+        @endif
 
-                @if ($connected)
-                    <div class="panel-notice panel-notice--success" role="status">
-                        <p class="panel-notice-title">{{ $peer->isSynced() ? 'Servers connected and synced' : 'Servers connected' }}</p>
-                        <p>
-                            Both servers approved the same data set{{ $peer->connected_at ? ' on '.$peer->connected_at->toDateTimeString() : '' }}.
-                            Sync plan: Server 1 = MySQL master, Server 2 = MySQL replica, selected folders via Syncthing.
+        <x-panel-tabs :tabs="['pairing' => 'Pairing & sync', 'activity' => 'Connection activity']" :active="$tab" />
+
+        @if ($tab === 'pairing')
+            @if (! $peer)
+                <div class="panel-grid-2">
+                    <section class="panel-card panel-card--padded panel-stack--tight">
+                        <div>
+                            <h2 class="panel-title">Add 2nd server</h2>
+                            <p class="panel-subtle">You are on Server 1. Generate an invite and enter it on the other server.</p>
+                        </div>
+
+                        @if ($this->inviteKey !== null)
+                            <div class="panel-notice panel-notice--success">
+                                <p class="panel-notice-title">Invite ready — the key is shown only once</p>
+                                <div>
+                                    <p class="panel-label">Server URL</p>
+                                    <div class="connect-copy-row">
+                                        <code class="panel-code connect-copy-value"
+                                              title="Click to copy"
+                                              x-on:click="copy({{ \Illuminate\Support\Js::from($identity['url']) }}, 'invite-url')">{{ $identity['url'] }}</code>
+                                        <button type="button"
+                                                class="btn btn-secondary btn--small"
+                                                x-on:click="copy({{ \Illuminate\Support\Js::from($identity['url']) }}, 'invite-url')">
+                                            <span x-text="copied === 'invite-url' ? 'Copied!' : 'Copy'">Copy</span>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div>
+                                    <p class="panel-label">Connect key</p>
+                                    <div class="connect-copy-row">
+                                        <code class="panel-code connect-copy-value"
+                                              title="Click to copy"
+                                              x-on:click="copy({{ \Illuminate\Support\Js::from($this->inviteKey) }}, 'invite-key')">{{ $this->inviteKey }}</code>
+                                        <button type="button"
+                                                class="btn btn-secondary btn--small"
+                                                x-on:click="copy({{ \Illuminate\Support\Js::from($this->inviteKey) }}, 'invite-key')">
+                                            <span x-text="copied === 'invite-key' ? 'Copied!' : 'Copy'">Copy</span>
+                                        </button>
+                                    </div>
+                                </div>
+                                <p class="panel-subtle">Expires: {{ $this->inviteExpiresAt ?? '—' }}</p>
+                                <p class="panel-subtle">
+                                    On the other VPS open <strong>Connect</strong> → <strong>Connect 1st server</strong> and paste
+                                    this URL and key.
+                                </p>
+                            </div>
+                        @elseif ($activeInvite)
+                            <div class="panel-notice panel-notice--warning">
+                                <p class="panel-notice-title">An invite is active</p>
+                                <p>
+                                    The key was shown when it was generated and cannot be displayed again.
+                                    Expires: {{ $activeInvite->expires_at?->toDateTimeString() }}.
+                                </p>
+                            </div>
+                        @else
+                            <p class="panel-subtle">No active invite. Generate one and share it with the other server's admin.</p>
+                        @endif
+
+                        <div class="panel-actions">
+                            <button type="button"
+                                    wire:click="createInvite"
+                                    wire:loading.attr="disabled"
+                                    class="btn btn-primary">
+                                {{ $activeInvite ? 'Generate new invite' : 'Generate invite' }}
+                            </button>
+                            @if ($activeInvite)
+                                <button type="button"
+                                        wire:click="revokeInvite"
+                                        wire:loading.attr="disabled"
+                                        class="btn btn-secondary">
+                                    Revoke invite
+                                </button>
+                            @endif
+                        </div>
+
+                        <div>
+                            <p class="panel-label">This server's URL</p>
+                            <div class="connect-copy-row">
+                                <span class="panel-mono connect-copy-value">{{ $identity['url'] }}</span>
+                                <button type="button"
+                                        class="btn btn-secondary btn--small"
+                                        x-on:click="copy({{ \Illuminate\Support\Js::from($identity['url']) }}, 'own-url')">
+                                    <span x-text="copied === 'own-url' ? 'Copied!' : 'Copy'">Copy</span>
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="panel-card panel-card--padded panel-stack--tight">
+                        <div>
+                            <h2 class="panel-title">Connect 1st server</h2>
+                            <p class="panel-subtle">You are on Server 2. Enter the URL and key generated by Server 1.</p>
+                        </div>
+
+                        <form wire:submit="connect" class="panel-stack--tight">
+                            <label class="panel-field">
+                                <span class="panel-label">Server 1 URL</span>
+                                <input type="text"
+                                       wire:model="peerUrlInput"
+                                       class="panel-input"
+                                       placeholder="https://panel1.example.com"
+                                       autocomplete="off">
+                            </label>
+                            @error('peerUrlInput')
+                                <p class="panel-text-danger">{{ $message }}</p>
+                            @enderror
+
+                            <label class="panel-field">
+                                <span class="panel-label">Connect key</span>
+                                <input type="text"
+                                       wire:model="peerKeyInput"
+                                       class="panel-input panel-mono"
+                                       placeholder="XXXX-XXXX-XXXX-XXXX"
+                                       autocomplete="off">
+                            </label>
+                            @error('peerKeyInput')
+                                <p class="panel-text-danger">{{ $message }}</p>
+                            @enderror
+
+                            @if ($this->connectError)
+                                <div class="panel-notice panel-notice--danger" role="alert">
+                                    <p class="panel-notice-title">Connection failed</p>
+                                    <p>{{ $this->connectError }}</p>
+                                </div>
+                            @endif
+
+                            <div class="panel-actions">
+                                <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Connect</button>
+                            </div>
+                        </form>
+
+                        <p class="panel-subtle">
+                            This server's URL: <span class="panel-mono">{{ $identity['url'] }}</span>
                         </p>
-                    </div>
-                @endif
-            </section>
-
-            <section class="panel-card panel-card--padded panel-stack--tight">
-                <div>
-                    <h2 class="panel-title">Compare servers</h2>
-                    <p class="panel-subtle">What each panel currently has inside. Both servers should run the same stack before data is shared.</p>
+                        <p class="panel-subtle">
+                            This server: {{ $identity['label'] }} · ID <span class="panel-mono">{{ $identity['id'] }}</span>
+                        </p>
+                    </section>
                 </div>
-
-                <div class="panel-table-wrap">
-                    <table class="panel-table">
-                        <thead>
-                            <tr>
-                                <th>Item</th>
-                                <th>This server ({{ $peer->localRoleLabel() }})</th>
-                                <th>Other server ({{ $peer->peerRoleLabel() }})</th>
-                                <th>Status</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($this->comparisonRows() as $row)
-                                <tr>
-                                    <td>
-                                        <strong>{{ $row['label'] }}</strong>
-                                        @if ($row['detail'])
-                                            <span class="panel-table-message">{{ $row['detail'] }}</span>
-                                        @endif
-                                    </td>
-                                    <td>{{ $row['self'] }}</td>
-                                    <td>{{ $row['peer'] }}</td>
-                                    <td>
-                                        <span class="panel-badge {{ $row['status'] === 'match' ? 'panel-badge--ok' : 'panel-badge--warn' }}">
-                                            {{ $row['status'] === 'match' ? 'Same' : 'Different' }}
-                                        </span>
-                                    </td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-
-            @if (! $connected)
+            @elseif (! $connected)
                 <section class="panel-card panel-card--padded panel-stack--tight">
                     <div>
                         <h2 class="panel-title">Data sharing permission</h2>
                         <p class="panel-subtle">Choose what Server 1 shares with Server 2. Both servers must approve exactly the same selection.</p>
                     </div>
-
-                    @php
-                        $sourceDatabases = $this->sourceDatabases();
-                        $sourceFolders = $this->sourceFolders();
-                    @endphp
 
                     <p class="panel-subtle">
                         Role plan: <strong>Server 1 = MySQL master</strong> · <strong>Server 2 = MySQL replica</strong> ·
@@ -257,43 +318,10 @@
                         </div>
                     @endif
 
-                    <div class="panel-stack--tight">
-                        <h3 class="panel-label">Databases</h3>
-                        @if ($sourceDatabases === [])
-                            <p class="panel-subtle">No shareable databases found on Server 1 (system and panel databases are excluded).</p>
-                        @else
-                            <div class="panel-actions">
-                                @foreach ($sourceDatabases as $database)
-                                    <label class="panel-checkbox" wire:key="connect-db-{{ $database }}">
-                                        <input type="checkbox" wire:model="selectedDatabases" value="{{ $database }}">
-                                        <span class="panel-mono">{{ $database }}</span>
-                                    </label>
-                                @endforeach
-                            </div>
-                        @endif
-                    </div>
-
-                    <div class="panel-stack--tight">
-                        <h3 class="panel-label">Folders</h3>
-                        @if ($sourceFolders === [])
-                            <p class="panel-subtle">No site folders found on Server 1.</p>
-                        @else
-                            <div class="panel-actions">
-                                @foreach ($sourceFolders as $folder)
-                                    <label class="panel-checkbox" wire:key="connect-folder-{{ md5($folder) }}">
-                                        <input type="checkbox" wire:model="selectedFolders" value="{{ $folder }}">
-                                        <span class="panel-mono">{{ $folder }}</span>
-                                    </label>
-                                @endforeach
-                            </div>
-                        @endif
-                    </div>
-
-                    <label class="panel-checkbox">
-                        <input type="checkbox" wire:model="shareEnv">
-                        Share application .env / config (contains APP_KEY and database passwords)
-                    </label>
-                    <p class="panel-subtle">Off by default. Enable only when both servers should carry identical secrets.</p>
+                    @include('filament.pages.partials.connect-selection', [
+                        'sourceDatabases' => $this->sourceDatabases(),
+                        'sourceFolders' => $this->sourceFolders(),
+                    ])
 
                     <div class="panel-notice panel-notice--warning" role="status">
                         <p class="panel-notice-title">Before you confirm</p>
@@ -411,6 +439,131 @@
                     @endif
                 </section>
 
+                @if ($this->hasUnsharedItems())
+                    @php
+                        $unsharedDatabases = $this->unsharedDatabases();
+                        $unsharedFolders = $this->unsharedFolders();
+                        $localOnlyDatabases = $this->localOnlyDatabases();
+                        $localOnlyFolders = $this->localOnlyFolders();
+                    @endphp
+
+                    <section class="panel-card panel-card--padded panel-stack--tight connect-unsynced">
+                        <div>
+                            <h2 class="panel-title">Not syncing yet</h2>
+                            <p class="panel-subtle">
+                                Only approved items are copied from Server 1 to Server 2. Add a new item below, then approve the same selection on the other server.
+                            </p>
+                        </div>
+
+                        @if ($unsharedDatabases !== [] || $unsharedFolders !== [])
+                            <div class="connect-unsynced-grid">
+                                @if ($unsharedDatabases !== [])
+                                    <div class="connect-unsynced-group">
+                                        <h3 class="panel-label">Databases on Server 1 not shared</h3>
+                                        <div class="connect-unsynced-list">
+                                            @foreach ($unsharedDatabases as $database)
+                                                <div class="connect-unsynced-item" wire:key="unshared-db-{{ $database }}">
+                                                    <span class="connect-unsynced-name panel-mono">{{ $database }}</span>
+                                                    <button type="button"
+                                                            wire:click="addSharedItem('databases', {{ \Illuminate\Support\Js::from($database) }})"
+                                                            wire:loading.attr="disabled"
+                                                            class="btn btn-primary btn--small">
+                                                        Add to sync
+                                                    </button>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @endif
+
+                                @if ($unsharedFolders !== [])
+                                    <div class="connect-unsynced-group">
+                                        <h3 class="panel-label">Folders on Server 1 not shared</h3>
+                                        <div class="connect-unsynced-list">
+                                            @foreach ($unsharedFolders as $folder)
+                                                <div class="connect-unsynced-item" wire:key="unshared-folder-{{ md5($folder) }}">
+                                                    <span class="connect-unsynced-name panel-mono">{{ $folder }}</span>
+                                                    <button type="button"
+                                                            wire:click="addSharedItem('folders', {{ \Illuminate\Support\Js::from($folder) }})"
+                                                            wire:loading.attr="disabled"
+                                                            class="btn btn-primary btn--small">
+                                                        Add to sync
+                                                    </button>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @endif
+                            </div>
+                        @endif
+
+                        @if ($localOnlyDatabases !== [] || $localOnlyFolders !== [])
+                            <div class="panel-notice panel-notice--warning" role="status">
+                                <p class="panel-notice-title">Only on Server 2 (this server) — cannot be added from here</p>
+                                <p>
+                                    Server Connect copies from Server 1 to Server 2, so these items are not synced.
+                                    To include them, create or copy them on Server 1 first.
+                                </p>
+                                <ul class="panel-notice-list">
+                                    @foreach ($localOnlyDatabases as $database)
+                                        <li>Database: <span class="panel-mono">{{ $database }}</span></li>
+                                    @endforeach
+                                    @foreach ($localOnlyFolders as $folder)
+                                        <li>Folder: <span class="panel-mono">{{ $folder }}</span></li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
+                    </section>
+                @endif
+
+                <section class="panel-card panel-card--padded panel-stack--tight">
+                    <details class="connect-manage">
+                        <summary>Add or remove shared items</summary>
+                        <div class="connect-manage-body">
+                            <p class="panel-subtle">
+                                Changes run the sync plan again. Existing selected databases are refreshed from Server 1
+                                (a backup of the old data is kept on Server 2).
+                            </p>
+
+                            @if ($peer->permissionsConflict())
+                                <div class="panel-notice panel-notice--danger" role="status">
+                                    <p class="panel-notice-title">Selections differ</p>
+                                    <p>The other server approved a different selection. Adjust your selection and approve again so both match.</p>
+                                </div>
+                            @endif
+
+                            @include('filament.pages.partials.connect-selection', [
+                                'sourceDatabases' => $this->sourceDatabases(),
+                                'sourceFolders' => $this->sourceFolders(),
+                            ])
+
+                            @if ($this->approvalError)
+                                <div class="panel-notice panel-notice--danger" role="alert">
+                                    <p class="panel-notice-title">Could not update shared data</p>
+                                    <p>{{ $this->approvalError }}</p>
+                                </div>
+                            @endif
+
+                            @if ($peer->approvedLocally() && ! $peer->approvedByPeer())
+                                <p class="panel-subtle">Approve the same selection on {{ $peer->label }} to apply the change.</p>
+                            @elseif ($peer->approvedByPeer() && ! $peer->approvedLocally())
+                                <p class="panel-subtle">{{ $peer->label }} changed its selection. Approve the same set here to apply it.</p>
+                            @endif
+
+                            <div class="panel-actions">
+                                <button type="button"
+                                        wire:click="approve"
+                                        wire:confirm="Update the shared selection and run sync again?"
+                                        wire:loading.attr="disabled"
+                                        class="btn btn-primary">
+                                    Update shared selection
+                                </button>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
                 <section class="panel-card panel-card--padded panel-stack--tight">
                     <div>
                         <h2 class="panel-title">Approved data sharing</h2>
@@ -442,33 +595,32 @@
                 </section>
             @endif
         @endif
-        @endif
 
         @if ($tab === 'activity')
-        @php $events = $this->recentEvents(); @endphp
+            @php $events = $this->recentEvents(); @endphp
 
-        <section class="panel-card panel-card--padded panel-stack--tight">
-            <div>
-                <h2 class="panel-title">Connection activity</h2>
-                <p class="panel-subtle">Recent pairing, approval and connection events from the activity log.</p>
-            </div>
-
-            @if ($events->isEmpty())
-                <p class="panel-subtle">No connection activity yet.</p>
-            @else
-                <div class="panel-list">
-                    @foreach ($events as $event)
-                        <div class="panel-list-row" wire:key="connect-event-{{ $event->getKey() }}">
-                            <div class="fm-grow">
-                                <p class="panel-text">{{ $event->description }}</p>
-                                <p class="panel-subtle">{{ $event->actor }} · {{ $event->created_at?->toDateTimeString() }}</p>
-                            </div>
-                            <span class="panel-badge panel-badge--gray">{{ $event->label() }}</span>
-                        </div>
-                    @endforeach
+            <section class="panel-card panel-card--padded panel-stack--tight">
+                <div>
+                    <h2 class="panel-title">Connection activity</h2>
+                    <p class="panel-subtle">Recent pairing, approval and connection events from the activity log.</p>
                 </div>
-            @endif
-        </section>
+
+                @if ($events->isEmpty())
+                    <p class="panel-subtle">No connection activity yet.</p>
+                @else
+                    <div class="panel-list">
+                        @foreach ($events as $event)
+                            <div class="panel-list-row" wire:key="connect-event-{{ $event->getKey() }}">
+                                <div class="fm-grow">
+                                    <p class="panel-text">{{ $event->description }}</p>
+                                    <p class="panel-subtle">{{ $event->actor }} · {{ $event->created_at?->toDateTimeString() }}</p>
+                                </div>
+                                <span class="panel-badge panel-badge--gray">{{ $event->label() }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </section>
         @endif
     </div>
 </x-filament-panels::page>
