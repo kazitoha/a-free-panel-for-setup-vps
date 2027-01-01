@@ -77,6 +77,41 @@ class LocalBackupManager
         return $backup;
     }
 
+    /**
+     * Queue local database backups that do not have a pending, running or
+     * recent successful copy. Runs from the hourly scheduler and skips targets
+     * already covered within the last 20 hours.
+     */
+    public function requestScheduled(): int
+    {
+        $cutoff = now()->subHours(20);
+        $queued = 0;
+
+        foreach (app(DatabaseBackupTargets::class)->names() as $database) {
+            $covered = LocalBackup::query()
+                ->where('type', 'database')
+                ->where('target', $database)
+                ->where(function ($query) use ($cutoff): void {
+                    $query
+                        ->whereIn('status', ['requested', 'running'])
+                        ->orWhere(function ($inner) use ($cutoff): void {
+                            $inner->where('status', 'success')
+                                ->where('completed_at', '>=', $cutoff);
+                        });
+                })
+                ->exists();
+
+            if ($covered) {
+                continue;
+            }
+
+            $this->requestDatabase($database, 'Scheduled');
+            $queued++;
+        }
+
+        return $queued;
+    }
+
     public function runPending(): int
     {
         $lock = Cache::lock('local-backup-runner', 1800);

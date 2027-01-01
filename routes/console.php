@@ -39,6 +39,7 @@ Schedule::command('panel:update-run')->everyMinute()->withoutOverlapping(30);
 
 Schedule::command('backups:run')->everyMinute()->withoutOverlapping(1800);
 Schedule::command('backups:run-local')->everyMinute()->withoutOverlapping(1800);
+Schedule::command('backups:run-local --scheduled')->hourlyAt(15)->withoutOverlapping(1800);
 Schedule::command('backups:restore')->everyMinute()->withoutOverlapping(1800);
 Schedule::command('backups:verify')
     ->weeklyOn(0, '04:00')
