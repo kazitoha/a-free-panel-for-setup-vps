@@ -1416,9 +1416,8 @@ select.panel-input {
 }
 
 .fm-name-cell {
-    min-width: 0;
-    max-width: 0;
     width: 100%;
+    min-width: 0;
 }
 
 .fm-name-wrap {
@@ -1433,6 +1432,7 @@ select.panel-input {
     align-items: center;
     gap: 6px;
     min-width: 0;
+    max-width: min(60vw, 24rem);
     overflow: hidden;
 }
 
@@ -1516,6 +1516,7 @@ select.panel-input {
 }
 
 .fm-link {
+    min-width: 0;
     overflow: hidden;
     font-weight: 500;
     color: var(--panel-text);
