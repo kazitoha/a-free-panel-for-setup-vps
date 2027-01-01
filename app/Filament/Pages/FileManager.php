@@ -8,6 +8,7 @@ use App\Filament\Pages\Concerns\ManagesFileCreation;
 use App\Filament\Pages\Concerns\ManagesFileEditor;
 use App\Filament\Pages\Concerns\ManagesFileRenamesAndDeletes;
 use App\Filament\Pages\Concerns\ManagesFileSelection;
+use App\Filament\Pages\Concerns\ManagesFileTerminal;
 use App\Filament\Pages\Concerns\ManagesFileTransfers;
 use App\Filament\Pages\Concerns\ManagesFileTrash;
 use App\Services\Files\FileManager as FileManagerService;
@@ -28,6 +29,7 @@ class FileManager extends Page
     use ManagesFileEditor;
     use ManagesFileRenamesAndDeletes;
     use ManagesFileSelection;
+    use ManagesFileTerminal;
     use ManagesFileTransfers;
     use ManagesFileTrash;
     use WithFileUploads;

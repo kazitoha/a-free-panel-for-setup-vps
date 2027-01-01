@@ -123,6 +123,11 @@
                             <span>Upload</span>
                         </button>
 
+                        <button type="button" wire:click="openCurrentDirectoryTerminal" class="fm-tool-btn">
+                            <x-filament::icon icon="heroicon-o-command-line" class="fm-tool-icon" />
+                            <span>Terminal</span>
+                        </button>
+
                         <span class="fm-toolbar-sep" aria-hidden="true"></span>
 
                         <button type="button" wire:click="selectAll" class="fm-tool-btn" @disabled($selectableCount === 0)>
@@ -444,6 +449,14 @@
                                                     </button>
                                                 @endif
 
+                                                <button type="button"
+                                                        wire:click="openTerminalEntry({{ $loop->index }})"
+                                                        class="fm-row-btn"
+                                                        title="Open terminal here"
+                                                        aria-label="Open terminal in the folder of {{ $entry['name'] }}">
+                                                    <x-filament::icon icon="heroicon-o-command-line" class="fm-row-icon" />
+                                                </button>
+
                                                 @if (! $entry['protected'])
                                                     <button type="button"
                                                             wire:click="beginEntryTransfer({{ $loop->index }}, 'copy')"
@@ -665,6 +678,89 @@
                     </div>
                 </div>
             </div>
+
+            {{-- Terminal dialog ----------------------------------------------- --}}
+            @if ($terminalOpen)
+                <div class="fm-modal fm-modal--open"
+                     x-data
+                     x-on:keydown.escape.window="$wire.closeTerminal()">
+                    <div class="fm-modal-backdrop" wire:click="closeTerminal"></div>
+
+                    <div class="fm-dialog fm-dialog--terminal" role="dialog" aria-modal="true" aria-label="Terminal">
+                        <header class="fm-dialog-head">
+                            <div class="fm-grow">
+                                <h2 class="fm-dialog-title">
+                                    <x-filament::icon icon="heroicon-o-command-line" class="fm-tool-icon" />
+                                    Terminal
+                                    <span class="fm-tag">www-data</span>
+                                </h2>
+                                <p class="fm-dialog-sub" title="{{ $this->terminalPath() }}">{{ $this->terminalPath() }}</p>
+                            </div>
+
+                            <button type="button" wire:click="closeTerminal" class="fm-icon-btn" title="Close terminal" aria-label="Close terminal">
+                                <x-filament::icon icon="heroicon-o-x-mark" class="fm-btn-icon" />
+                            </button>
+                        </header>
+
+                        <div class="fm-terminal-body"
+                             wire:poll.500ms="pollTerminal"
+                             x-init="$nextTick(() => $el.scrollTop = $el.scrollHeight)"
+                             x-on:terminal-updated.window="$nextTick(() => { $el.scrollTop = $el.scrollHeight })">
+                            <p class="fm-terminal-welcome">
+                                Commands run as <span class="panel-mono">www-data</span> in this directory. Type <span class="panel-mono">clear</span> to reset the output.
+                            </p>
+
+                            @forelse ($terminalCommands as $item)
+                                <div class="fm-terminal-entry" wire:key="term-{{ $item['id'] }}">
+                                    <div class="fm-terminal-cmd">
+                                        <span class="fm-terminal-prompt">{{ $item['cwd_path'] }} $</span>
+                                        <span class="fm-terminal-command">{{ $item['command'] }}</span>
+                                    </div>
+
+                                    @if (in_array($item['status'], ['pending', 'running'], true))
+                                        <div class="fm-terminal-running">
+                                            <span class="fm-spinner fm-spinner--light" aria-hidden="true"></span>
+                                            Running…
+                                        </div>
+                                    @else
+                                        @if ($item['output'] !== '')
+                                            <pre class="fm-terminal-output">{{ $item['output'] }}</pre>
+                                        @endif
+
+                                        @if ($item['exit_code'] !== null && $item['exit_code'] !== 0)
+                                            <div class="fm-terminal-exit">exit {{ $item['exit_code'] }}</div>
+                                        @endif
+                                    @endif
+                                </div>
+                            @empty
+                                <p class="fm-terminal-empty">
+                                    No commands yet. Try <span class="panel-mono">ls</span>, <span class="panel-mono">pwd</span>, <span class="panel-mono">git status</span> or <span class="panel-mono">composer install</span>.
+                                </p>
+                            @endforelse
+                        </div>
+
+                        <form class="fm-terminal-form" wire:submit.prevent="runTerminalCommand">
+                            <span class="fm-terminal-form-prompt" aria-hidden="true">$</span>
+                            <input type="text"
+                                   class="fm-terminal-input"
+                                   wire:model="terminalCommand"
+                                   x-ref="terminalInput"
+                                   x-init="$nextTick(() => $refs.terminalInput?.focus())"
+                                   placeholder="Type a command and press Enter…"
+                                   autocomplete="off"
+                                   autocapitalize="off"
+                                   spellcheck="false"
+                                   aria-label="Terminal command">
+                            <button type="submit"
+                                    class="btn btn-primary btn--small"
+                                    wire:loading.attr="disabled"
+                                    wire:target="runTerminalCommand">
+                                Run
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            @endif
 
             {{-- Trash dialog -------------------------------------------------- --}}
             @if ($trashOpen)

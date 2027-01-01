@@ -60,6 +60,29 @@ for sudoers_file in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers pan
   fi
 done
 
+echo "==> Terminal worker service"
+cat > /etc/systemd/system/panel-terminal.service <<EOF
+[Unit]
+Description=VPS Panel terminal command worker
+After=network.target mysql.service mariadb.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=$APP
+ExecStart=/usr/bin/env php $APP/artisan terminal:work
+Restart=always
+RestartSec=2
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable panel-terminal.service >/dev/null 2>&1 || true
+systemctl restart panel-terminal.service
+
 echo "==> Filament assets"
 php artisan filament:assets
 

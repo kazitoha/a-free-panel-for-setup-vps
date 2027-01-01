@@ -2728,6 +2728,36 @@ crontab -u www-data "$cron_tmp"
 rm -f "$cron_tmp"
 ok "Cron runs the scheduler every minute as www-data"
 
+# ------------------------------------------------------- terminal worker ---
+step "Configuring the file manager terminal worker"
+
+cat > /etc/systemd/system/panel-terminal.service <<EOF
+[Unit]
+Description=VPS Panel terminal command worker
+After=network.target mysql.service mariadb.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=$APP_DIR
+ExecStart=$PHP_BIN $APP_DIR/artisan terminal:work
+Restart=always
+RestartSec=2
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable panel-terminal.service >/dev/null 2>&1 || true
+if systemctl restart panel-terminal.service; then
+    ok "Terminal worker running as www-data"
+else
+    warn "Could not start the terminal worker service"
+fi
+
 # ---------------------------------------------------------------- firewall --
 ufw_active=0
 if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
