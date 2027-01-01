@@ -239,8 +239,8 @@ log_bin = mysql-bin"
     host_sql="$(sql_escape "$replica_ip")"
 
     mysql_admin <<SQL || fail "Could not create the replication user and grants."
-CREATE USER IF NOT EXISTS '${user_sql}'@'${host_sql}' IDENTIFIED BY '${pass_sql}';
-ALTER USER '${user_sql}'@'${host_sql}' IDENTIFIED BY '${pass_sql}';
+CREATE USER IF NOT EXISTS '${user_sql}'@'${host_sql}' IDENTIFIED BY '${pass_sql}' REQUIRE SSL;
+ALTER USER '${user_sql}'@'${host_sql}' IDENTIFIED BY '${pass_sql}' REQUIRE SSL;
 GRANT SELECT, LOCK TABLES, SHOW VIEW, TRIGGER, EVENT, PROCESS, RELOAD, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO '${user_sql}'@'${host_sql}';
 FLUSH PRIVILEGES;
 SQL
@@ -289,7 +289,7 @@ run_mysql_replica() {
 
     logger -t panel-connect "mysql-replica requested from ${master_host} by ${SUDO_USER:-unknown}"
 
-    if ! MYSQL_PWD="$master_password" mysql --protocol=tcp --host="$master_host" --port="$master_port" --user="$master_user" --get-server-public-key -N -B -e 'SELECT 1' >/dev/null 2>&1; then
+    if ! MYSQL_PWD="$master_password" mysql --protocol=tcp --host="$master_host" --port="$master_port" --user="$master_user" --ssl-mode=REQUIRED --get-server-public-key -N -B -e 'SELECT 1' >/dev/null 2>&1; then
         fail "Could not connect to the master MySQL server at ${master_host}:${master_port} as ${master_user}. Check the firewall (3306) and credentials."
     fi
 
@@ -324,7 +324,7 @@ run_mysql_replica() {
 
     local server_version
     server_version="$(MYSQL_PWD="$master_password" mysql --protocol=tcp --host="$master_host" --port="$master_port" \
-        --user="$master_user" --get-server-public-key -N -B -e 'SELECT VERSION()' 2>/dev/null | head -1)"
+        --user="$master_user" --ssl-mode=REQUIRED --get-server-public-key -N -B -e 'SELECT VERSION()' 2>/dev/null | head -1)"
     server_version="$(printf '%s' "$server_version" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
 
     local status_sql="SHOW MASTER STATUS;"
@@ -356,7 +356,7 @@ run_mysql_replica() {
     : > "$lock_out"
     LOCK_FILES=("$lock_in" "$lock_out" "$lock_err")
     MYSQL_PWD="$master_password" timeout 120 mysql --protocol=tcp --host="$master_host" --port="$master_port" \
-        --user="$master_user" --get-server-public-key --batch --raw --skip-column-names --unbuffered \
+        --user="$master_user" --ssl-mode=REQUIRED --get-server-public-key --batch --raw --skip-column-names --unbuffered \
         < "$lock_in" > "$lock_out" 2>"$lock_err" &
     lock_pid=$!
     LOCK_PID="$lock_pid"
@@ -390,7 +390,7 @@ run_mysql_replica() {
         part_err="${TMP_DIR}/master-${ts}-${i}.err"
         rm -f "$part_file" "$part_err"
         MYSQL_PWD="$master_password" stdbuf -o0 mysqldump --protocol=tcp --host="$master_host" --port="$master_port" \
-            --user="$master_user" --get-server-public-key --compression-algorithms=zlib --net-buffer-length=1048576 \
+            --user="$master_user" --ssl-mode=REQUIRED --get-server-public-key --compression-algorithms=zlib --net-buffer-length=1048576 \
             --single-transaction --quick --skip-lock-tables --no-tablespaces --default-character-set=utf8mb4 \
             --column-statistics=0 --set-gtid-purged=OFF --databases "$db" > "$part_file" 2>"$part_err" &
         DUMP_PIDS+=("$!")
@@ -545,6 +545,8 @@ CHANGE REPLICATION SOURCE TO
   SOURCE_LOG_FILE='${file_sql}',
   SOURCE_LOG_POS=${source_pos},
   SOURCE_AUTO_POSITION=0,
+  SOURCE_SSL=1,
+  SOURCE_SSL_VERIFY_SERVER_CERT=0,
   GET_SOURCE_PUBLIC_KEY=1,
   SOURCE_CONNECT_RETRY=10;
 START REPLICA;
