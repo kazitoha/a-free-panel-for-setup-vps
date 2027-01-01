@@ -128,6 +128,11 @@
                             <span>Terminal</span>
                         </button>
 
+                        <button type="button" wire:click="openPermissionCurrent" class="fm-tool-btn">
+                            <x-filament::icon icon="heroicon-o-key" class="fm-tool-icon" />
+                            <span>Permissions</span>
+                        </button>
+
                         <span class="fm-toolbar-sep" aria-hidden="true"></span>
 
                         <button type="button" wire:click="selectAll" class="fm-tool-btn" @disabled($selectableCount === 0)>
@@ -386,7 +391,9 @@
                                                     @endif
 
                                                     @if ($entry['is_link'])
-                                                        <span class="fm-tag">link</span>
+                                                        <span class="fm-tag fm-tag--warn" title="Symlink to {{ $entry['link_target'] ?? 'an unknown target' }} — links outside this folder are blocked">
+                                                            symlink → {{ \Illuminate\Support\Str::limit($entry['link_target'] ?? '?', 40) }}
+                                                        </span>
                                                     @endif
 
                                                     @if ($entry['protected'])
@@ -496,6 +503,14 @@
                                                             </button>
                                                         @endif
                                                     @endif
+
+                                                    <button type="button"
+                                                            wire:click="openPermissionEntry({{ $loop->index }})"
+                                                            class="fm-row-btn"
+                                                            title="Permissions & ownership"
+                                                            aria-label="Change permissions of {{ $entry['name'] }}">
+                                                        <x-filament::icon icon="heroicon-o-key" class="fm-row-icon" />
+                                                    </button>
 
                                                     <button type="button"
                                                             wire:click="startRenameEntry({{ $loop->index }})"
@@ -679,6 +694,85 @@
                 </div>
             </div>
 
+            {{-- Permissions dialog -------------------------------------------- --}}
+            @if ($permissionOpen)
+                <div class="fm-modal fm-modal--open"
+                     x-data
+                     x-on:keydown.escape.window="$wire.closePermissions()">
+                    <div class="fm-modal-backdrop" wire:click="closePermissions"></div>
+
+                    <div class="fm-dialog fm-dialog--permissions" role="dialog" aria-modal="true" aria-label="Permissions">
+                        <header class="fm-dialog-head">
+                            <div class="fm-grow">
+                                <h2 class="fm-dialog-title">
+                                    <x-filament::icon icon="heroicon-o-key" class="fm-tool-icon" />
+                                    Permissions &amp; ownership
+                                </h2>
+                                <p class="fm-dialog-sub panel-mono">{{ $permissionLabel === 'Root folder' ? $this->root : $permissionLabel }}</p>
+                            </div>
+                            <button type="button" wire:click="closePermissions" class="fm-icon-btn" title="Close" aria-label="Close permissions dialog">
+                                <x-filament::icon icon="heroicon-o-x-mark" class="fm-btn-icon" />
+                            </button>
+                        </header>
+
+                        <form class="fm-dialog-body panel-stack panel-stack--tight" wire:submit.prevent="submitPermissionChange">
+                            <p class="panel-subtle">
+                                Changes are queued and applied as root by the restricted <span class="panel-mono">panel-files</span> helper within a minute.
+                                Leave a field blank to keep the current value.
+                            </p>
+
+                            <div class="panel-grid-2">
+                                <label class="panel-field">
+                                    <span class="panel-label">Mode</span>
+                                    <input type="text" class="panel-input panel-mono" wire:model="permissionMode" placeholder="0755 or 644" maxlength="4" autocomplete="off">
+                                </label>
+                                <label class="panel-checkbox" style="align-self:end;">
+                                    <input type="checkbox" wire:model="permissionRecursive">
+                                    Recursive (also change contents)
+                                </label>
+                            </div>
+
+                            <div class="panel-grid-2">
+                                <label class="panel-field">
+                                    <span class="panel-label">Owner (user)</span>
+                                    <input type="text" class="panel-input panel-mono" wire:model="permissionOwner" placeholder="www-data" autocomplete="off">
+                                </label>
+                                <label class="panel-field">
+                                    <span class="panel-label">Group</span>
+                                    <input type="text" class="panel-input panel-mono" wire:model="permissionGroup" placeholder="www-data" autocomplete="off">
+                                </label>
+                            </div>
+
+                            <div class="fm-dialog-foot fm-dialog-foot--flat">
+                                <button type="button" wire:click="closePermissions" class="btn btn-secondary">Cancel</button>
+                                <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Queue permission change</button>
+                            </div>
+
+                            <div class="panel-stack panel-stack--tight" wire:poll.3s="refreshPermissions">
+                                <p class="panel-label">Recent changes</p>
+                                @php($recentPermissions = $this->recentPermissionChanges())
+                                @if ($recentPermissions->isEmpty())
+                                    <p class="panel-subtle">No permission changes requested yet.</p>
+                                @else
+                                    <ul class="fm-permission-list">
+                                        @foreach ($recentPermissions as $change)
+                                            <li class="fm-permission-row">
+                                                <span class="panel-mono panel-truncate" title="{{ $change->root }}/{{ $change->path }}">{{ $change->path === '' ? basename($change->root) : $change->path }}</span>
+                                                <span class="panel-subtle">
+                                                    {{ collect(['mode' => $change->mode, 'owner' => $change->owner, 'group' => $change->group])->filter()->map(fn ($v, $k) => $k.' '.$v)->implode(', ') }}
+                                                    @if ($change->recursive) · recursive @endif
+                                                </span>
+                                                <span class="panel-status--{{ $change->status }}">{{ $change->status }}</span>
+                                            </li>
+                                        @endforeach
+                                    </ul>
+                                @endif
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            @endif
+
             {{-- Terminal dialog ----------------------------------------------- --}}
             @if ($terminalOpen)
                 <div class="fm-modal fm-modal--open"
@@ -711,10 +805,22 @@
                             </p>
 
                             @forelse ($terminalCommands as $item)
-                                <div class="fm-terminal-entry" wire:key="term-{{ $item['id'] }}">
+                                <div class="fm-terminal-entry" wire:key="term-{{ $item['id'] }}" x-data="{ copied: false }">
                                     <div class="fm-terminal-cmd">
                                         <span class="fm-terminal-prompt">{{ $item['cwd_path'] }} $</span>
                                         <span class="fm-terminal-command">{{ $item['command'] }}</span>
+
+                                        @if (! in_array($item['status'], ['pending', 'running'], true))
+                                            <span class="fm-terminal-entry-actions">
+                                                @if ($item['output'] !== '')
+                                                    <button type="button"
+                                                            class="fm-terminal-mini"
+                                                            x-on:click="navigator.clipboard?.writeText($refs.out?.innerText ?? ''); copied = true; setTimeout(() => copied = false, 1200)"
+                                                            x-text="copied ? 'Copied' : 'Copy'">Copy</button>
+                                                @endif
+                                                <a href="{{ route('admin.terminal-output', $item['id']) }}" class="fm-terminal-mini">Download</a>
+                                            </span>
+                                        @endif
                                     </div>
 
                                     @if (in_array($item['status'], ['pending', 'running'], true))
@@ -724,7 +830,7 @@
                                         </div>
                                     @else
                                         @if ($item['output'] !== '')
-                                            <pre class="fm-terminal-output">{{ $item['output'] }}</pre>
+                                            <pre class="fm-terminal-output" x-ref="out">{{ $item['output'] }}</pre>
                                         @endif
 
                                         @if ($item['exit_code'] !== null && $item['exit_code'] !== 0)
@@ -739,6 +845,20 @@
                             @endforelse
                         </div>
 
+                        @if ($terminalConfirmCommand !== '')
+                            <div class="fm-terminal-confirm" role="alert">
+                                <div class="fm-grow">
+                                    <p class="fm-terminal-confirm-title">Confirm destructive command</p>
+                                    <p class="fm-terminal-confirm-text">{{ $terminalConfirmReason }}</p>
+                                    <code class="fm-terminal-confirm-cmd">{{ $terminalConfirmCommand }}</code>
+                                </div>
+                                <div class="panel-actions">
+                                    <button type="button" wire:click="cancelTerminalCommand" class="btn btn-secondary btn--small">Cancel</button>
+                                    <button type="button" wire:click="confirmTerminalCommand" class="btn btn-danger btn--small">Run anyway</button>
+                                </div>
+                            </div>
+                        @endif
+
                         <form class="fm-terminal-form" wire:submit.prevent="runTerminalCommand">
                             <span class="fm-terminal-form-prompt" aria-hidden="true">$</span>
                             <input type="text"
@@ -746,7 +866,9 @@
                                    wire:model="terminalCommand"
                                    x-ref="terminalInput"
                                    x-init="$nextTick(() => $refs.terminalInput?.focus())"
-                                   placeholder="Type a command and press Enter…"
+                                   x-on:keydown.arrow-up.prevent="$wire.historyUp()"
+                                   x-on:keydown.arrow-down.prevent="$wire.historyDown()"
+                                   placeholder="Type a command and press Enter… (↑/↓ history)"
                                    autocomplete="off"
                                    autocapitalize="off"
                                    spellcheck="false"

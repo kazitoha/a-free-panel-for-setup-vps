@@ -112,7 +112,7 @@ class DomainForm
                     ->columns(2),
 
                 Section::make('Deploy')
-                    ->description('Queued deploy command. The CLI scheduler runs it as www-data inside the application root (10 minute timeout) and stores the output here. The app root must be writable by www-data; git safe.directory is set for the root automatically.')
+                    ->description('Queued deploy command. The CLI scheduler runs it as www-data inside the application root (10 minute timeout) and stores the output here. Pre/post hooks, rollback, queue restart and health checks run around it; a failed health check automatically restores the previous release.')
                     ->schema([
                         Textarea::make('deploy_command')
                             ->label('Deploy command')
@@ -120,7 +120,39 @@ class DomainForm
                             ->columnSpanFull()
                             ->helperText('Example: git pull --ff-only && composer install --no-dev --optimize-autoloader && php artisan migrate --force && php artisan optimize. The command is shell-interpreted, so only paste commands you trust.')
                             ->nullable(),
-                    ]),
+
+                        Textarea::make('pre_deploy_command')
+                            ->label('Pre-deploy hook (optional)')
+                            ->rows(2)
+                            ->helperText('Runs before the deploy command, for example enabling maintenance mode or taking a database snapshot. A non-zero exit aborts the deploy.')
+                            ->nullable(),
+
+                        Textarea::make('post_deploy_command')
+                            ->label('Post-deploy hook (optional)')
+                            ->rows(2)
+                            ->helperText('Runs after a successful deploy command, for example warming caches. A non-zero exit fails the deploy.')
+                            ->nullable(),
+
+                        Textarea::make('rollback_command')
+                            ->label('Rollback command (optional)')
+                            ->rows(2)
+                            ->helperText('Runs instead of git reset --hard when rolling back. Leave blank to reset the git checkout to the previous commit automatically.')
+                            ->nullable(),
+
+                        TextInput::make('health_check_url')
+                            ->label('Health check URL (optional)')
+                            ->placeholder('https://example.com/up')
+                            ->url()
+                            ->helperText('Checked up to '.max(1, (int) config('panel.deploy_health_attempts', 3)).' times after deploy. A non-2xx/3xx response triggers automatic rollback and an incident.'),
+
+                        Select::make('release_strategy')
+                            ->label('Release strategy')
+                            ->options(Domain::releaseStrategies())
+                            ->default(Domain::RELEASE_STRATEGY_IN_PLACE)
+                            ->required()
+                            ->helperText('Atomic symlink releases expect the app root to be a current symlink (for example /var/www/site/current).'),
+                    ])
+                    ->columns(2),
 
                 Toggle::make('is_active')
                     ->label('Active in Caddy config')

@@ -67,7 +67,7 @@ class FileManager
     }
 
     /**
-     * @return list<array{name: string, path: string, is_directory: bool, is_link: bool, size: int|null, permissions: string, owner: string, modified_at: string, editable: bool, protected: bool}>
+     * @return list<array{name: string, path: string, is_directory: bool, is_link: bool, link_target: string|null, size: int|null, permissions: string, owner: string, modified_at: string, editable: bool, protected: bool}>
      */
     public function entries(string $root, string $relative = '', bool $showHidden = false): array
     {
@@ -105,6 +105,7 @@ class FileManager
                 'path' => $path,
                 'is_directory' => $isDirectory,
                 'is_link' => is_link($absolutePath),
+                'link_target' => is_link($absolutePath) ? (@readlink($absolutePath) ?: null) : null,
                 'size' => $size,
                 'permissions' => $this->permissions($absolutePath),
                 'owner' => $this->owner($absolutePath),

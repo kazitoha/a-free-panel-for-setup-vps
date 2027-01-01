@@ -26,6 +26,11 @@ class DomainObserver
         'scheduler_enabled',
         'queue_worker_enabled',
         'deploy_command',
+        'pre_deploy_command',
+        'post_deploy_command',
+        'rollback_command',
+        'health_check_url',
+        'release_strategy',
     ];
 
     public function __construct(private ActivityLogger $activity) {}

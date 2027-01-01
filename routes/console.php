@@ -20,6 +20,8 @@ Schedule::command('sites:check')->everyMinute()->withoutOverlapping();
 Schedule::command('server:check')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('disk:scan')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('ports:check')->everyMinute()->withoutOverlapping(10);
+Schedule::command('security:audit')->everyTenMinutes()->withoutOverlapping(10);
+Schedule::command('files:permissions')->everyMinute()->withoutOverlapping(5);
 
 // ── Alerting & reliability ─────────────────────────────────────────────────
 
@@ -46,6 +48,18 @@ Schedule::command('backups:run --scheduled')
     ->dailyAt('02:00')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping(1800);
+Schedule::command('backups:offsite --retry')
+    ->everyFifteenMinutes()
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping(300);
+Schedule::command('backups:watchdog')
+    ->hourlyAt(5)
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping(5);
+Schedule::command('backups:drill')
+    ->weeklyOn(0, '04:30')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping(120);
 Schedule::command('backups:prune')
     ->dailyAt('03:00')
     ->timezone(config('app.timezone'))

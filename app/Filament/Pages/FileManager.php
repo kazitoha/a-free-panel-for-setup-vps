@@ -6,6 +6,7 @@ use App\Filament\Pages\Concerns\ManagesFileArchives;
 use App\Filament\Pages\Concerns\ManagesFileBrowser;
 use App\Filament\Pages\Concerns\ManagesFileCreation;
 use App\Filament\Pages\Concerns\ManagesFileEditor;
+use App\Filament\Pages\Concerns\ManagesFilePermissions;
 use App\Filament\Pages\Concerns\ManagesFileRenamesAndDeletes;
 use App\Filament\Pages\Concerns\ManagesFileSelection;
 use App\Filament\Pages\Concerns\ManagesFileTerminal;
@@ -27,6 +28,7 @@ class FileManager extends Page
     use ManagesFileBrowser;
     use ManagesFileCreation;
     use ManagesFileEditor;
+    use ManagesFilePermissions;
     use ManagesFileRenamesAndDeletes;
     use ManagesFileSelection;
     use ManagesFileTerminal;

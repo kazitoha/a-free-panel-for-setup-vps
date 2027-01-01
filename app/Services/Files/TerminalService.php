@@ -23,7 +23,10 @@ class TerminalService
 
     public const MAX_COMMAND_LENGTH = 4000;
 
-    public function __construct(private FileManager $files) {}
+    public function __construct(
+        private FileManager $files,
+        private TerminalSettings $settings,
+    ) {}
 
     public function queue(string $sessionId, string $root, string $cwd, string $command, ?string $requestedBy = null): TerminalCommand
     {
@@ -49,6 +52,7 @@ class TerminalService
             'root' => $root,
             'cwd' => $cwd,
             'command' => $command,
+            'timeout_seconds' => $this->settings->timeoutSeconds(),
             'status' => TerminalCommand::STATUS_PENDING,
         ]);
     }
@@ -120,6 +124,16 @@ class TerminalService
      */
     public function runOnce(): bool
     {
+        $this->markStaleRunningCommands();
+
+        $running = TerminalCommand::query()
+            ->where('status', TerminalCommand::STATUS_RUNNING)
+            ->count();
+
+        if ($running >= $this->settings->maxConcurrency()) {
+            return false;
+        }
+
         $next = TerminalCommand::query()
             ->where('status', TerminalCommand::STATUS_PENDING)
             ->orderBy('id')
@@ -157,6 +171,8 @@ class TerminalService
 
     public function execute(TerminalCommand $terminalCommand): void
     {
+        $timeout = $this->resolveTimeout($terminalCommand);
+
         try {
             $cwd = $this->files->resolve($terminalCommand->root, $terminalCommand->cwd);
 
@@ -175,7 +191,7 @@ class TerminalService
                     'LC_ALL' => 'C.UTF-8',
                 ],
                 '',
-                self::TIMEOUT_SECONDS,
+                $timeout,
             );
 
             try {
@@ -186,7 +202,7 @@ class TerminalService
             } catch (ProcessTimedOutException) {
                 $exitCode = null;
                 $output = trim($process->getOutput().$process->getErrorOutput());
-                $output .= ($output === '' ? '' : "\n").'Command timed out after '.self::TIMEOUT_SECONDS.' seconds.';
+                $output .= ($output === '' ? '' : "\n").'Command timed out after '.$timeout.' seconds.';
                 $status = TerminalCommand::STATUS_FAILED;
             }
 
@@ -203,6 +219,67 @@ class TerminalService
                 'output' => $this->cleanOutput($exception->getMessage()),
                 'finished_at' => now(),
             ]);
+        }
+    }
+
+    /**
+     * Return a human-readable warning when a command matches one of the
+     * destructive patterns the UI asks the operator to confirm first.
+     */
+    public static function dangerousReason(string $command): ?string
+    {
+        $command = trim($command);
+
+        if ($command === '') {
+            return null;
+        }
+
+        $patterns = [
+            '/(^|[;&|]\s*)rm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+|--recursive|--force)/i' => 'This recursively deletes files and cannot be undone.',
+            '/\bdd\s+/i' => 'dd writes raw data to disks and can destroy the filesystem.',
+            '/\bmkfs(\.[a-z0-9]+)?\b/i' => 'mkfs formats a filesystem and destroys its data.',
+            '/\bchmod\s+(-R\s+)?[0-7]*777\b/i' => 'World-writable 777 permissions are a security risk.',
+            '/\bchown\s+-R\b[^;&|]*\s\/(\s|$|;|&|\|)/i' => 'Recursively changing ownership of / can break the whole server.',
+            '/\b(shutdown|reboot|poweroff|halt)\b/i' => 'This restarts or powers off the server.',
+            '/\b(mv|cp)\s+[^;&|]*\s\/(\s|$|;|&|\|)/i' => 'Writing directly to / can overwrite system files.',
+            '/>\s*\/dev\/(sd|nvme|vd|hd)[a-z0-9]*/i' => 'Writing to a block device destroys its filesystem.',
+            '/:\s*\(\s*\)\s*\{/' => 'This is a fork bomb pattern.',
+            '/\btruncate\b[^;&|]*-s\s*0\b/i' => 'truncate -s 0 erases file contents.',
+            '/\b(history\s+-c|passwd|visudo|userdel|groupdel)\b/i' => 'This changes system users or shell history.',
+        ];
+
+        foreach ($patterns as $pattern => $reason) {
+            if (preg_match($pattern, $command) === 1) {
+                return $reason;
+            }
+        }
+
+        return null;
+    }
+
+    private function resolveTimeout(TerminalCommand $terminalCommand): int
+    {
+        $timeout = $terminalCommand->timeout_seconds ?? $this->settings->timeoutSeconds();
+
+        return max(5, min(1800, (int) $timeout));
+    }
+
+    private function markStaleRunningCommands(): void
+    {
+        $running = TerminalCommand::query()
+            ->where('status', TerminalCommand::STATUS_RUNNING)
+            ->get();
+
+        foreach ($running as $terminalCommand) {
+            $timeout = max(5, min(1800, (int) ($terminalCommand->timeout_seconds ?? $this->settings->timeoutSeconds())));
+
+            if ($terminalCommand->started_at !== null && $terminalCommand->started_at->lt(now()->subSeconds($timeout + 60))) {
+                $terminalCommand->update([
+                    'status' => TerminalCommand::STATUS_FAILED,
+                    'output' => 'The worker stopped before this command finished (timeout).',
+                    'finished_at' => now(),
+                ]);
+            }
         }
     }
 

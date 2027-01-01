@@ -2362,3 +2362,244 @@ select.panel-input {
     height: 100%;
     max-height: none;
 }
+
+/* Terminal guardrails, permissions dialog & symlink badges ---------------- */
+.fm-tag--warn {
+    color: var(--panel-warning-text, #8a5a00);
+    background-color: var(--panel-warning-bg, #fef3c7);
+    border-color: var(--panel-warning-border, #fde68a);
+}
+
+.fm-terminal-entry-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+}
+
+.fm-terminal-mini {
+    padding: 1px 6px;
+    font-size: 11px;
+    color: var(--panel-muted);
+    background: transparent;
+    border: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius-sm);
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.fm-terminal-mini:hover {
+    color: var(--panel-text);
+    background-color: var(--panel-surface-header);
+}
+
+.fm-terminal-confirm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--panel-danger-border, #fecaca);
+    background-color: var(--panel-danger-bg, #fef2f2);
+}
+
+.fm-terminal-confirm-title {
+    margin: 0 0 2px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--panel-danger-text, #991b1b);
+}
+
+.fm-terminal-confirm-text {
+    margin: 0 0 4px;
+    font-size: 12px;
+    color: var(--panel-danger-text, #991b1b);
+}
+
+.fm-terminal-confirm-cmd {
+    display: inline-block;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background-color: rgba(127, 29, 29, 0.08);
+    word-break: break-all;
+}
+
+.fm-permission-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.fm-permission-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}
+
+.fm-dialog--permissions {
+    width: min(620px, 100%);
+}
+
+/* Security health score widget ------------------------------------------ */
+.sec-health {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.sec-health-summary {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 14px 16px;
+    border: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius-md, 12px);
+    background: var(--panel-surface-soft, #f8f9fb);
+}
+
+.sec-health-ring {
+    --ring-color: var(--panel-green-text, #1b8631);
+    flex: 0 0 auto;
+    width: 84px;
+    height: 84px;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    background: conic-gradient(var(--ring-color) calc(var(--sec-score) * 1%), var(--panel-border, #e5e7eb) 0);
+}
+
+.sec-health-summary--warning .sec-health-ring {
+    --ring-color: #d97706;
+}
+
+.sec-health-summary--critical .sec-health-ring {
+    --ring-color: var(--panel-danger, #dc2626);
+}
+
+.sec-health-ring-inner {
+    width: 66px;
+    height: 66px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: var(--panel-surface, #fff);
+    line-height: 1.1;
+}
+
+.sec-health-score {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--panel-text, #111827);
+}
+
+.sec-health-grade {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--panel-muted, #6b7280);
+}
+
+.sec-health-title {
+    margin: 0 0 4px;
+    font-weight: 600;
+    color: var(--panel-text, #111827);
+}
+
+.sec-health-sub {
+    margin: 0;
+    font-size: 12px;
+    color: var(--panel-muted, #6b7280);
+}
+
+.sec-health-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 10px;
+}
+
+.sec-health-check {
+    padding: 10px 12px;
+    border: 1px solid var(--panel-border, #e5e7eb);
+    border-radius: var(--panel-radius-sm, 8px);
+    background: var(--panel-surface, #fff);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sec-health-check--fail {
+    border-color: var(--panel-danger-border, #fecaca);
+}
+
+.sec-health-check-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--panel-text, #111827);
+}
+
+.sec-health-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #9ca3af;
+    flex: 0 0 auto;
+}
+
+.sec-health-check--pass .sec-health-dot {
+    background: #16a34a;
+}
+
+.sec-health-check--warn .sec-health-dot,
+.sec-health-check--unknown .sec-health-dot {
+    background: #d97706;
+}
+
+.sec-health-check--fail .sec-health-dot {
+    background: #dc2626;
+}
+
+.sec-health-check-status {
+    margin-left: auto;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--panel-muted, #6b7280);
+}
+
+.sec-health-check-detail {
+    margin: 0;
+    font-size: 12px;
+    color: var(--panel-muted, #6b7280);
+}
+
+.sec-health-action {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--panel-green-text, #1b8631);
+}
+
+.sec-health-check--fail .sec-health-action {
+    color: var(--panel-danger-text, #991b1b);
+}
+
+/* Offsite backup status colours ----------------------------------------- */
+.panel-status--pending,
+.panel-status--uploading {
+    color: var(--panel-warning-text, #8a5a00);
+}
+
+.panel-status--passed {
+    color: var(--panel-green-text, #1b8631);
+}

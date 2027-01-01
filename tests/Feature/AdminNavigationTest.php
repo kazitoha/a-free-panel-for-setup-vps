@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\ActiveSessions;
 use App\Filament\Pages\Connect;
 use App\Filament\Pages\FileManager;
 use App\Filament\Pages\Health;
@@ -77,6 +78,7 @@ class AdminNavigationTest extends TestCase
             UserResource::class => ['Security', 2],
             ManagePorts::class => ['Security', 3],
             ActivityLogResource::class => ['Security', 4],
+            ActiveSessions::class => ['Security', 5],
             ManageSettings::class => ['Settings', 1],
         ];
 

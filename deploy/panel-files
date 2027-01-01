@@ -1,0 +1,139 @@
+#!/usr/bin/python3
+"""Restricted permission helper for the VPS panel File manager.
+
+Invoked by www-data as:
+
+    sudo -n /usr/local/bin/panel-files apply
+
+Reads a JSON payload on stdin:
+    {"path": "/var/www/site/public", "mode": "0755", "owner": "www-data", "group": "www-data", "recursive": false}
+
+Only paths below /var/www or /srv/www are allowed. Every call is logged to
+syslog under the "panel-files" tag.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import syslog
+
+MAX_INPUT_BYTES = 4096
+ALLOWED_ROOTS = ("/var/www", "/srv/www")
+MODE_RE = re.compile(r"^0?[0-7]{3}$")
+ACCOUNT_RE = re.compile(r"^(?:[a-z_][a-z0-9_-]{0,31}|[0-9]{1,10})$", re.IGNORECASE)
+
+
+def emit(ok, message, output=""):
+    print(json.dumps({"ok": ok, "message": message, "error": "" if ok else message, "output": output}))
+    sys.exit(0 if ok else 1)
+
+
+def fail(message, output=""):
+    syslog.syslog(syslog.LOG_ERR, f"FAILED {message}")
+    emit(False, message, output)
+
+
+def run(arguments):
+    result = subprocess.run(
+        arguments,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"},
+    )
+    output = (result.stdout + result.stderr).strip()
+    if result.returncode != 0:
+        raise RuntimeError(output[:500] or f"{arguments[0]} failed")
+
+
+def validate_path(raw):
+    if not isinstance(raw, str) or not raw.startswith("/"):
+        raise ValueError("The path must be absolute.")
+
+    resolved = os.path.realpath(raw)
+
+    if not os.path.exists(resolved) and not os.path.islink(resolved):
+        raise ValueError("The path does not exist.")
+
+    allowed = any(resolved == root or resolved.startswith(root + "/") for root in ALLOWED_ROOTS)
+
+    if not allowed:
+        raise ValueError("The path is outside the allowed web directories.")
+
+    return resolved
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] != "apply":
+        fail("usage: panel-files apply")
+
+    raw = sys.stdin.read(MAX_INPUT_BYTES + 1)
+
+    if len(raw) > MAX_INPUT_BYTES:
+        fail("The request is too large.")
+
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        fail("Invalid JSON request.")
+
+    if not isinstance(payload, dict):
+        fail("Invalid request payload.")
+
+    unexpected = set(payload) - {"path", "mode", "owner", "group", "recursive"}
+    if unexpected:
+        fail("Unexpected request fields.")
+
+    try:
+        path = validate_path(payload.get("path"))
+    except ValueError as error:
+        fail(str(error))
+
+    mode = payload.get("mode")
+    owner = payload.get("owner")
+    group = payload.get("group")
+    recursive = bool(payload.get("recursive", False))
+
+    if mode is None and owner is None and group is None:
+        fail("Nothing to change.")
+
+    if mode is not None:
+        if not isinstance(mode, str) or not MODE_RE.match(mode):
+            fail("Invalid permission mode.")
+
+    for label, value in (("owner", owner), ("group", group)):
+        if value is not None and (not isinstance(value, str) or not ACCOUNT_RE.match(value)):
+            fail(f"Invalid {label}.")
+
+    syslog.syslog(
+        syslog.LOG_INFO,
+        f"apply {path} mode={mode} owner={owner} group={group} recursive={recursive} by {os.environ.get('SUDO_USER', 'unknown')}",
+    )
+
+    outputs = []
+    try:
+        if mode is not None:
+            run(["chmod"] + (["-R"] if recursive else []) + [mode, path])
+        if owner is not None or group is not None:
+            spec = f"{owner or ''}:{group or ''}"
+            args = ["chown"]
+            if recursive:
+                args.append("-R")
+            if group is not None and owner is None:
+                args = ["chgrp"] + (["-R"] if recursive else [])
+                args += [group, path]
+            else:
+                args += [spec, path]
+            run(args)
+        outputs.append(f"Updated {path}.")
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        fail(str(error), "\n".join(outputs))
+
+    emit(True, f"Updated permissions on {path}.", "\n".join(outputs))
+
+
+if __name__ == "__main__":
+    main()

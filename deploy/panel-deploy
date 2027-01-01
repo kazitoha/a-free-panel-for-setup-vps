@@ -46,7 +46,7 @@ echo "==> Privileged helpers"
 # so keep every one of them in sync with deploy/ on every deploy. Otherwise
 # helper fixes (panel-connect, panel-service, panel-update, ...) silently never
 # reach the server. Replace atomically so updating a running helper is safe.
-for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update panel-deploy; do
+for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update panel-files panel-deploy; do
   if [ -f "deploy/$helper" ]; then
     tmp="/usr/local/bin/.${helper}.new.$$"
     install -m 0755 -o root -g root "deploy/$helper" "$tmp"
@@ -54,7 +54,7 @@ for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-conne
     echo "    synced /usr/local/bin/$helper"
   fi
 done
-for sudoers_file in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers panel-update.sudoers; do
+for sudoers_file in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers panel-update.sudoers panel-files.sudoers; do
   if [ -f "deploy/$sudoers_file" ] && visudo -cf "deploy/$sudoers_file" >/dev/null 2>&1; then
     install -m 0440 -o root -g root "deploy/$sudoers_file" "/etc/sudoers.d/${sudoers_file%.sudoers}"
   fi

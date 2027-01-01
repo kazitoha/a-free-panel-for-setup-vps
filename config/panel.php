@@ -366,4 +366,67 @@ return [
 
     'update_npm_binary' => (string) env('PANEL_UPDATE_NPM_BINARY', ''),
 
+    /*
+    |--------------------------------------------------------------------------
+    | File Manager Terminal Guardrails
+    |--------------------------------------------------------------------------
+    |
+    | Defaults for the terminal worker. The Security > Access & throttling page
+    | stores overrides in the settings table (timeout per command and maximum
+    | commands running at the same time).
+    |
+    */
+
+    'terminal_timeout_seconds' => (int) env('PANEL_TERMINAL_TIMEOUT_SECONDS', 120),
+
+    'terminal_max_concurrency' => (int) env('PANEL_TERMINAL_MAX_CONCURRENCY', 2),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Deploy health checks
+    |--------------------------------------------------------------------------
+    */
+
+    'deploy_health_attempts' => (int) env('PANEL_DEPLOY_HEALTH_ATTEMPTS', 3),
+
+    'deploy_health_delay_seconds' => (int) env('PANEL_DEPLOY_HEALTH_DELAY_SECONDS', 2),
+
+    'files_agent' => (string) env('PANEL_FILES_AGENT', '/usr/local/bin/panel-files'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Offsite encrypted backups (S3 / R2 / B2 compatible)
+    |--------------------------------------------------------------------------
+    |
+    | When an endpoint, bucket and credentials are configured, finished local
+    | backups are encrypted with libsodium (XChaCha20-Poly1305 secretstream)
+    | before upload. Use PANEL_BACKUP_ENCRYPTION_KEY (base64, 32 bytes) to pin
+    | the encryption key; otherwise one is derived from APP_KEY.
+    |
+    | Works with Amazon S3, Cloudflare R2, Backblaze B2 and MinIO.
+    |
+    */
+
+    'backup_encryption_key' => (string) env('PANEL_BACKUP_ENCRYPTION_KEY', ''),
+
+    'offsite_backup' => [
+        'enabled' => filter_var(env('PANEL_OFFSITE_BACKUP_ENABLED', false), FILTER_VALIDATE_BOOL) || (
+            env('PANEL_OFFSITE_S3_ENDPOINT', '') !== ''
+            && env('PANEL_OFFSITE_S3_BUCKET', '') !== ''
+            && env('PANEL_OFFSITE_S3_ACCESS_KEY', '') !== ''
+            && env('PANEL_OFFSITE_S3_SECRET_KEY', '') !== ''
+        ),
+        'endpoint' => (string) env('PANEL_OFFSITE_S3_ENDPOINT', ''),
+        'region' => (string) env('PANEL_OFFSITE_S3_REGION', 'us-east-1'),
+        'bucket' => (string) env('PANEL_OFFSITE_S3_BUCKET', ''),
+        'access_key' => (string) env('PANEL_OFFSITE_S3_ACCESS_KEY', ''),
+        'secret_key' => (string) env('PANEL_OFFSITE_S3_SECRET_KEY', ''),
+        'prefix' => trim((string) env('PANEL_OFFSITE_S3_PREFIX', 'vps-panel-backups'), '/'),
+        'path_style' => filter_var(env('PANEL_OFFSITE_S3_PATH_STYLE', true), FILTER_VALIDATE_BOOL),
+    ],
+
+    'backup_watchdog_hours' => (int) env('PANEL_BACKUP_WATCHDOG_HOURS', 48),
+
+    'backup_drill_schedule' => (string) env('PANEL_BACKUP_DRILL_SCHEDULE', 'weekly'),
+
 ];

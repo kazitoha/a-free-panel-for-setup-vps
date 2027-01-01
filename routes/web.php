@@ -3,6 +3,7 @@
 use App\Http\Controllers\GoogleDriveOAuthController;
 use App\Http\Controllers\LocalBackupDownloadController;
 use App\Http\Controllers\PhpMyAdminSignonController;
+use App\Http\Controllers\TerminalOutputController;
 use App\Http\Middleware\EnforcePanelIpAllowlist;
 use Filament\Http\Middleware\Authenticate;
 use Illuminate\Support\Facades\Route;
@@ -24,6 +25,10 @@ Route::middleware([EnforcePanelIpAllowlist::class, 'auth'])
 Route::get('/admin/backups/local/{backup}/download', LocalBackupDownloadController::class)
     ->middleware(EnforcePanelIpAllowlist::class)
     ->name('admin.local-backups.download');
+
+Route::get('/admin/files/terminal/{terminalCommand}/output', TerminalOutputController::class)
+    ->middleware(EnforcePanelIpAllowlist::class)
+    ->name('admin.terminal-output');
 
 Route::get('/admin/phpmyadmin/signon', PhpMyAdminSignonController::class)
     ->middleware([EnforcePanelIpAllowlist::class, Authenticate::class])

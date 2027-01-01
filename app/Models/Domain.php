@@ -20,6 +20,10 @@ class Domain extends Model
 
     public const TYPE_PROXY = 'proxy';
 
+    public const RELEASE_STRATEGY_IN_PLACE = 'in_place';
+
+    public const RELEASE_STRATEGY_SYMLINK = 'symlink';
+
     public const DNS_PROVIDER_LOCAL = 'local';
 
     public const DNS_PROVIDER_CLOUDFLARE = 'cloudflare';
@@ -34,6 +38,17 @@ class Domain extends Model
             self::TYPE_PHP => 'PHP site',
             self::TYPE_STATIC => 'Static HTML',
             self::TYPE_PROXY => 'Reverse proxy',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function releaseStrategies(): array
+    {
+        return [
+            self::RELEASE_STRATEGY_IN_PLACE => 'In place (run the command in the application root)',
+            self::RELEASE_STRATEGY_SYMLINK => 'Atomic symlink releases (git clone into releases/ and switch current)',
         ];
     }
 
@@ -68,6 +83,12 @@ class Domain extends Model
         'queue_worker_enabled',
         'runtime_state',
         'deploy_command',
+        'pre_deploy_command',
+        'post_deploy_command',
+        'rollback_command',
+        'health_check_url',
+        'deploy_rollback_target_id',
+        'release_strategy',
         'deploy_requested_at',
         'deploy_requested_by',
         'deploy_started_at',
@@ -92,6 +113,7 @@ class Domain extends Model
             'deploy_finished_at' => 'datetime',
             'deploy_exit_code' => 'integer',
             'deploy_duration_ms' => 'integer',
+            'deploy_rollback_target_id' => 'integer',
         ];
     }
 

@@ -119,6 +119,18 @@ class LocalBackupManager
                         ],
                         subject: $backup,
                     );
+
+                    $offsite = app(OffsiteBackupManager::class);
+
+                    if ($offsite->configured()) {
+                        $backup->update(['offsite_status' => 'pending']);
+
+                        try {
+                            $offsite->upload($backup->refresh());
+                        } catch (Throwable) {
+                            // The offsite upload failure is stored on the backup row; the local copy is still valid.
+                        }
+                    }
                 } catch (Throwable $exception) {
                     report($exception);
 
@@ -147,6 +159,8 @@ class LocalBackupManager
         if ($backup->file_path && is_file($backup->file_path) && $this->isInsideBackupDirectory($backup->file_path)) {
             @unlink($backup->file_path);
         }
+
+        app(OffsiteBackupManager::class)->deleteRemote($backup);
 
         $backup->delete();
 

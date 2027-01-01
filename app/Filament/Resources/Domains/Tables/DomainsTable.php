@@ -8,6 +8,7 @@ use App\Services\Operations\ServiceActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -115,7 +116,7 @@ class DomainsTable
                     ->badge()
                     ->formatStateUsing(fn (?string $state): string => (string) $state)
                     ->color(fn (?string $state): string => match ($state) {
-                        'queued', 'running' => 'warning',
+                        'queued', 'running', 'rolled_back' => 'warning',
                         'success' => 'success',
                         'failed' => 'danger',
                         default => 'gray',
@@ -157,6 +158,47 @@ class DomainsTable
                         ->modalDescription('The scheduler runs the deploy command as www-data inside the application root within a minute.')
                         ->action(fn (Domain $record) => DomainResource::queueDeploy($record)),
 
+                    Action::make('rollbackDeploy')
+                        ->label('Rollback deploy...')
+                        ->icon('heroicon-m-arrow-uturn-left')
+                        ->color('warning')
+                        ->authorize('update')
+                        ->visible(fn (Domain $record): bool => $record->deploys()->whereNotNull('previous_ref')->exists()
+                            || filled($record->rollback_command))
+                        ->modalHeading(fn (Domain $record): string => "Rollback {$record->domain}")
+                        ->modalDescription('Pick a deploy from history. The panel restores the commit or release that was live before that deploy, then restarts Laravel queues.')
+                        ->schema(fn (Domain $record): array => [
+                            Select::make('deploy_id')
+                                ->label('Deploy history entry')
+                                ->required()
+                                ->options(fn (): array => $record->deploys()
+                                    ->latest('id')
+                                    ->limit(15)
+                                    ->get()
+                                    ->mapWithKeys(fn ($deploy): array => [
+                                        $deploy->getKey() => sprintf(
+                                            '#%d · %s · %s · %s%s',
+                                            $deploy->getKey(),
+                                            strtoupper((string) $deploy->status),
+                                            $deploy->started_at?->format('Y-m-d H:i') ?? '—',
+                                            $deploy->release_ref ? substr((string) $deploy->release_ref, 0, 10) : 'no ref',
+                                            $deploy->requested_by ? ' · '.$deploy->requested_by : '',
+                                        ),
+                                    ])
+                                    ->all()),
+                        ])
+                        ->action(function (Domain $record, array $data): void {
+                            $deploy = $record->deploys()->find($data['deploy_id'] ?? 0);
+
+                            if ($deploy === null) {
+                                Notification::make()->title('Deploy entry not found')->danger()->send();
+
+                                return;
+                            }
+
+                            DomainResource::queueRollback($record, $deploy);
+                        }),
+
                     Action::make('deployLog')
                         ->label('Deploy history')
                         ->icon('heroicon-m-command-line')
@@ -189,14 +231,31 @@ class DomainsTable
                                     default => '#d97706',
                                 };
 
-                                $html .= '<div style="margin-bottom:16px;border-bottom:1px solid #e5e7eb;padding-bottom:12px">'
-                                    .'<p style="margin:0 0 6px;font-size:12px;color:#374151">'
-                                    .'<strong style="color:'.$color.'">'.e(strtoupper((string) $deploy->status)).'</strong>'
+                                $meta = '<strong style="color:'.$color.'">'.e(strtoupper((string) $deploy->status)).'</strong>'
                                     .' · '.e($deploy->started_at?->format('Y-m-d H:i:s') ?? '')
                                     .' · exit '.e((string) ($deploy->exit_code ?? '-'))
                                     .' · '.e(number_format(($deploy->duration_ms ?? 0) / 1000, 1)).'s'
-                                    .' · by '.e((string) ($deploy->requested_by ?? '—'))
-                                    .'</p>'
+                                    .' · by '.e((string) ($deploy->requested_by ?? '—'));
+
+                                if ($deploy->is_rollback) {
+                                    $meta .= ' · <strong>ROLLBACK</strong>'.($deploy->rollback_of_id ? ' of #'.(int) $deploy->rollback_of_id : '');
+                                }
+
+                                if ($deploy->release_ref) {
+                                    $meta .= ' · ref '.e(substr((string) $deploy->release_ref, 0, 10));
+                                }
+
+                                if ($deploy->previous_ref) {
+                                    $meta .= ' · prev '.e(substr((string) $deploy->previous_ref, 0, 10));
+                                }
+
+                                if ($deploy->health_status) {
+                                    $meta .= ' · health '.e((string) $deploy->health_status);
+                                }
+
+                                $html .= '<div style="margin-bottom:16px;border-bottom:1px solid #e5e7eb;padding-bottom:12px">'
+                                    .'<p style="margin:0 0 6px;font-size:12px;color:#374151">'.$meta.'</p>'
+                                    .($deploy->health_message ? '<p style="margin:0 0 6px;font-size:12px;color:#6b7280">'.e((string) $deploy->health_message).'</p>' : '')
                                     .'<pre style="white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 240px; overflow: auto; margin:0;">'
                                     .e($deploy->output ?: 'No output recorded.')
                                     .'</pre>'

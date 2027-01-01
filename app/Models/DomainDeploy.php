@@ -8,7 +8,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class DomainDeploy extends Model
 {
     protected $fillable = [
-        'domain_id', 'requested_by', 'command', 'status', 'exit_code', 'output',
+        'domain_id', 'requested_by', 'command', 'previous_ref', 'release_ref',
+        'rollback_of_id', 'is_rollback', 'release_path', 'health_status',
+        'health_message', 'rolled_back_at', 'status', 'exit_code', 'output',
         'duration_ms', 'started_at', 'finished_at',
     ];
 
@@ -16,6 +18,9 @@ class DomainDeploy extends Model
     {
         return [
             'exit_code' => 'integer',
+            'is_rollback' => 'boolean',
+            'rollback_of_id' => 'integer',
+            'rolled_back_at' => 'datetime',
             'duration_ms' => 'integer',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',

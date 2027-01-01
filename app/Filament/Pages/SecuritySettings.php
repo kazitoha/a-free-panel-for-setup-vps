@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Models\Setting;
+use App\Services\Files\TerminalSettings;
 use App\Services\Security\PanelSecurity;
 use App\Services\Support\ActivityLogger;
 use BackedEnum;
@@ -44,7 +45,7 @@ class SecuritySettings extends Page
      */
     public ?array $data = [];
 
-    public function mount(PanelSecurity $security): void
+    public function mount(PanelSecurity $security, TerminalSettings $terminalSettings): void
     {
         $this->form->fill([
             'allowed_ips' => implode("\n", $security->allowedIps()),
@@ -52,6 +53,8 @@ class SecuritySettings extends Page
             'login_decay_seconds' => $security->loginDecaySeconds(),
             'login_lockout_attempts' => $security->loginLockoutAttempts(),
             'login_lockout_minutes' => $security->loginLockoutMinutes(),
+            'terminal_timeout_seconds' => $terminalSettings->timeoutSeconds(),
+            'terminal_max_concurrency' => $terminalSettings->maxConcurrency(),
         ]);
     }
 
@@ -104,6 +107,26 @@ class SecuritySettings extends Page
                                 ->numeric()
                                 ->minValue(1)
                                 ->maxValue(1440)
+                                ->required(),
+                        ]),
+                    ]),
+
+                Section::make('File manager terminal guardrails')
+                    ->description('Controls how long a terminal command may run and how many can run at the same time. Destructive commands already require confirmation in the UI.')
+                    ->schema([
+                        Grid::make(2)->schema([
+                            TextInput::make('terminal_timeout_seconds')
+                                ->label('Command timeout (seconds)')
+                                ->numeric()
+                                ->minValue(5)
+                                ->maxValue(1800)
+                                ->required(),
+
+                            TextInput::make('terminal_max_concurrency')
+                                ->label('Maximum concurrent commands')
+                                ->numeric()
+                                ->minValue(1)
+                                ->maxValue(10)
                                 ->required(),
                         ]),
                     ]),
@@ -173,6 +196,11 @@ class SecuritySettings extends Page
             Setting::query()->updateOrCreate(['key' => $key], ['value' => (string) (int) $state[$field]]);
         }
 
+        app(TerminalSettings::class)->save(
+            (int) ($state['terminal_timeout_seconds'] ?? 120),
+            (int) ($state['terminal_max_concurrency'] ?? 2),
+        );
+
         $allowed = $security->allowedIps();
 
         app(ActivityLogger::class)->log(
@@ -184,6 +212,8 @@ class SecuritySettings extends Page
                 'allowed_ips' => $allowed,
                 'login_max_attempts' => (int) $state['login_max_attempts'],
                 'login_lockout_attempts' => (int) $state['login_lockout_attempts'],
+                'terminal_timeout_seconds' => (int) ($state['terminal_timeout_seconds'] ?? 120),
+                'terminal_max_concurrency' => (int) ($state['terminal_max_concurrency'] ?? 2),
             ],
         );
 

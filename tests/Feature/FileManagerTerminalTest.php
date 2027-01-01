@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\FileManager;
+use App\Models\ActivityLog;
+use App\Models\Setting;
 use App\Models\TerminalCommand;
 use App\Models\User;
 use App\Services\Files\TerminalService;
+use App\Services\Files\TerminalSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
@@ -175,6 +178,169 @@ class FileManagerTerminalTest extends TestCase
             ->get('/admin/files')
             ->assertOk()
             ->assertSee('Terminal');
+    }
+
+    public function test_destructive_command_requires_explicit_confirmation_before_queueing(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $component = Livewire::test(FileManager::class)
+            ->call('openCurrentDirectoryTerminal');
+
+        $component
+            ->set('terminalCommand', 'rm -rf site')
+            ->call('runTerminalCommand')
+            ->assertSet('terminalConfirmCommand', 'rm -rf site');
+
+        $this->assertNotSame('', $component->get('terminalConfirmReason'));
+        $this->assertDatabaseCount('terminal_commands', 0);
+
+        $component->call('cancelTerminalCommand')->assertSet('terminalConfirmCommand', '');
+        $this->assertDatabaseCount('terminal_commands', 0);
+
+        $component
+            ->set('terminalCommand', 'rm -rf site')
+            ->call('runTerminalCommand')
+            ->call('confirmTerminalCommand')
+            ->assertSet('terminalConfirmCommand', '');
+
+        $this->assertDatabaseHas('terminal_commands', [
+            'session_id' => $component->get('terminalSession'),
+            'command' => 'rm -rf site',
+            'status' => TerminalCommand::STATUS_PENDING,
+        ]);
+
+        $log = ActivityLog::query()->where('event', 'terminal.run')->latest('id')->firstOrFail();
+        $this->assertTrue($log->properties['confirmed_dangerous'] ?? false);
+    }
+
+    public function test_confirming_without_a_warning_does_not_queue_a_command(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(FileManager::class)
+            ->call('openCurrentDirectoryTerminal')
+            ->set('terminalConfirmCommand', 'echo bypass')
+            ->call('confirmTerminalCommand');
+
+        $this->assertDatabaseCount('terminal_commands', 0);
+    }
+
+    public function test_command_history_navigates_with_arrows_and_persists_between_sessions(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $component = Livewire::test(FileManager::class)
+            ->call('openCurrentDirectoryTerminal')
+            ->set('terminalCommand', 'cd site')
+            ->call('runTerminalCommand')
+            ->set('terminalCommand', 'echo history-one')
+            ->call('runTerminalCommand');
+
+        $this->assertSame(['cd site', 'echo history-one'], $component->get('terminalHistory'));
+
+        $component
+            ->set('terminalCommand', 'draft')
+            ->call('historyUp')
+            ->assertSet('terminalCommand', 'echo history-one')
+            ->call('historyUp')
+            ->assertSet('terminalCommand', 'cd site')
+            ->call('historyUp')
+            ->assertSet('terminalCommand', 'cd site')
+            ->call('historyDown')
+            ->assertSet('terminalCommand', 'echo history-one')
+            ->call('historyDown')
+            ->assertSet('terminalCommand', 'draft')
+            ->call('closeTerminal')
+            ->call('openCurrentDirectoryTerminal');
+
+        $this->assertSame(['cd site', 'echo history-one'], $component->get('terminalHistory'));
+    }
+
+    public function test_terminal_settings_control_command_timeout_and_concurrency(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        Setting::query()->updateOrCreate(['key' => TerminalSettings::KEY_TIMEOUT_SECONDS], ['value' => '45']);
+        Setting::query()->updateOrCreate(['key' => TerminalSettings::KEY_MAX_CONCURRENCY], ['value' => '1']);
+
+        $component = Livewire::test(FileManager::class)
+            ->call('openCurrentDirectoryTerminal')
+            ->set('terminalCommand', 'echo queued')
+            ->call('runTerminalCommand');
+
+        $pending = TerminalCommand::query()->firstOrFail();
+        $this->assertSame(45, $pending->timeout_seconds);
+
+        $running = TerminalCommand::query()->create([
+            'session_id' => 'other-worker',
+            'root' => $this->root,
+            'cwd' => '',
+            'command' => 'sleep 30',
+            'timeout_seconds' => 45,
+            'status' => TerminalCommand::STATUS_RUNNING,
+            'started_at' => now(),
+        ]);
+
+        $service = app(TerminalService::class);
+        $this->assertFalse($service->runOnce());
+        $this->assertSame(TerminalCommand::STATUS_PENDING, $pending->fresh()->status);
+
+        $running->update(['status' => TerminalCommand::STATUS_COMPLETED, 'finished_at' => now()]);
+
+        $this->assertTrue($service->runOnce());
+        $this->assertSame(TerminalCommand::STATUS_COMPLETED, $pending->fresh()->status);
+        $this->assertStringContainsString('queued', (string) $pending->fresh()->output);
+    }
+
+    public function test_a_command_is_stopped_when_it_exceeds_the_timeout(): void
+    {
+        $command = TerminalCommand::query()->create([
+            'session_id' => 'timeout-session',
+            'root' => $this->root,
+            'cwd' => '',
+            'command' => 'echo starting; sleep 20',
+            'timeout_seconds' => 5,
+            'status' => TerminalCommand::STATUS_RUNNING,
+            'started_at' => now(),
+        ]);
+
+        app(TerminalService::class)->execute($command);
+
+        $command->refresh();
+        $this->assertSame(TerminalCommand::STATUS_FAILED, $command->status);
+        $this->assertStringContainsString('Command timed out after 5 seconds.', (string) $command->output);
+    }
+
+    public function test_terminal_output_can_be_downloaded_by_admins_only(): void
+    {
+        $command = TerminalCommand::query()->create([
+            'session_id' => 'download-session',
+            'root' => $this->root,
+            'cwd' => '',
+            'command' => 'echo download-ok',
+            'output' => 'download-ok',
+            'exit_code' => 0,
+            'status' => TerminalCommand::STATUS_COMPLETED,
+            'started_at' => now(),
+            'finished_at' => now(),
+        ]);
+
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        $response = $this->actingAs($admin)->get(route('admin.terminal-output', $command));
+        $response->assertOk()->assertDownload('terminal-command-'.$command->getKey().'.txt');
+        $this->assertStringContainsString('download-ok', $response->streamedContent());
+        $this->assertStringContainsString('[exit 0]', $response->streamedContent());
+
+        $operator = User::factory()->operator()->create();
+        $this->actingAs($operator)
+            ->get(route('admin.terminal-output', $command))
+            ->assertForbidden();
+
+        auth()->logout();
+        $this->get(route('admin.terminal-output', $command))
+            ->assertRedirect(route('filament.admin.auth.login'));
     }
 
     private function indexOf($component, string $name): int

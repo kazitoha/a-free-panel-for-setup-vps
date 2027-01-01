@@ -10,7 +10,9 @@ use Throwable;
 
 /**
  * A small terminal dialog for the File manager. Commands are queued in the
- * database and executed by the CLI worker as www-data.
+ * database and executed by the CLI worker as www-data. Destructive commands
+ * ask for confirmation first and command history can be browsed with the
+ * arrow keys.
  */
 trait ManagesFileTerminal
 {
@@ -21,6 +23,19 @@ trait ManagesFileTerminal
     public string $terminalCwd = '';
 
     public string $terminalCommand = '';
+
+    public string $terminalConfirmCommand = '';
+
+    public string $terminalConfirmReason = '';
+
+    /**
+     * @var list<string>
+     */
+    public array $terminalHistory = [];
+
+    public ?int $terminalHistoryIndex = null;
+
+    public string $terminalDraft = '';
 
     /**
      * @var list<array{id: int, command: string, output: string, status: string, exit_code: int|null, cwd: string, cwd_path: string}>
@@ -54,6 +69,10 @@ trait ManagesFileTerminal
         $this->terminalCommand = '';
         $this->terminalCommands = [];
         $this->terminalCwd = '';
+        $this->terminalConfirmCommand = '';
+        $this->terminalConfirmReason = '';
+        $this->terminalHistoryIndex = null;
+        $this->terminalDraft = '';
     }
 
     public function pollTerminal(): void
@@ -70,6 +89,39 @@ trait ManagesFileTerminal
         }
     }
 
+    public function historyUp(): void
+    {
+        if ($this->terminalHistory === []) {
+            return;
+        }
+
+        if ($this->terminalHistoryIndex === null) {
+            $this->terminalDraft = $this->terminalCommand;
+            $this->terminalHistoryIndex = count($this->terminalHistory) - 1;
+        } else {
+            $this->terminalHistoryIndex = max(0, $this->terminalHistoryIndex - 1);
+        }
+
+        $this->terminalCommand = $this->terminalHistory[$this->terminalHistoryIndex];
+    }
+
+    public function historyDown(): void
+    {
+        if ($this->terminalHistoryIndex === null) {
+            return;
+        }
+
+        if ($this->terminalHistoryIndex >= count($this->terminalHistory) - 1) {
+            $this->terminalHistoryIndex = null;
+            $this->terminalCommand = $this->terminalDraft;
+
+            return;
+        }
+
+        $this->terminalHistoryIndex++;
+        $this->terminalCommand = $this->terminalHistory[$this->terminalHistoryIndex];
+    }
+
     public function runTerminalCommand(TerminalService $terminal): void
     {
         $command = trim($this->terminalCommand);
@@ -78,41 +130,54 @@ trait ManagesFileTerminal
             return;
         }
 
-        $this->terminalCommand = '';
+        if ($command === $this->terminalConfirmCommand && $this->terminalConfirmCommand !== '') {
+            $this->confirmTerminalCommand($terminal);
+
+            return;
+        }
 
         if (strtolower($command) === 'clear') {
+            $this->terminalCommand = '';
             $this->terminalSession = (string) Str::uuid();
             $this->terminalCommands = [];
+            $this->terminalConfirmCommand = '';
+            $this->terminalConfirmReason = '';
+            $this->terminalHistoryIndex = null;
 
             return;
         }
 
-        $this->audit('terminal.run', 'Ran terminal command in '.$this->terminalPath(), [
-            'root' => $this->root,
-            'directory' => $this->terminalCwd,
-            'command' => Str::limit($command, 500),
-        ]);
+        $reason = TerminalService::dangerousReason($command);
 
-        if (preg_match('/^cd(?:\s+(.*))?$/i', $command, $matches) === 1) {
-            $this->changeTerminalDirectory($terminal, $command, trim($matches[1] ?? ''));
+        if ($reason !== null) {
+            $this->terminalConfirmCommand = $command;
+            $this->terminalConfirmReason = $reason;
 
             return;
         }
 
-        try {
-            $terminal->queue(
-                $this->terminalSession,
-                $this->root,
-                $this->terminalCwd,
-                $command,
-                auth()->user()?->email,
-            );
-        } catch (Throwable $exception) {
-            $this->recordTerminalResult($command, $this->terminalCwd, $exception->getMessage(), 1, TerminalCommand::STATUS_FAILED);
+        $this->queueTerminalCommand($terminal, $command);
+    }
+
+    public function confirmTerminalCommand(TerminalService $terminal): void
+    {
+        $command = trim($this->terminalConfirmCommand);
+        $reason = $this->terminalConfirmReason;
+
+        $this->terminalConfirmCommand = '';
+        $this->terminalConfirmReason = '';
+
+        if ($command === '' || $reason === '' || TerminalService::dangerousReason($command) === null) {
+            return;
         }
 
-        $this->refreshTerminalCommands();
-        $this->dispatch('terminal-updated');
+        $this->queueTerminalCommand($terminal, $command, confirmedDanger: true);
+    }
+
+    public function cancelTerminalCommand(): void
+    {
+        $this->terminalConfirmCommand = '';
+        $this->terminalConfirmReason = '';
     }
 
     public function terminalPath(): string
@@ -129,6 +194,50 @@ trait ManagesFileTerminal
         }
 
         return false;
+    }
+
+    private function queueTerminalCommand(TerminalService $terminal, string $command, bool $confirmedDanger = false): void
+    {
+        $this->terminalCommand = '';
+        $this->terminalHistoryIndex = null;
+
+        $this->audit('terminal.run', 'Ran terminal command in '.$this->terminalPath(), [
+            'root' => $this->root,
+            'directory' => $this->terminalCwd,
+            'command' => Str::limit($command, 500),
+            'confirmed_dangerous' => $confirmedDanger,
+        ]);
+
+        if (preg_match('/^cd(?:\s+(.*))?$/i', $command, $matches) === 1) {
+            $this->changeTerminalDirectory($terminal, $command, trim($matches[1] ?? ''));
+            $this->rememberCommand($command);
+
+            return;
+        }
+
+        try {
+            $terminal->queue(
+                $this->terminalSession,
+                $this->root,
+                $this->terminalCwd,
+                $command,
+                auth()->user()?->email,
+            );
+            $this->rememberCommand($command);
+        } catch (Throwable $exception) {
+            $this->recordTerminalResult($command, $this->terminalCwd, $exception->getMessage(), 1, TerminalCommand::STATUS_FAILED);
+        }
+
+        $this->refreshTerminalCommands();
+        $this->dispatch('terminal-updated');
+    }
+
+    private function rememberCommand(string $command): void
+    {
+        if ($this->terminalHistory === [] || end($this->terminalHistory) !== $command) {
+            $this->terminalHistory[] = $command;
+            $this->terminalHistory = array_slice($this->terminalHistory, -100);
+        }
     }
 
     private function openTerminalAt(string $directory): void
@@ -151,6 +260,34 @@ trait ManagesFileTerminal
         $this->terminalCwd = $cwd;
         $this->terminalCommand = '';
         $this->terminalCommands = [];
+        $this->terminalConfirmCommand = '';
+        $this->terminalConfirmReason = '';
+        $this->terminalHistoryIndex = null;
+        $this->terminalDraft = '';
+        $this->terminalHistory = $this->loadTerminalHistory();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function loadTerminalHistory(): array
+    {
+        $email = auth()->user()?->email;
+
+        if ($email === null) {
+            return [];
+        }
+
+        return TerminalCommand::query()
+            ->where('requested_by', $email)
+            ->orderByDesc('id')
+            ->limit(100)
+            ->pluck('command')
+            ->filter(fn ($command): bool => is_string($command) && trim($command) !== '' && strtolower(trim($command)) !== 'clear')
+            ->map(fn (string $command): string => trim($command))
+            ->reverse()
+            ->values()
+            ->all();
     }
 
     private function changeTerminalDirectory(TerminalService $terminal, string $command, string $target): void

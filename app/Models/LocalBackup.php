@@ -15,6 +15,14 @@ class LocalBackup extends Model
         'file_path',
         'size_bytes',
         'message',
+        'offsite_status',
+        'offsite_key',
+        'offsite_uploaded_at',
+        'offsite_error',
+        'encrypted',
+        'verify_status',
+        'verify_message',
+        'verified_at',
         'completed_at',
     ];
 
@@ -22,6 +30,9 @@ class LocalBackup extends Model
     {
         return [
             'size_bytes' => 'integer',
+            'encrypted' => 'boolean',
+            'offsite_uploaded_at' => 'datetime',
+            'verified_at' => 'datetime',
             'completed_at' => 'datetime',
         ];
     }

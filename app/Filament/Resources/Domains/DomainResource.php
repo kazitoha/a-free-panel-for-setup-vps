@@ -8,6 +8,7 @@ use App\Filament\Resources\Domains\Pages\ListDomains;
 use App\Filament\Resources\Domains\Schemas\DomainForm;
 use App\Filament\Resources\Domains\Tables\DomainsTable;
 use App\Models\Domain;
+use App\Models\DomainDeploy;
 use App\Services\Domains\DomainDeployer;
 use App\Services\Domains\DomainManager;
 use App\Services\Domains\DomainProvisioner;
@@ -177,9 +178,18 @@ class DomainResource extends Resource
 
         $data['app_root'] = $appRoot === '' ? null : '/'.trim($appRoot, '/');
 
-        $deployCommand = trim((string) ($data['deploy_command'] ?? ''));
+        foreach (['deploy_command', 'pre_deploy_command', 'post_deploy_command', 'rollback_command'] as $field) {
+            $value = trim((string) ($data[$field] ?? ''));
+            $data[$field] = $value === '' ? null : $value;
+        }
 
-        $data['deploy_command'] = $deployCommand === '' ? null : $deployCommand;
+        $healthUrl = trim((string) ($data['health_check_url'] ?? ''));
+        $data['health_check_url'] = $healthUrl === '' ? null : $healthUrl;
+
+        $strategy = (string) ($data['release_strategy'] ?? Domain::RELEASE_STRATEGY_IN_PLACE);
+        $data['release_strategy'] = array_key_exists($strategy, Domain::releaseStrategies())
+            ? $strategy
+            : Domain::RELEASE_STRATEGY_IN_PLACE;
 
         $data['scheduler_enabled'] = $type === Domain::TYPE_LARAVEL && (bool) ($data['scheduler_enabled'] ?? false);
 
@@ -230,6 +240,32 @@ class DomainResource extends Resource
         Notification::make()
             ->title('Deploy queued')
             ->body('The scheduler runs the deploy command within a minute and records the output on this domain.')
+            ->success()
+            ->send();
+    }
+
+    public static function queueRollback(Domain $domain, DomainDeploy $deploy): void
+    {
+        try {
+            app(DomainDeployer::class)->requestRollback(
+                $domain,
+                $deploy,
+                (string) (auth()->user()?->email ?? 'panel'),
+                app(ActivityLogger::class),
+            );
+        } catch (Throwable $exception) {
+            Notification::make()
+                ->title('Rollback could not be queued')
+                ->body($exception->getMessage())
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title('Rollback queued')
+            ->body('The scheduler rolls back '.$domain->domain.' within a minute and records the output.')
             ->success()
             ->send();
     }

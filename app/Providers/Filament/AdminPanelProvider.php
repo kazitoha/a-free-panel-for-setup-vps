@@ -5,11 +5,14 @@ namespace App\Providers\Filament;
 use App\Filament\Auth\Login;
 use App\Filament\Widgets\HeartbeatStatus;
 use App\Filament\Widgets\NeedsAttention;
+use App\Filament\Widgets\SecurityHealthScore;
 use App\Filament\Widgets\ServerStats;
 use App\Filament\Widgets\SiteResponseTrend;
 use App\Filament\Widgets\SitesOverview;
 use App\Http\Middleware\EnforcePanelIpAllowlist;
+use App\Http\Middleware\TrackPanelSession;
 use App\Services\Support\PanelGlobalSearchProvider;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Enums\ThemeMode;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -47,6 +50,12 @@ class AdminPanelProvider extends PanelProvider
             ->maxContentWidth(Width::Full)
             ->simplePageMaxContentWidth(Width::Small)
             ->login(Login::class)
+            ->profile()
+            ->multiFactorAuthentication([
+                AppAuthentication::make()
+                    ->recoverable()
+                    ->brandName('VPS Panel'),
+            ])
             ->colors([
                 'primary' => [
                     50 => '#ecf8ee',
@@ -90,6 +99,7 @@ class AdminPanelProvider extends PanelProvider
             ->widgets([
                 NeedsAttention::class,
                 ServerStats::class,
+                SecurityHealthScore::class,
                 SitesOverview::class,
                 SiteResponseTrend::class,
                 HeartbeatStatus::class,
@@ -103,6 +113,7 @@ class AdminPanelProvider extends PanelProvider
                 PreventRequestForgery::class,
                 SubstituteBindings::class,
                 EnforcePanelIpAllowlist::class,
+                TrackPanelSession::class,
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
             ])

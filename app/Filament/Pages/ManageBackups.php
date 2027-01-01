@@ -12,6 +12,7 @@ use App\Services\Backups\BackupVerifier;
 use App\Services\Backups\GoogleDrive;
 use App\Services\Backups\GoogleDriveBackupRunner;
 use App\Services\Backups\LocalBackupManager;
+use App\Services\Backups\OffsiteBackupManager;
 use App\Services\Databases\DatabaseManager;
 use App\Services\Support\ActivityLogger;
 use BackedEnum;
@@ -59,6 +60,12 @@ class ManageBackups extends Page
 
     public string $localDirectory = '';
 
+    public bool $offsiteConfigured = false;
+
+    public string $offsiteBucket = '';
+
+    public string $offsiteEndpoint = '';
+
     public function mount(GoogleDrive $googleDrive): void
     {
         $this->initializePanelTab('local');
@@ -68,6 +75,10 @@ class ManageBackups extends Page
         $this->googleConnected = $googleDrive->isConnected();
         $this->googleEmail = $googleDrive->connectedEmail();
         $this->retentionDays = (int) config('services.google_drive.retention_days', 30);
+        $offsite = app(OffsiteBackupManager::class);
+        $this->offsiteConfigured = $offsite->configured();
+        $this->offsiteBucket = (string) config('panel.offsite_backup.bucket', '');
+        $this->offsiteEndpoint = (string) config('panel.offsite_backup.endpoint', '');
     }
 
     public static function canAccess(): bool
@@ -298,6 +309,38 @@ class ManageBackups extends Page
         } catch (Throwable $exception) {
             Notification::make()->title('Could not delete the backup')->body($exception->getMessage())->danger()->send();
         }
+    }
+
+    public function uploadLocalBackup(int $id, OffsiteBackupManager $offsite): void
+    {
+        $backup = LocalBackup::query()->find($id);
+
+        if ($backup === null) {
+            return;
+        }
+
+        try {
+            $offsite->upload($backup);
+            Notification::make()->title('Encrypted offsite copy uploaded')->body($backup->file_name.' is stored in '.config('panel.offsite_backup.bucket').'.')->success()->send();
+        } catch (Throwable $exception) {
+            Notification::make()->title('Offsite upload failed')->body($exception->getMessage())->danger()->send();
+        }
+
+        $this->dispatch('$refresh');
+    }
+
+    public function runOffsiteDrill(OffsiteBackupManager $offsite): void
+    {
+        $result = $offsite->runDrill();
+
+        $notification = Notification::make()
+            ->title($result['ok'] ? 'Restore drill passed' : 'Restore drill failed')
+            ->body($result['message']);
+
+        $result['ok'] ? $notification->success() : $notification->danger();
+        $notification->send();
+
+        $this->dispatch('$refresh');
     }
 
     public function verifyBackup(

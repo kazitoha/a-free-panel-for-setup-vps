@@ -2,6 +2,8 @@
 
 namespace App\Filament\Auth;
 
+use App\Models\User;
+use App\Services\Security\ActiveSessions;
 use App\Services\Security\PanelSecurity;
 use App\Services\Support\ActivityLogger;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
@@ -22,6 +24,12 @@ class Login extends BaseLogin
         if ($response !== null) {
             $this->clearRateLimiter('authenticate');
             app(PanelSecurity::class)->clearLoginLockout();
+
+            $user = auth()->user();
+
+            if ($user instanceof User) {
+                app(ActiveSessions::class)->touch($user);
+            }
         }
 
         return $response;

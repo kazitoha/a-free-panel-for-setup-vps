@@ -155,6 +155,34 @@
             </div>
         </section>
 
+        <section class="panel-card panel-card--padded panel-stack">
+            <div class="panel-row">
+                <div>
+                    <h2 class="panel-title">Encrypted offsite copies (S3 / R2 / B2)</h2>
+                    @if ($offsiteConfigured)
+                        <p class="panel-text">
+                            Finished backups are encrypted with XChaCha20-Poly1305 before upload to
+                            <span class="panel-mono">{{ $offsiteBucket }}</span>. A restore drill downloads, decrypts and
+                            verifies the latest offsite copy every Sunday at 4:30 AM, and a watchdog raises an alert when
+                            the last successful backup is older than {{ (int) config('panel.backup_watchdog_hours', 48) }} hours.
+                        </p>
+                    @else
+                        <p class="panel-text">
+                            Offsite encrypted backups are not configured. Add <span class="panel-mono">PANEL_OFFSITE_S3_ENDPOINT</span>,
+                            <span class="panel-mono">PANEL_OFFSITE_S3_BUCKET</span>, <span class="panel-mono">PANEL_OFFSITE_S3_ACCESS_KEY</span>,
+                            <span class="panel-mono">PANEL_OFFSITE_S3_SECRET_KEY</span> (and optionally <span class="panel-mono">PANEL_BACKUP_ENCRYPTION_KEY</span>)
+                            to the server .env, then run <span class="panel-mono">php artisan config:cache</span>.
+                        </p>
+                    @endif
+                </div>
+                @if ($offsiteConfigured)
+                    <div class="panel-actions">
+                        <button type="button" wire:click="runOffsiteDrill" wire:loading.attr="disabled" class="btn btn-secondary">Run restore drill</button>
+                    </div>
+                @endif
+            </div>
+        </section>
+
         <section class="panel-card panel-card--clip">
             <div class="panel-card-header">
                 <h2 class="panel-title">Local backup history</h2>
@@ -166,6 +194,7 @@
                             <th>Type</th>
                             <th>Target</th>
                             <th>Status</th>
+                            <th>Offsite</th>
                             <th>File</th>
                             <th>Size</th>
                             <th>When</th>
@@ -183,6 +212,25 @@
                                         <span class="panel-table-message">{{ $backup->message }}</span>
                                     @endif
                                 </td>
+                                <td>
+                                    @if ($backup->offsite_status)
+                                        <span class="panel-status--{{ $backup->offsite_status }}">{{ $backup->offsite_status }}</span>
+                                        @if ($backup->offsite_error)
+                                            <div class="panel-table-message panel-text-danger">{{ \Illuminate\Support\Str::limit($backup->offsite_error, 90) }}</div>
+                                        @endif
+                                        @if ($backup->offsite_uploaded_at)
+                                            <div class="panel-table-message">{{ $backup->offsite_uploaded_at->diffForHumans() }}</div>
+                                        @endif
+                                    @else
+                                        <span class="panel-subtle">—</span>
+                                    @endif
+                                    @if ($backup->verify_status)
+                                        <div class="panel-table-message">
+                                            drill: <span class="panel-status--{{ $backup->verify_status === 'passed' ? 'success' : 'failed' }}">{{ $backup->verify_status }}</span>
+                                            @if ($backup->verified_at) · {{ $backup->verified_at->diffForHumans() }} @endif
+                                        </div>
+                                    @endif
+                                </td>
                                 <td>{{ $backup->file_name ?? '—' }}</td>
                                 <td>{{ $backup->size_bytes ? \App\Services\Files\FileManager::humanSize($backup->size_bytes) : '—' }}</td>
                                 <td>{{ $backup->created_at?->diffForHumans() }}</td>
@@ -190,6 +238,14 @@
                                     <div class="panel-actions">
                                         @if ($backup->status === 'success' && $backup->file_name)
                                             <a href="{{ route('admin.local-backups.download', $backup) }}" class="btn btn-secondary btn--small">Download</a>
+                                            @if ($offsiteConfigured && $backup->offsite_status !== 'success')
+                                                <button type="button"
+                                                        wire:click="uploadLocalBackup({{ $backup->getKey() }})"
+                                                        wire:loading.attr="disabled"
+                                                        class="btn btn-secondary btn--small">
+                                                    Upload offsite
+                                                </button>
+                                            @endif
                                             <button type="button"
                                                     wire:click="restoreLocalBackup({{ $backup->getKey() }})"
                                                     wire:confirm="Restore {{ $backup->file_name }}? Current data is saved as a safety backup first, then overwritten."
@@ -211,7 +267,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="panel-table-empty">No local backups yet.</td>
+                                <td colspan="8" class="panel-table-empty">No local backups yet.</td>
                             </tr>
                         @endforelse
                     </tbody>

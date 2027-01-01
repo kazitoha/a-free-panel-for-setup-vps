@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
  * @property string $root
  * @property string $cwd
  * @property string $command
+ * @property int|null $timeout_seconds
  * @property string|null $output
  * @property int|null $exit_code
  * @property string $status
@@ -29,11 +30,12 @@ class TerminalCommand extends Model
     public const STATUS_FAILED = 'failed';
 
     protected $fillable = [
-        'session_id', 'requested_by', 'root', 'cwd', 'command', 'output',
-        'exit_code', 'status', 'started_at', 'finished_at',
+        'session_id', 'requested_by', 'root', 'cwd', 'command', 'timeout_seconds',
+        'output', 'exit_code', 'status', 'started_at', 'finished_at',
     ];
 
     protected $casts = [
+        'timeout_seconds' => 'integer',
         'exit_code' => 'integer',
         'started_at' => 'datetime',
         'finished_at' => 'datetime',

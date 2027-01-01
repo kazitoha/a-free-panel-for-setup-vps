@@ -1702,7 +1702,7 @@ fi
 if (( ! COMPONENTS_ONLY )); then
 step "Installing privileged helpers"
 
-for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update panel-deploy; do
+for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update panel-files panel-deploy; do
     [[ -f "$APP_DIR/deploy/$helper" ]] || continue
     install -o root -g root -m 0755 "$APP_DIR/deploy/$helper" "/usr/local/bin/$helper"
     ok "Installed /usr/local/bin/$helper"
@@ -1733,7 +1733,7 @@ if [[ -f "$APP_DIR/deploy/panel-upgrade.allowlist" && ! -f /etc/panel-upgrade.al
     ok "Installed /etc/panel-upgrade.allowlist"
 fi
 
-for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers panel-update.sudoers; do
+for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers panel-update.sudoers panel-files.sudoers; do
     [[ -f "$APP_DIR/deploy/$sudoers" ]] || continue
     if visudo -cf "$APP_DIR/deploy/$sudoers" >/dev/null 2>&1; then
         install -o root -g root -m 0440 "$APP_DIR/deploy/$sudoers" "/etc/sudoers.d/${sudoers%.sudoers}"

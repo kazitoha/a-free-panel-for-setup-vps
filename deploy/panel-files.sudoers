@@ -1,0 +1,3 @@
+# The panel may change permissions/ownership below /var/www and /srv/www
+# through the restricted panel-files helper. The helper validates every field.
+www-data ALL=(root) NOPASSWD: /usr/local/bin/panel-files apply
