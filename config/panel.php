@@ -219,10 +219,11 @@ return [
     | File Manager Upload Limit
     |--------------------------------------------------------------------------
     |
-    | Largest single file the File Manager accepts, in kilobytes. This value is
-    | also used for Livewire's temporary upload rule (config/livewire.php) so
-    | both stages agree; a mismatch makes the browser drop the file silently
-    | and the page then reports "The uploads field is required".
+    | Largest single file the File Manager accepts, in kilobytes. This is only
+    | the default: the Settings > File uploads page stores an override in the
+    | settings table and applies it to the Livewire temporary upload rule at
+    | boot, so both stages agree; a mismatch makes the browser drop the file
+    | silently and the page then reports "The uploads field is required".
     |
     | PHP's upload_max_filesize and post_max_size must be at least this large.
     |

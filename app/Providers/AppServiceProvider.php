@@ -9,6 +9,7 @@ use App\Models\Site;
 use App\Observers\DomainObserver;
 use App\Observers\ScheduledTaskObserver;
 use App\Observers\SiteObserver;
+use App\Services\Files\UploadSettings;
 use App\Services\Hosting\PhpMyAdminSso;
 use App\Services\Support\ActivityLogger;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse as LoginResponseContract;
@@ -38,6 +39,7 @@ class AppServiceProvider extends ServiceProvider
         ScheduledTask::observe(ScheduledTaskObserver::class);
 
         $this->registerAuthenticationAudit();
+        app(UploadSettings::class)->applyLivewireLimit();
     }
 
     /**

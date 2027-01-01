@@ -3,6 +3,7 @@
 namespace App\Filament\Pages\Concerns;
 
 use App\Services\Files\FileManager as FileManagerService;
+use App\Services\Files\UploadSettings;
 use Filament\Notifications\Notification;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
@@ -111,7 +112,7 @@ trait ManagesFileCreation
     {
         $this->validate([
             'uploads' => ['required', 'array', 'min:1'],
-            'uploads.*' => ['file', 'max:'.(int) config('panel.file_manager_upload_max_kb')],
+            'uploads.*' => ['file', 'max:'.app(UploadSettings::class)->maxKilobytes()],
         ]);
 
         $saved = [];

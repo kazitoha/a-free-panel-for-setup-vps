@@ -7,7 +7,7 @@
         $zipEnabled = class_exists(\ZipArchive::class);
         $selectedCount = count($selected);
         $trashCount = count($trashItems);
-        $uploadMaxKb = (int) config('panel.file_manager_upload_max_kb');
+        $uploadMaxKb = app(\App\Services\Files\UploadSettings::class)->maxKilobytes();
         $uploadMaxMb = (int) floor($uploadMaxKb / 1024);
         $currentFolder = $path === '' ? basename($root) ?: $root : basename($path);
         $allSelected = $this->allSelected();

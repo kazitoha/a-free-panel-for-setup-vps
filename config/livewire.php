@@ -20,8 +20,9 @@ return [
     | Livewire validates the file in the browser upload request before the
     | component ever sees it. Its default (max:12288, i.e. 12 MB) is smaller
     | than the File Manager limit, which silently drops bigger files and then
-    | makes the page complain that the upload is required. Both now read the
-    | same limit.
+    | makes the page complain that the upload is required. AppServiceProvider
+    | replaces this rule at boot with the value from Settings > File uploads;
+    | this entry is only the fallback used before the database is available.
     |
     */
 
