@@ -90,6 +90,31 @@ class MailuAutoConnectTest extends TestCase
         $this->assertStringNotContainsString('old.example', $panelContents);
     }
 
+    public function test_it_falls_back_to_the_local_mailu_api_when_the_public_host_does_not_resolve(): void
+    {
+        $mailuEnv = $this->base.'/mailu.env';
+        $panelEnv = $this->base.'/panel.env';
+
+        file_put_contents($mailuEnv, "DOMAIN=example.com\nHOSTNAMES=mail.example.com\nAPI=true\nAPI_TOKEN=local-token\n");
+        file_put_contents($panelEnv, "APP_NAME=Panel\n");
+
+        Http::fake([
+            'https://mail.example.com/api/v1/domain' => Http::response([], 500),
+            'http://127.0.0.1:8090/api/v1/domain' => Http::response([['name' => 'example.com']], 200),
+        ]);
+
+        $this->artisan('panel:mailu-connect', [
+            '--env-file' => $mailuEnv,
+            '--panel-env' => $panelEnv,
+            '--skip-restart' => true,
+        ])->assertSuccessful();
+
+        $panelContents = file_get_contents($panelEnv);
+        $this->assertStringContainsString('MAILU_API_URL=http://127.0.0.1:8090/api', $panelContents);
+        $this->assertStringContainsString('MAILU_WEB_URL=https://mail.example.com', $panelContents);
+        $this->assertStringContainsString('MAILU_API_TOKEN=local-token', $panelContents);
+    }
+
     public function test_missing_mailu_is_a_noop(): void
     {
         $this->artisan('panel:mailu-connect', [

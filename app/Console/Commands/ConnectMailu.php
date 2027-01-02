@@ -125,6 +125,19 @@ class ConnectMailu extends Command
             return self::SUCCESS;
         }
 
+        // The panel runs on the same server as Mailu, and the mail hostname
+        // may not resolve yet until its public DNS record is added. Fall back
+        // to Mailu's loopback web port so the Mail page works immediately.
+        $localApiUrl = 'http://127.0.0.1:8090/api';
+
+        if ($this->verifyApi($localApiUrl, $token) === 200) {
+            $this->setEnvValue($panelEnv, 'MAILU_API_URL', $localApiUrl);
+            $this->info("Mailu connected on the local API: {$localApiUrl} (domain {$domain})");
+            $this->warn("{$webUrl} still needs a DNS A record pointing at this server.");
+
+            return self::SUCCESS;
+        }
+
         $this->warn("Wrote MAILU_* to {$panelEnv}, but the Mailu API returned HTTP ".($status ?: 'none')
             .". Check Mailu admin logs and that {$webUrl}/api is reachable.");
 
