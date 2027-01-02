@@ -79,10 +79,14 @@
     @else
         @if (! $configured)
             <div class="panel-notice panel-notice--warning">
-                <p class="panel-notice-title">PowerDNS API is not configured</p>
+                <p class="panel-notice-title">PowerDNS is not connected yet</p>
                 <p>
-                    Set <code>PDNS_API_URL</code> and <code>PDNS_API_KEY</code> in the server <code>.env</code>.
-                    Until then the panel cannot read or change DNS records for this domain.
+                    The server installer connects PowerDNS automatically. If it was installed later or the server
+                    configuration changed, open the <a href="{{ \App\Filament\Pages\Setup::getUrl() }}" wire:navigate class="panel-link">Setup page</a>
+                    and run the PowerDNS install again, or re-run <code>deploy/install.sh</code> on the server.
+                    No manual API keys are needed.
+                </p>
+                <p>
                     If this domain uses Cloudflare instead, change its DNS provider on the domain edit form.
                 </p>
             </div>

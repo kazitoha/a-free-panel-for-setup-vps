@@ -2051,7 +2051,7 @@ PDNSCONF
             || { warn "Could not write PDNS_DEFAULT_NAMESERVERS to .env."; return 1; }
     elif [[ -z "$(read_env PDNS_DEFAULT_NAMESERVERS)" ]]; then
         if (( IS_IP )); then
-            info "IP mode: set PDNS_DEFAULT_NAMESERVERS in .env before creating DNS zones."
+            info "IP mode: DNS zones will use ns1/ns2.<domain> automatically."
         else
             local ns_base
             ns_base="$(default_domain_base "$DOMAIN")"
@@ -2061,8 +2061,30 @@ PDNSCONF
         fi
     fi
 
-    local pdns_ns_saved
+    local pdns_ns_saved pdns_server_id runtime_file runtime_tmp
     pdns_ns_saved="$(read_env PDNS_DEFAULT_NAMESERVERS)"
+    pdns_server_id="$(read_env PDNS_SERVER_ID)"
+
+    # Mirror the API connection to a file both root and PHP-FPM can read so the
+    # panel connects automatically even if a key is ever missing from .env.
+    runtime_file="/etc/powerdns/panel-api.env"
+    runtime_tmp="${runtime_file}.tmp.$$"
+    if {
+        printf 'PDNS_API_URL=http://127.0.0.1:%s\n' "$api_port"
+        printf 'PDNS_API_KEY=%s\n' "$api_key"
+        printf 'PDNS_SERVER_ID=%s\n' "${pdns_server_id:-localhost}"
+        if [[ -n "$pdns_ns_saved" ]]; then
+            printf 'PDNS_DEFAULT_NAMESERVERS=%s\n' "$pdns_ns_saved"
+        fi
+    } > "$runtime_tmp" \
+        && chown root:www-data "$runtime_tmp" \
+        && chmod 640 "$runtime_tmp" \
+        && mv -f "$runtime_tmp" "$runtime_file"; then
+        ok "PowerDNS connection saved for the panel"
+    else
+        rm -f "$runtime_tmp" 2>/dev/null || true
+        warn "Could not write ${runtime_file}; the panel will use .env instead."
+    fi
 
     save_credentials /root/powerdns-api.txt \
         "PowerDNS API (loopback only)" \
@@ -2081,6 +2103,23 @@ PDNSCONF
         fi
     else
         warn "PowerDNS failed to restart: journalctl -u pdns -n 50"
+        return 1
+    fi
+
+    local api_ready=0
+    for _ in $(seq 1 10); do
+        if curl -fsS -m 3 -H "X-API-Key: ${api_key}" \
+            "http://127.0.0.1:${api_port}/api/v1/servers/localhost" >/dev/null 2>&1; then
+            api_ready=1
+            break
+        fi
+        sleep 1
+    done
+
+    if (( api_ready )); then
+        ok "PowerDNS API verified on 127.0.0.1:${api_port}; the panel is connected"
+    else
+        warn "PowerDNS API did not answer on 127.0.0.1:${api_port}: journalctl -u pdns -n 50"
         return 1
     fi
 }

@@ -5,6 +5,7 @@ namespace App\Services\Operations;
 use App\Models\ComponentInstall;
 use App\Models\PanelMeta;
 use App\Models\User;
+use App\Services\Dns\PowerDnsClient;
 use App\Services\Support\ActivityLogger;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
@@ -30,7 +31,7 @@ class ServerSetup
         ],
         'powerdns' => [
             'label' => 'PowerDNS',
-            'description' => 'Authoritative DNS server with a loopback API for the Domains page. Requires MySQL.',
+            'description' => 'Authoritative DNS server with a loopback API for the Domains page. Requires MySQL. The installer connects it to the panel automatically; run this again if it shows as not installed.',
         ],
         'fail2ban' => [
             'label' => 'fail2ban',
@@ -63,8 +64,9 @@ class ServerSetup
                 || is_executable('/usr/bin/mysqld_safe'),
             'phpmyadmin' => is_file(rtrim((string) config('panel.phpmyadmin_path', '/var/www/phpmyadmin'), '/').'/index.php')
                 && is_file(rtrim((string) config('panel.phpmyadmin_path', '/var/www/phpmyadmin'), '/').'/config.inc.php'),
-            'powerdns' => is_executable('/usr/sbin/pdns_server')
-                || is_executable('/usr/bin/pdns_server'),
+            'powerdns' => (is_executable('/usr/sbin/pdns_server')
+                || is_executable('/usr/bin/pdns_server'))
+                && app(PowerDnsClient::class)->configured(),
             'fail2ban' => is_executable('/usr/bin/fail2ban-server')
                 || is_executable('/usr/sbin/fail2ban-server')
                 || is_file('/etc/fail2ban/jail.conf'),

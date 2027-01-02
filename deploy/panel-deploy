@@ -59,6 +59,38 @@ for sudoers_file in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers pan
     install -m 0440 -o root -g root "deploy/$sudoers_file" "/etc/sudoers.d/${sudoers_file%.sudoers}"
   fi
 done
+if [ -f "deploy/install.sh" ]; then
+  install -d -o root -g root -m 0755 /usr/local/lib/panel
+  install -m 0755 -o root -g root "deploy/install.sh" /usr/local/lib/panel/panel-install.sh
+  printf 'PANEL_APP_DIR=%s\n' "$APP" > /etc/panel-setup.conf
+  chown root:root /etc/panel-setup.conf
+  chmod 0644 /etc/panel-setup.conf
+  echo "    synced /usr/local/lib/panel/panel-install.sh"
+fi
+
+# Keep the panel's automatic PowerDNS connection in sync with the installed
+# pdns.conf, so a deploy heals an existing server that is missing the keys.
+if command -v pdns_server >/dev/null 2>&1 && [ -r /etc/powerdns/pdns.conf ]; then
+  pdns_api_key="$(sed -n 's/^api-key=//p' /etc/powerdns/pdns.conf | head -1)"
+  pdns_ws_port="$(sed -n 's/^webserver-port=//p' /etc/powerdns/pdns.conf | head -1)"
+  if [ -n "$pdns_api_key" ] && [ -n "$pdns_ws_port" ]; then
+    pdns_ns="$(sed -n 's/^PDNS_DEFAULT_NAMESERVERS=//p' "$APP/.env" 2>/dev/null | head -1)"
+    if [ -z "$pdns_ns" ] && [ -r /etc/powerdns/panel-api.env ]; then
+      pdns_ns="$(sed -n 's/^PDNS_DEFAULT_NAMESERVERS=//p' /etc/powerdns/panel-api.env | head -1)"
+    fi
+    pdns_tmp="/etc/powerdns/.panel-api.env.$$"
+    {
+      printf 'PDNS_API_URL=http://127.0.0.1:%s\n' "$pdns_ws_port"
+      printf 'PDNS_API_KEY=%s\n' "$pdns_api_key"
+      printf 'PDNS_SERVER_ID=localhost\n'
+      if [ -n "$pdns_ns" ]; then
+        printf 'PDNS_DEFAULT_NAMESERVERS=%s\n' "$pdns_ns"
+      fi
+    } > "$pdns_tmp"
+    chown root:www-data "$pdns_tmp" && chmod 0640 "$pdns_tmp" && mv -f "$pdns_tmp" /etc/powerdns/panel-api.env
+    echo "    synced /etc/powerdns/panel-api.env"
+  fi
+fi
 
 echo "==> Terminal worker service"
 cat > /etc/systemd/system/panel-terminal.service <<EOF

@@ -172,6 +172,21 @@ class DomainDnsPanelTest extends TestCase
         $this->assertDatabaseMissing('activity_logs', ['event' => 'domain.dns']);
     }
 
+    public function test_unconfigured_powerdns_points_admin_to_the_setup_page(): void
+    {
+        config([
+            'panel.pdns_api_url' => '',
+            'panel.pdns_api_key' => '',
+        ]);
+
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(DomainDnsPanel::class, ['domain' => $this->domainWithZone()])
+            ->assertSee('PowerDNS is not connected yet')
+            ->assertSee('Setup page')
+            ->assertDontSee('PDNS_API_KEY');
+    }
+
     public function test_operator_cannot_open_the_dns_editor(): void
     {
         $this->actingAs(User::factory()->create(['role' => User::ROLE_OPERATOR]));

@@ -104,7 +104,7 @@ class DomainResource extends Resource
         if (! empty($options['dns'])) {
             try {
                 if (! $domain->usesCloudflareDns() && ! $provisioner->dnsAvailable()) {
-                    throw new \RuntimeException('PowerDNS API is not configured (PDNS_API_URL / PDNS_API_KEY).');
+                    throw new \RuntimeException('PowerDNS is not connected yet. Open Setup and run the PowerDNS install again, or re-run deploy/install.sh on the server.');
                 }
 
                 $messages[] = $provisioner->provisionDns($domain)['message'];

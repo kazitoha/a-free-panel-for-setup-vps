@@ -1,5 +1,16 @@
 <?php
 
+use App\Services\Dns\PowerDnsRuntimeConfig;
+
+$pdnsRuntime = PowerDnsRuntimeConfig::load();
+$pdnsApiUrl = trim((string) env('PDNS_API_URL', '')) ?: $pdnsRuntime['api_url'] ?: 'http://127.0.0.1:8081';
+$pdnsApiKey = trim((string) env('PDNS_API_KEY', '')) ?: $pdnsRuntime['api_key'];
+$pdnsServerId = trim((string) env('PDNS_SERVER_ID', '')) ?: $pdnsRuntime['server_id'] ?: 'localhost';
+$pdnsDefaultNameservers = trim((string) env('PDNS_DEFAULT_NAMESERVERS', ''));
+if ($pdnsDefaultNameservers === '') {
+    $pdnsDefaultNameservers = implode(',', $pdnsRuntime['default_nameservers']);
+}
+
 return [
 
     /*
@@ -164,15 +175,15 @@ return [
     |
     */
 
-    'pdns_api_url' => (string) env('PDNS_API_URL', 'http://127.0.0.1:8081'),
+    'pdns_api_url' => $pdnsApiUrl,
 
-    'pdns_api_key' => (string) env('PDNS_API_KEY', ''),
+    'pdns_api_key' => $pdnsApiKey,
 
-    'pdns_server_id' => (string) env('PDNS_SERVER_ID', 'localhost'),
+    'pdns_server_id' => $pdnsServerId,
 
     'pdns_default_nameservers' => array_values(array_filter(array_map(
         'trim',
-        explode(',', (string) env('PDNS_DEFAULT_NAMESERVERS', 'ns1.taskshaper.xyz,ns2.taskshaper.xyz')),
+        explode(',', $pdnsDefaultNameservers),
     ))),
 
     /*

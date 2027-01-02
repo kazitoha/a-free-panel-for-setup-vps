@@ -64,6 +64,23 @@ class PowerDnsClientTest extends TestCase
         });
     }
 
+    public function test_it_uses_per_zone_nameservers_when_no_defaults_are_configured(): void
+    {
+        $this->configureClient();
+        config(['panel.pdns_default_nameservers' => []]);
+
+        Http::fake([
+            'http://127.0.0.1:8081/api/v1/servers/localhost/zones' => Http::response(['id' => 'example.com.'], 201),
+        ]);
+
+        app(PowerDnsClient::class)->createZone('example.com');
+
+        Http::assertSent(function ($request): bool {
+            return $request->method() === 'POST'
+                && $request['nameservers'] === ['ns1.example.com.', 'ns2.example.com.'];
+        });
+    }
+
     public function test_it_adds_normalized_records_via_patch(): void
     {
         $this->configureClient();

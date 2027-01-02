@@ -59,6 +59,34 @@ sync_helpers() {
             install -m 0440 -o root -g root "$APP_DIR/deploy/$sudoers_file" "/etc/sudoers.d/${sudoers_file%.sudoers}" >/dev/null 2>&1 || true
         fi
     done
+
+    if [ -f "$APP_DIR/deploy/install.sh" ]; then
+        install -d -o root -g root -m 0755 /usr/local/lib/panel
+        install -m 0755 -o root -g root "$APP_DIR/deploy/install.sh" /usr/local/lib/panel/panel-install.sh >/dev/null 2>&1 || true
+    fi
+
+    if command -v pdns_server >/dev/null 2>&1 && [ -r /etc/powerdns/pdns.conf ]; then
+        pdns_api_key="$(sed -n 's/^api-key=//p' /etc/powerdns/pdns.conf | head -1)"
+        pdns_ws_port="$(sed -n 's/^webserver-port=//p' /etc/powerdns/pdns.conf | head -1)"
+        if [ -n "$pdns_api_key" ] && [ -n "$pdns_ws_port" ]; then
+            pdns_ns="$(sed -n 's/^PDNS_DEFAULT_NAMESERVERS=//p' "$APP_DIR/.env" 2>/dev/null | head -1)"
+            if [ -z "$pdns_ns" ] && [ -r /etc/powerdns/panel-api.env ]; then
+                pdns_ns="$(sed -n 's/^PDNS_DEFAULT_NAMESERVERS=//p' /etc/powerdns/panel-api.env | head -1)"
+            fi
+            pdns_tmp="/etc/powerdns/.panel-api.env.$$"
+            {
+                printf 'PDNS_API_URL=http://127.0.0.1:%s\n' "$pdns_ws_port"
+                printf 'PDNS_API_KEY=%s\n' "$pdns_api_key"
+                printf 'PDNS_SERVER_ID=localhost\n'
+                if [ -n "$pdns_ns" ]; then
+                    printf 'PDNS_DEFAULT_NAMESERVERS=%s\n' "$pdns_ns"
+                fi
+            } > "$pdns_tmp" 2>/dev/null || return 0
+            chown root:www-data "$pdns_tmp" 2>/dev/null || true
+            chmod 0640 "$pdns_tmp" 2>/dev/null || true
+            mv -f "$pdns_tmp" /etc/powerdns/panel-api.env 2>/dev/null || true
+        fi
+    fi
 }
 
 git_app() {

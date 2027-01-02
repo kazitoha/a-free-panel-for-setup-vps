@@ -145,7 +145,13 @@ class PowerDnsClient implements DnsProviderClient
         }
 
         if ($nameservers === []) {
-            throw new RuntimeException('No default nameservers configured. Set PDNS_DEFAULT_NAMESERVERS in .env.');
+            // A fresh IP-mode install has no public nameserver hostnames yet.
+            // Use ns1/ns2.<domain> so zones still work immediately; the domain
+            // owner only needs to add glue records at the registrar.
+            $nameservers = array_values(array_map(
+                fn (string $ns): string => $this->canonicalHost($ns, $name),
+                ['ns1.'.$name, 'ns2.'.$name],
+            ));
         }
 
         $response = $this->request()->post($this->basePath('/zones'), [
@@ -545,7 +551,7 @@ class PowerDnsClient implements DnsProviderClient
     private function request(): PendingRequest
     {
         if (! $this->configured()) {
-            throw new RuntimeException('PowerDNS API is not configured. Set PDNS_API_URL and PDNS_API_KEY in .env.');
+            throw new RuntimeException('PowerDNS is not connected yet. Run deploy/install.sh on the server or open Setup → PowerDNS to connect it automatically.');
         }
 
         return Http::timeout(10)
