@@ -841,6 +841,120 @@ select.panel-input {
     border: 0;
 }
 
+/* Folder tabs ----------------------------------------------------------- */
+.fm-tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 8px 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background-color: var(--panel-surface-header);
+    border-bottom: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+    scrollbar-width: thin;
+}
+
+.fm-tab {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    max-width: 15rem;
+    margin-bottom: -1px;
+    border-bottom: 2px solid transparent;
+}
+
+.fm-tab--active {
+    border-bottom-color: var(--panel-green);
+}
+
+.fm-tab-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 7px 4px 7px 10px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--panel-tab);
+    cursor: pointer;
+    background-color: transparent;
+}
+
+.fm-tab-label span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fm-tab:hover .fm-tab-label {
+    color: var(--panel-text);
+}
+
+.fm-tab--active .fm-tab-label {
+    color: var(--panel-green-text);
+}
+
+.fm-tab-icon {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    color: var(--panel-icon);
+}
+
+.fm-tab--active .fm-tab-icon {
+    color: var(--panel-green-text);
+}
+
+.fm-tab-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    margin-right: 4px;
+    color: var(--panel-muted);
+    cursor: pointer;
+    border-radius: var(--panel-radius-sm);
+    opacity: 0.45;
+    transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.fm-tab:hover .fm-tab-close,
+.fm-tab--active .fm-tab-close,
+.fm-tab-close:focus-visible {
+    opacity: 1;
+}
+
+.fm-tab-close:hover {
+    color: var(--panel-danger-text);
+    background-color: var(--panel-danger-bg);
+}
+
+.fm-tab-close-icon {
+    width: 12px;
+    height: 12px;
+}
+
+.fm-tab-add {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    margin-left: 2px;
+    color: var(--panel-text-secondary);
+    cursor: pointer;
+    border-radius: var(--panel-radius-sm);
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.fm-tab-add:hover {
+    color: var(--panel-green-text);
+    background-color: var(--panel-green-soft);
+}
+
 /* Path bar -------------------------------------------------------------- */
 .fm-pathbar {
     display: flex;
@@ -848,11 +962,9 @@ select.panel-input {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 8px 10px;
+    padding: 8px 12px;
     background-color: var(--panel-surface);
-    border: 1px solid var(--panel-border);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
+    border-bottom: 1px solid var(--panel-border);
 }
 
 .fm-pathbar-nav {
@@ -1098,24 +1210,19 @@ select.panel-input {
 
 /* Explorer toolbar ------------------------------------------------------ */
 .fm-explorer {
+    overflow: visible;
     background-color: var(--panel-surface);
 }
 
 .fm-toolbar {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
     padding: 8px 12px;
-    background-color: var(--panel-surface-header);
+    background-color: var(--panel-surface);
     border-bottom: 1px solid var(--panel-border);
-}
-
-@media (min-width: 1024px) {
-    .fm-toolbar {
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-    }
 }
 
 .fm-toolbar-left,
@@ -1196,6 +1303,196 @@ select.panel-input {
 .fm-search-clear-icon {
     width: 13px;
     height: 13px;
+}
+
+/* Toolbar and row menus -------------------------------------------------- */
+.fm-caret {
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    margin-left: -1px;
+    opacity: 0.7;
+}
+
+.fm-menu-wrap {
+    position: relative;
+    display: inline-flex;
+}
+
+.fm-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 40;
+    min-width: 12.5rem;
+    padding: 4px;
+    background-color: var(--panel-surface);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius);
+    box-shadow: var(--panel-shadow-pop);
+}
+
+.fm-menu--row {
+    position: fixed;
+    z-index: 70;
+    width: 13rem;
+}
+
+.fm-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--panel-text-soft);
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+    background-color: transparent;
+    border-radius: var(--panel-radius-sm);
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.fm-menu-item:hover:not(:disabled),
+.fm-menu-item:focus-visible {
+    color: var(--panel-green-text);
+    background-color: var(--panel-green-soft);
+}
+
+.fm-menu-item:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.fm-menu-item--danger {
+    color: var(--panel-danger-text);
+}
+
+.fm-menu-item--danger:hover:not(:disabled),
+.fm-menu-item--danger:focus-visible {
+    color: var(--panel-danger-text-strong);
+    background-color: var(--panel-danger-bg);
+}
+
+.fm-menu-item-icon {
+    flex-shrink: 0;
+    width: 15px;
+    height: 15px;
+    color: var(--panel-icon);
+}
+
+.fm-menu-item:hover:not(:disabled) .fm-menu-item-icon,
+.fm-menu-item--danger .fm-menu-item-icon {
+    color: currentColor;
+}
+
+.fm-menu-sep {
+    height: 1px;
+    margin: 4px 0;
+    background-color: var(--panel-divider);
+}
+
+/* Sortable headers + folder size calculator ----------------------------- */
+.fm-sort-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background-color: transparent;
+}
+
+.fm-sort-btn:hover {
+    color: var(--panel-text);
+}
+
+.fm-sort-btn--active {
+    color: var(--panel-green-text);
+}
+
+.fm-sort-icon {
+    width: 13px;
+    height: 13px;
+    opacity: 0.5;
+}
+
+.fm-sort-btn--active .fm-sort-icon {
+    opacity: 1;
+}
+
+.fm-calc-btn {
+    padding: 1px 5px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--panel-green-text);
+    cursor: pointer;
+    background-color: transparent;
+    border-radius: var(--panel-radius-sm);
+    transition: background-color 0.12s ease;
+}
+
+.fm-calc-btn:hover:not(:disabled) {
+    background-color: var(--panel-green-soft);
+    text-decoration: underline;
+}
+
+.fm-calc-btn:disabled {
+    cursor: progress;
+    opacity: 0.55;
+}
+
+.fm-size-value {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--panel-text-soft);
+}
+
+.fm-operate-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--panel-text-secondary);
+    white-space: nowrap;
+    cursor: pointer;
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--panel-radius-sm);
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.fm-operate-btn:hover,
+.fm-operate-btn[aria-expanded="true"],
+.fm-row:hover .fm-operate-btn {
+    color: var(--panel-green-text);
+    background-color: var(--panel-green-soft);
+    border-color: var(--panel-green-tint-border);
+}
+
+.fm-operate-icon {
+    width: 14px;
+    height: 14px;
+}
+
+@media (hover: hover) {
+    .fm-operate-btn {
+        opacity: 0.7;
+    }
+
+    .fm-row:hover .fm-operate-btn,
+    .fm-row:focus-within .fm-operate-btn,
+    .fm-operate-btn:hover,
+    .fm-operate-btn[aria-expanded="true"] {
+        opacity: 1;
+    }
 }
 
 /* Inline create panel --------------------------------------------------- */
@@ -1716,6 +2013,7 @@ select.panel-input {
     color: var(--panel-muted);
     background-color: var(--panel-surface-header);
     border-top: 1px solid var(--panel-border);
+    border-radius: 0 0 var(--panel-radius) var(--panel-radius);
 }
 
 .fm-statusbar-info {
@@ -2168,6 +2466,10 @@ select.panel-input {
 
 @media (max-width: 560px) {
     .fm-col-size {
+        display: none;
+    }
+
+    .fm-operate-label {
         display: none;
     }
 

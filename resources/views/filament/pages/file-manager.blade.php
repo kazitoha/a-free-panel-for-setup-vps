@@ -12,6 +12,11 @@
         $currentFolder = $path === '' ? basename($root) ?: $root : basename($path);
         $allSelected = $this->allSelected();
         $selectableCount = count(array_filter($entries, fn (array $entry): bool => ! $entry['protected']));
+        $directoryCount = count(array_filter($entries, fn (array $entry): bool => $entry['is_directory']));
+        $fileCount = count($entries) - $directoryCount;
+        $sortIcon = fn (string $column): string => $sortBy !== $column
+            ? 'heroicon-o-chevron-up-down'
+            : ($sortDirection === 'asc' ? 'heroicon-o-chevron-up' : 'heroicon-o-chevron-down');
     @endphp
 
     <div class="panel-stack">
@@ -35,109 +40,196 @@
                 </div>
             </div>
 
-            {{-- Path bar ------------------------------------------------------- --}}
-            <section class="fm-pathbar" aria-label="Current directory">
-                <div class="fm-pathbar-nav">
-                    <button type="button"
-                            wire:click="goUp"
-                            class="fm-icon-btn"
-                            title="Parent directory"
-                            aria-label="Parent directory"
-                            @disabled($path === '')>
-                        <x-filament::icon icon="heroicon-o-arrow-left" class="fm-btn-icon" />
-                    </button>
+            {{-- Explorer ------------------------------------------------------- --}}
+            <section class="panel-card fm-explorer" x-data="{ query: '' }">
+                {{-- Folder tabs ---------------------------------------------- --}}
+                <div class="fm-tabs" role="tablist" aria-label="Open folders">
+                    @foreach ($openTabs as $tabIndex => $tabPath)
+                        @php($tabActive = $tabPath === $path)
+                        @php($tabLabel = $tabPath === '' ? (basename($root) ?: $root) : basename($tabPath))
+                        <div wire:key="fm-tab-{{ md5($tabPath) }}"
+                             class="fm-tab {{ $tabActive ? 'fm-tab--active' : '' }}"
+                             role="presentation">
+                            <button type="button"
+                                    wire:click="openTab(@js($tabPath))"
+                                    class="fm-tab-label"
+                                    role="tab"
+                                    aria-selected="{{ $tabActive ? 'true' : 'false' }}"
+                                    title="{{ $tabPath === '' ? $root : $root.'/'.$tabPath }}">
+                                <x-filament::icon icon="heroicon-o-folder" class="fm-tab-icon" />
+                                <span>{{ $tabLabel }}</span>
+                            </button>
+                            <button type="button"
+                                    wire:click="closeTab({{ $tabIndex }})"
+                                    class="fm-tab-close"
+                                    title="Close tab"
+                                    aria-label="Close {{ $tabLabel }} tab">
+                                <x-filament::icon icon="heroicon-o-x-mark" class="fm-tab-close-icon" />
+                            </button>
+                        </div>
+                    @endforeach
 
-                    <nav class="fm-breadcrumbs" aria-label="Breadcrumb">
-                        <button type="button" wire:click="openDirectory('')" class="fm-crumb fm-crumb--root" title="{{ $root }}">
-                            <x-filament::icon icon="heroicon-o-home" class="fm-crumb-icon" />
-                            <span>{{ basename($root) ?: $root }}</span>
+                    <button type="button"
+                            wire:click="newTab"
+                            class="fm-tab-add"
+                            title="Open the root folder in a new tab"
+                            aria-label="New tab">
+                        <x-filament::icon icon="heroicon-o-plus" class="fm-tab-close-icon" />
+                    </button>
+                </div>
+
+                {{-- Path bar ------------------------------------------------- --}}
+                <div class="fm-pathbar" aria-label="Current directory">
+                    <div class="fm-pathbar-nav">
+                        <button type="button"
+                                wire:click="goUp"
+                                class="fm-icon-btn"
+                                title="Parent directory"
+                                aria-label="Parent directory"
+                                @disabled($path === '')>
+                            <x-filament::icon icon="heroicon-o-arrow-left" class="fm-btn-icon" />
                         </button>
 
-                        @foreach ($crumbs as $index => $crumb)
-                            <x-filament::icon icon="heroicon-o-chevron-right" class="fm-crumb-sep" aria-hidden="true" />
+                        <nav class="fm-breadcrumbs" aria-label="Breadcrumb">
+                            <button type="button" wire:click="openDirectory('')" class="fm-crumb fm-crumb--root" title="{{ $root }}">
+                                <x-filament::icon icon="heroicon-o-home" class="fm-crumb-icon" />
+                                <span>{{ basename($root) ?: $root }}</span>
+                            </button>
 
-                            @if ($loop->last)
-                                <span class="fm-crumb-current" title="{{ $path }}">{{ $crumb }}</span>
-                            @else
-                                <button type="button"
-                                        wire:click="openBreadcrumb({{ $index }})"
-                                        class="fm-crumb"
-                                        title="{{ $this->pathForBreadcrumb($index) }}">
-                                    {{ $crumb }}
-                                </button>
-                            @endif
-                        @endforeach
-                    </nav>
+                            @foreach ($crumbs as $index => $crumb)
+                                <x-filament::icon icon="heroicon-o-chevron-right" class="fm-crumb-sep" aria-hidden="true" />
+
+                                @if ($loop->last)
+                                    <span class="fm-crumb-current" title="{{ $path }}">{{ $crumb }}</span>
+                                @else
+                                    <button type="button"
+                                            wire:click="openBreadcrumb({{ $index }})"
+                                            class="fm-crumb"
+                                            title="{{ $this->pathForBreadcrumb($index) }}">
+                                        {{ $crumb }}
+                                    </button>
+                                @endif
+                            @endforeach
+                        </nav>
+                    </div>
+
+                    <div class="fm-pathbar-tools">
+                        <label class="fm-switch" title="Show hidden files">
+                            <input type="checkbox" wire:model.live="showHidden" class="fm-switch-input">
+                            <span class="fm-switch-track" aria-hidden="true"><span class="fm-switch-thumb"></span></span>
+                            <span class="fm-switch-label">Hidden</span>
+                        </label>
+
+                        <select wire:model.live="root" class="fm-select" aria-label="Root directory" title="{{ $root }}">
+                            @foreach ($roots as $rootPath)
+                                <option value="{{ $rootPath }}">{{ $rootPath }}</option>
+                            @endforeach
+                        </select>
+
+                        <button type="button"
+                                wire:click="reload"
+                                class="fm-icon-btn"
+                                title="Refresh listing"
+                                aria-label="Refresh listing">
+                            <x-filament::icon icon="heroicon-o-arrow-path" class="fm-btn-icon" />
+                        </button>
+                    </div>
                 </div>
 
-                <div class="fm-pathbar-tools">
-                    <label class="fm-switch" title="Show hidden files">
-                        <input type="checkbox" wire:model.live="showHidden" class="fm-switch-input">
-                        <span class="fm-switch-track" aria-hidden="true"><span class="fm-switch-thumb"></span></span>
-                        <span class="fm-switch-label">Hidden</span>
-                    </label>
-
-                    <select wire:model.live="root" class="fm-select" aria-label="Root directory" title="{{ $root }}">
-                        @foreach ($roots as $rootPath)
-                            <option value="{{ $rootPath }}">{{ $rootPath }}</option>
-                        @endforeach
-                    </select>
-
-                    <button type="button"
-                            wire:click="reload"
-                            class="fm-icon-btn"
-                            title="Refresh listing"
-                            aria-label="Refresh listing">
-                        <x-filament::icon icon="heroicon-o-arrow-path" class="fm-btn-icon" />
-                    </button>
-
-                    <button type="button"
-                            wire:click="toggleTrash"
-                            class="fm-tool-btn {{ $trashOpen ? 'fm-tool-btn--active' : '' }}"
-                            title="Open trash">
-                        <x-filament::icon icon="heroicon-o-trash" class="fm-tool-icon" />
-                        <span>Trash</span>
-                        @if ($trashCount > 0)
-                            <span class="fm-badge-count">{{ $trashCount }}</span>
-                        @endif
-                    </button>
-                </div>
-            </section>
-
-            {{-- Explorer ------------------------------------------------------- --}}
-            <section class="panel-card panel-card--clip fm-explorer" x-data="{ query: '' }">
+                {{-- Toolbar -------------------------------------------------- --}}
                 <div class="fm-toolbar">
                     <div class="fm-toolbar-left">
-                        <button type="button" wire:click="beginCreate('file')" class="fm-tool-btn">
-                            <x-filament::icon icon="heroicon-o-document-plus" class="fm-tool-icon" />
-                            <span>New file</span>
-                        </button>
-
-                        <button type="button" wire:click="beginCreate('folder')" class="fm-tool-btn">
-                            <x-filament::icon icon="heroicon-o-folder-plus" class="fm-tool-icon" />
-                            <span>New folder</span>
-                        </button>
-
                         <button type="button" wire:click="toggleUpload" class="fm-tool-btn fm-tool-btn--primary">
                             <x-filament::icon icon="heroicon-o-arrow-up-tray" class="fm-tool-icon" />
                             <span>Upload</span>
                         </button>
 
-                        <button type="button" wire:click="openCurrentDirectoryTerminal" class="fm-tool-btn">
-                            <x-filament::icon icon="heroicon-o-command-line" class="fm-tool-icon" />
-                            <span>Terminal</span>
-                        </button>
+                        <div class="fm-menu-wrap"
+                             x-data="{ open: false }"
+                             x-on:click.outside="open = false"
+                             x-on:keydown.escape.window="open = false">
+                            <button type="button"
+                                    class="fm-tool-btn"
+                                    x-on:click="open = !open"
+                                    x-bind:aria-expanded="open"
+                                    aria-haspopup="menu">
+                                <x-filament::icon icon="heroicon-o-folder-plus" class="fm-tool-icon" />
+                                <span>New</span>
+                                <x-filament::icon icon="heroicon-o-chevron-down" class="fm-caret" />
+                            </button>
 
-                        <button type="button" wire:click="openPermissionCurrent" class="fm-tool-btn">
-                            <x-filament::icon icon="heroicon-o-key" class="fm-tool-icon" />
-                            <span>Permissions</span>
-                        </button>
+                            <div class="fm-menu" x-show="open" x-cloak role="menu">
+                                <button type="button"
+                                        class="fm-menu-item"
+                                        role="menuitem"
+                                        wire:click="beginCreate('file')"
+                                        x-on:click="open = false">
+                                    <x-filament::icon icon="heroicon-o-document-plus" class="fm-menu-item-icon" />
+                                    New file
+                                </button>
+                                <button type="button"
+                                        class="fm-menu-item"
+                                        role="menuitem"
+                                        wire:click="beginCreate('folder')"
+                                        x-on:click="open = false">
+                                    <x-filament::icon icon="heroicon-o-folder-plus" class="fm-menu-item-icon" />
+                                    New folder
+                                </button>
+                            </div>
+                        </div>
 
-                        <span class="fm-toolbar-sep" aria-hidden="true"></span>
+                        <div class="fm-menu-wrap"
+                             x-data="{ open: false }"
+                             x-on:click.outside="open = false"
+                             x-on:keydown.escape.window="open = false">
+                            <button type="button"
+                                    class="fm-tool-btn"
+                                    x-on:click="open = !open"
+                                    x-bind:aria-expanded="open"
+                                    aria-haspopup="menu">
+                                <x-filament::icon icon="heroicon-o-adjustments-horizontal" class="fm-tool-icon" />
+                                <span>Operations</span>
+                                <x-filament::icon icon="heroicon-o-chevron-down" class="fm-caret" />
+                            </button>
 
-                        <button type="button" wire:click="selectAll" class="fm-tool-btn" @disabled($selectableCount === 0)>
-                            <x-filament::icon icon="heroicon-o-check" class="fm-tool-icon" />
-                            <span>Select all</span>
+                            <div class="fm-menu" x-show="open" x-cloak role="menu">
+                                <button type="button"
+                                        class="fm-menu-item"
+                                        role="menuitem"
+                                        wire:click="openCurrentDirectoryTerminal"
+                                        x-on:click="open = false">
+                                    <x-filament::icon icon="heroicon-o-command-line" class="fm-menu-item-icon" />
+                                    Open terminal here
+                                </button>
+                                <button type="button"
+                                        class="fm-menu-item"
+                                        role="menuitem"
+                                        wire:click="openPermissionCurrent"
+                                        x-on:click="open = false">
+                                    <x-filament::icon icon="heroicon-o-key" class="fm-menu-item-icon" />
+                                    Permissions
+                                </button>
+                                <button type="button"
+                                        class="fm-menu-item"
+                                        role="menuitem"
+                                        wire:click="selectAll"
+                                        x-on:click="open = false"
+                                        @disabled($selectableCount === 0)>
+                                    <x-filament::icon icon="heroicon-o-check" class="fm-menu-item-icon" />
+                                    Select all
+                                </button>
+                            </div>
+                        </div>
+
+                        <button type="button"
+                                wire:click="toggleTrash"
+                                class="fm-tool-btn {{ $trashOpen ? 'fm-tool-btn--active' : '' }}"
+                                title="Open trash">
+                            <x-filament::icon icon="heroicon-o-trash" class="fm-tool-icon" />
+                            <span>Trash</span>
+                            @if ($trashCount > 0)
+                                <span class="fm-badge-count">{{ $trashCount }}</span>
+                            @endif
                         </button>
                     </div>
 
@@ -302,12 +394,44 @@
                                            @disabled($selectableCount === 0)
                                            aria-label="Select all items">
                                 </th>
-                                <th>Name</th>
-                                <th class="fm-col-size">Size</th>
+                                <th>
+                                    <button type="button"
+                                            wire:click="sort('name')"
+                                            class="fm-sort-btn {{ $sortBy === 'name' ? 'fm-sort-btn--active' : '' }}"
+                                            title="Sort by name">
+                                        Name
+                                        <x-filament::icon :icon="$sortIcon('name')" class="fm-sort-icon" />
+                                    </button>
+                                </th>
+                                <th class="fm-col-size">
+                                    <button type="button"
+                                            wire:click="sort('size')"
+                                            class="fm-sort-btn {{ $sortBy === 'size' ? 'fm-sort-btn--active' : '' }}"
+                                            title="Sort by size">
+                                        Size
+                                        <x-filament::icon :icon="$sortIcon('size')" class="fm-sort-icon" />
+                                    </button>
+                                </th>
                                 <th class="fm-col-perms">Permissions</th>
-                                <th class="fm-col-owner">Owner</th>
-                                <th class="fm-col-modified">Modified</th>
-                                <th class="fm-actions-col"><span class="fm-sr-only">Actions</span></th>
+                                <th class="fm-col-owner">
+                                    <button type="button"
+                                            wire:click="sort('owner')"
+                                            class="fm-sort-btn {{ $sortBy === 'owner' ? 'fm-sort-btn--active' : '' }}"
+                                            title="Sort by owner">
+                                        Owner
+                                        <x-filament::icon :icon="$sortIcon('owner')" class="fm-sort-icon" />
+                                    </button>
+                                </th>
+                                <th class="fm-col-modified">
+                                    <button type="button"
+                                            wire:click="sort('modified')"
+                                            class="fm-sort-btn {{ $sortBy === 'modified' ? 'fm-sort-btn--active' : '' }}"
+                                            title="Sort by modified time">
+                                        Modified
+                                        <x-filament::icon :icon="$sortIcon('modified')" class="fm-sort-icon" />
+                                    </button>
+                                </th>
+                                <th class="fm-actions-col"><span class="fm-sr-only">Operations</span></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -405,7 +529,22 @@
                                     </td>
 
                                     <td class="fm-col-size fm-nowrap">
-                                        {{ $entry['is_directory'] ? '—' : \App\Services\Files\FileManager::humanSize($entry['size']) }}
+                                        @if ($entry['is_directory'])
+                                            @if (array_key_exists($entry['path'], $calculatedSizes))
+                                                <span class="fm-size-value">{{ \App\Services\Files\FileManager::humanSize($calculatedSizes[$entry['path']]) }}</span>
+                                            @else
+                                                <button type="button"
+                                                        wire:click="calculateSize({{ $loop->index }})"
+                                                        wire:loading.attr="disabled"
+                                                        wire:target="calculateSize"
+                                                        class="fm-calc-btn"
+                                                        title="Click to calculate folder size">
+                                                    Calculate
+                                                </button>
+                                            @endif
+                                        @else
+                                            {{ \App\Services\Files\FileManager::humanSize($entry['size']) }}
+                                        @endif
                                     </td>
 
                                     <td class="fm-col-perms fm-nowrap">
@@ -427,108 +566,157 @@
                                                 </button>
                                             </div>
                                         @else
-                                            <div class="fm-row-actions">
-                                                @if ($entry['is_directory'])
-                                                    <button type="button"
-                                                            wire:click="openEntry({{ $loop->index }})"
-                                                            class="fm-row-btn"
-                                                            title="Open folder"
-                                                            aria-label="Open {{ $entry['name'] }}">
-                                                        <x-filament::icon icon="heroicon-o-folder-open" class="fm-row-icon" />
-                                                    </button>
-                                                @elseif ($entry['editable'] && ! $entry['protected'])
-                                                    <button type="button"
-                                                            wire:click="openEntry({{ $loop->index }})"
-                                                            class="fm-row-btn"
-                                                            title="Edit file"
-                                                            aria-label="Edit {{ $entry['name'] }}">
-                                                        <x-filament::icon icon="heroicon-o-pencil-square" class="fm-row-icon" />
-                                                    </button>
-                                                @endif
-
-                                                @if (! $entry['is_directory'])
-                                                    <button type="button"
-                                                            wire:click="downloadEntry({{ $loop->index }})"
-                                                            class="fm-row-btn"
-                                                            title="Download"
-                                                            aria-label="Download {{ $entry['name'] }}">
-                                                        <x-filament::icon icon="heroicon-o-arrow-down-tray" class="fm-row-icon" />
-                                                    </button>
-                                                @endif
-
+                                            <div class="fm-row-menu-wrap"
+                                                 x-data="{
+                                                     open: false,
+                                                     top: 0,
+                                                     left: 0,
+                                                     toggle(button) {
+                                                         if (this.open) {
+                                                             this.open = false;
+                                                             return;
+                                                         }
+                                                         const rect = button.getBoundingClientRect();
+                                                         const width = 208;
+                                                         const height = 336;
+                                                         this.left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+                                                         this.top = rect.bottom + 6 + height > window.innerHeight
+                                                             ? Math.max(8, rect.top - height - 6)
+                                                             : rect.bottom + 6;
+                                                         this.open = true;
+                                                     }
+                                                 }"
+                                                 x-on:keydown.escape.window="open = false"
+                                                 x-on:scroll.window="open = false"
+                                                 x-on:resize.window="open = false">
                                                 <button type="button"
-                                                        wire:click="openTerminalEntry({{ $loop->index }})"
-                                                        class="fm-row-btn"
-                                                        title="Open terminal here"
-                                                        aria-label="Open terminal in the folder of {{ $entry['name'] }}">
-                                                    <x-filament::icon icon="heroicon-o-command-line" class="fm-row-icon" />
+                                                        class="fm-operate-btn"
+                                                        x-on:click="toggle($el)"
+                                                        x-bind:aria-expanded="open"
+                                                        aria-haspopup="menu"
+                                                        title="Operations for {{ $entry['name'] }}"
+                                                        aria-label="Operations for {{ $entry['name'] }}">
+                                                    <x-filament::icon icon="heroicon-o-ellipsis-horizontal" class="fm-operate-icon" />
+                                                    <span class="fm-operate-label">Operate</span>
                                                 </button>
 
-                                                @if (! $entry['protected'])
-                                                    <button type="button"
-                                                            wire:click="beginEntryTransfer({{ $loop->index }}, 'copy')"
-                                                            class="fm-row-btn"
-                                                            title="Copy to…"
-                                                            aria-label="Copy {{ $entry['name'] }}">
-                                                        <x-filament::icon icon="heroicon-o-document-duplicate" class="fm-row-icon" />
-                                                    </button>
-
-                                                    <button type="button"
-                                                            wire:click="beginEntryTransfer({{ $loop->index }}, 'move')"
-                                                            class="fm-row-btn"
-                                                            title="Move to…"
-                                                            aria-label="Move {{ $entry['name'] }}">
-                                                        <x-filament::icon icon="heroicon-o-arrows-right-left" class="fm-row-icon" />
-                                                    </button>
-
-                                                    @if ($zipEnabled)
+                                                <div class="fm-menu fm-menu--row"
+                                                     x-show="open"
+                                                     x-cloak
+                                                     x-on:click.outside="open = false"
+                                                     x-bind:style="'top: ' + top + 'px; left: ' + left + 'px;'"
+                                                     role="menu"
+                                                     aria-label="Operations for {{ $entry['name'] }}">
+                                                    @if ($entry['is_directory'] || ($entry['editable'] && ! $entry['protected']))
                                                         <button type="button"
-                                                                wire:click="zipEntry({{ $loop->index }})"
-                                                                wire:loading.attr="disabled"
-                                                                class="fm-row-btn"
-                                                                title="Download as .zip"
-                                                                aria-label="Zip {{ $entry['name'] }}">
-                                                            <x-filament::icon icon="heroicon-o-archive-box" class="fm-row-icon" />
+                                                                class="fm-menu-item"
+                                                                role="menuitem"
+                                                                wire:click="openEntry({{ $loop->index }})"
+                                                                x-on:click="open = false">
+                                                            <x-filament::icon :icon="$entry['is_directory'] ? 'heroicon-o-folder-open' : 'heroicon-o-pencil-square'" class="fm-menu-item-icon" />
+                                                            {{ $entry['is_directory'] ? 'Open folder' : 'Edit file' }}
                                                         </button>
+                                                    @endif
 
-                                                        @if (! $entry['is_directory'] && str_ends_with(strtolower($entry['name']), '.zip'))
-                                                            <button type="button"
-                                                                    wire:click="extractEntry({{ $loop->index }})"
-                                                                    wire:confirm="Extract {{ $entry['name'] }} into this folder?"
-                                                                    wire:loading.attr="disabled"
-                                                                    class="fm-row-btn"
-                                                                    title="Extract here"
-                                                                    aria-label="Extract {{ $entry['name'] }}">
-                                                                <x-filament::icon icon="heroicon-o-archive-box-arrow-down" class="fm-row-icon" />
-                                                            </button>
-                                                        @endif
+                                                    @if (! $entry['is_directory'])
+                                                        <button type="button"
+                                                                class="fm-menu-item"
+                                                                role="menuitem"
+                                                                wire:click="downloadEntry({{ $loop->index }})"
+                                                                x-on:click="open = false">
+                                                            <x-filament::icon icon="heroicon-o-arrow-down-tray" class="fm-menu-item-icon" />
+                                                            Download
+                                                        </button>
                                                     @endif
 
                                                     <button type="button"
-                                                            wire:click="openPermissionEntry({{ $loop->index }})"
-                                                            class="fm-row-btn"
-                                                            title="Permissions & ownership"
-                                                            aria-label="Change permissions of {{ $entry['name'] }}">
-                                                        <x-filament::icon icon="heroicon-o-key" class="fm-row-icon" />
+                                                            class="fm-menu-item"
+                                                            role="menuitem"
+                                                            wire:click="openTerminalEntry({{ $loop->index }})"
+                                                            x-on:click="open = false">
+                                                        <x-filament::icon icon="heroicon-o-command-line" class="fm-menu-item-icon" />
+                                                        Terminal here
                                                     </button>
 
-                                                    <button type="button"
-                                                            wire:click="startRenameEntry({{ $loop->index }})"
-                                                            class="fm-row-btn"
-                                                            title="Rename"
-                                                            aria-label="Rename {{ $entry['name'] }}">
-                                                        <x-filament::icon icon="heroicon-o-pencil" class="fm-row-icon" />
-                                                    </button>
+                                                    @if (! $entry['protected'])
+                                                        <div class="fm-menu-sep" role="separator"></div>
 
-                                                    <button type="button"
-                                                            wire:click="deleteEntry({{ $loop->index }})"
-                                                            wire:confirm="Move {{ $entry['name'] }} to the trash? You can restore it later."
-                                                            class="fm-row-btn fm-row-btn--danger"
-                                                            title="Move to trash"
-                                                            aria-label="Delete {{ $entry['name'] }}">
-                                                        <x-filament::icon icon="heroicon-o-trash" class="fm-row-icon" />
-                                                    </button>
-                                                @endif
+                                                        <button type="button"
+                                                                class="fm-menu-item"
+                                                                role="menuitem"
+                                                                wire:click="beginEntryTransfer({{ $loop->index }}, 'copy')"
+                                                                x-on:click="open = false">
+                                                            <x-filament::icon icon="heroicon-o-document-duplicate" class="fm-menu-item-icon" />
+                                                            Copy to…
+                                                        </button>
+
+                                                        <button type="button"
+                                                                class="fm-menu-item"
+                                                                role="menuitem"
+                                                                wire:click="beginEntryTransfer({{ $loop->index }}, 'move')"
+                                                                x-on:click="open = false">
+                                                            <x-filament::icon icon="heroicon-o-arrows-right-left" class="fm-menu-item-icon" />
+                                                            Move to…
+                                                        </button>
+
+                                                        @if ($zipEnabled)
+                                                            <button type="button"
+                                                                    class="fm-menu-item"
+                                                                    role="menuitem"
+                                                                    wire:click="zipEntry({{ $loop->index }})"
+                                                                    wire:loading.attr="disabled"
+                                                                    x-on:click="open = false">
+                                                                <x-filament::icon icon="heroicon-o-archive-box" class="fm-menu-item-icon" />
+                                                                Download as .zip
+                                                            </button>
+
+                                                            @if (! $entry['is_directory'] && str_ends_with(strtolower($entry['name']), '.zip'))
+                                                                <button type="button"
+                                                                        class="fm-menu-item"
+                                                                        role="menuitem"
+                                                                        wire:click="extractEntry({{ $loop->index }})"
+                                                                        wire:confirm="Extract {{ $entry['name'] }} into this folder?"
+                                                                        wire:loading.attr="disabled"
+                                                                        x-on:click="open = false">
+                                                                    <x-filament::icon icon="heroicon-o-archive-box-arrow-down" class="fm-menu-item-icon" />
+                                                                    Extract here
+                                                                </button>
+                                                            @endif
+                                                        @endif
+
+                                                        <div class="fm-menu-sep" role="separator"></div>
+
+                                                        <button type="button"
+                                                                class="fm-menu-item"
+                                                                role="menuitem"
+                                                                wire:click="openPermissionEntry({{ $loop->index }})"
+                                                                x-on:click="open = false">
+                                                            <x-filament::icon icon="heroicon-o-key" class="fm-menu-item-icon" />
+                                                            Permissions &amp; ownership
+                                                        </button>
+
+                                                        <button type="button"
+                                                                class="fm-menu-item"
+                                                                role="menuitem"
+                                                                wire:click="startRenameEntry({{ $loop->index }})"
+                                                                x-on:click="open = false">
+                                                            <x-filament::icon icon="heroicon-o-pencil" class="fm-menu-item-icon" />
+                                                            Rename
+                                                        </button>
+
+                                                        <div class="fm-menu-sep" role="separator"></div>
+
+                                                        <button type="button"
+                                                                class="fm-menu-item fm-menu-item--danger"
+                                                                role="menuitem"
+                                                                wire:click="deleteEntry({{ $loop->index }})"
+                                                                wire:confirm="Move {{ $entry['name'] }} to the trash? You can restore it later."
+                                                                x-on:click="open = false">
+                                                            <x-filament::icon icon="heroicon-o-trash" class="fm-menu-item-icon" />
+                                                            Move to trash
+                                                        </button>
+                                                    @endif
+                                                </div>
                                             </div>
                                         @endif
                                     </td>
@@ -553,9 +741,12 @@
                 {{-- Status bar ----------------------------------------------- --}}
                 <div class="fm-statusbar">
                     <div class="fm-statusbar-info">
-                        <span>{{ count($entries) }} {{ \Illuminate\Support\Str::plural('item', count($entries)) }}</span>
+                        <span>
+                            Total {{ $directoryCount }} {{ \Illuminate\Support\Str::plural('directory', $directoryCount) }},
+                            {{ $fileCount }} {{ \Illuminate\Support\Str::plural('file', $fileCount) }}
+                        </span>
                         <span class="fm-statusbar-dot" aria-hidden="true">·</span>
-                        <span>{{ $this->directorySize() }} in files</span>
+                        <span>File size: {{ $this->directorySize() }}</span>
                         @if ($selectedCount > 0)
                             <span class="fm-statusbar-dot" aria-hidden="true">·</span>
                             <span class="fm-statusbar-selected">{{ $selectedCount }} selected</span>

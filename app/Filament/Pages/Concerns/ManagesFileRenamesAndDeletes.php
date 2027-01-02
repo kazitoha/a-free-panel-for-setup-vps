@@ -58,6 +58,8 @@ trait ManagesFileRenamesAndDeletes
             $this->editorPath = $newPath;
         }
 
+        $this->handleRenamedPath($this->renamingPath, $newPath);
+
         $this->audit('file.rename', 'Renamed '.$this->renamingPath.' to '.$newPath, [
             'root' => $this->root,
             'from' => $this->renamingPath,
@@ -90,6 +92,8 @@ trait ManagesFileRenamesAndDeletes
         if ($this->renamingPath === $path || str_starts_with($this->renamingPath, $path.'/')) {
             $this->cancelRename();
         }
+
+        $this->forgetTabsUnder($path);
 
         $this->audit('file.delete', 'Moved '.$path.' to the trash', [
             'root' => $this->root,
@@ -127,10 +131,13 @@ trait ManagesFileRenamesAndDeletes
         $errors = [];
         $paths = $this->selected;
 
+        $removedPaths = [];
+
         foreach ($this->selected as $path) {
             try {
                 $files->trash($this->root, $path);
                 $done++;
+                $removedPaths[] = $path;
             } catch (Throwable $exception) {
                 $errors[] = basename($path).': '.$exception->getMessage();
             }
@@ -145,6 +152,10 @@ trait ManagesFileRenamesAndDeletes
 
         if ($this->editorPath !== '' && in_array($this->editorPath, $this->selected, true)) {
             $this->closeEditor();
+        }
+
+        foreach ($removedPaths as $path) {
+            $this->forgetTabsUnder($path);
         }
 
         $this->refreshEntries($files);

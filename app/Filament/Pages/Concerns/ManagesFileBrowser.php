@@ -21,6 +21,24 @@ trait ManagesFileBrowser
 
     public bool $showHidden = false;
 
+    public string $sortBy = 'name';
+
+    public string $sortDirection = 'asc';
+
+    /**
+     * Relative paths open as tabs; an empty string is the root directory.
+     *
+     * @var list<string>
+     */
+    public array $openTabs = [''];
+
+    /**
+     * Lazily calculated directory sizes, keyed by relative path.
+     *
+     * @var array<string, int>
+     */
+    public array $calculatedSizes = [];
+
     /**
      * @var list<array<string, mixed>>
      */
@@ -29,6 +47,8 @@ trait ManagesFileBrowser
     public function updatedRoot(FileManagerService $files): void
     {
         $this->path = '';
+        $this->openTabs = [''];
+        $this->calculatedSizes = [];
         $this->closeEditor();
         $this->closePanels();
         $this->resetSelection();
@@ -43,10 +63,119 @@ trait ManagesFileBrowser
     public function openDirectory(string $path, FileManagerService $files): void
     {
         $this->path = $path;
+
+        if (! in_array($path, $this->openTabs, true)) {
+            $this->openTabs[] = $path;
+        }
+
         $this->cancelRename();
         $this->closePanels();
         $this->resetSelection();
         $this->refreshEntries($files);
+    }
+
+    public function openTab(string $path, FileManagerService $files): void
+    {
+        $this->openDirectory($path, $files);
+    }
+
+    public function closeTab(int $index, FileManagerService $files): void
+    {
+        if (! isset($this->openTabs[$index])) {
+            return;
+        }
+
+        $closing = $this->openTabs[$index];
+        array_splice($this->openTabs, $index, 1);
+        $this->openTabs = array_values($this->openTabs);
+
+        if ($this->openTabs === []) {
+            $this->openTabs = [''];
+        }
+
+        if ($closing === $this->path) {
+            $next = $this->openTabs[min($index, count($this->openTabs) - 1)] ?? '';
+            $this->openDirectory($next, $files);
+        }
+    }
+
+    public function newTab(FileManagerService $files): void
+    {
+        if (! in_array('', $this->openTabs, true)) {
+            array_unshift($this->openTabs, '');
+        }
+
+        $this->openDirectory('', $files);
+    }
+
+    public function sort(string $column, FileManagerService $files): void
+    {
+        if (! in_array($column, ['name', 'size', 'owner', 'modified'], true)) {
+            return;
+        }
+
+        if ($this->sortBy === $column) {
+            $this->sortDirection = $this->sortDirection === 'asc' ? 'desc' : 'asc';
+        } else {
+            $this->sortBy = $column;
+            $this->sortDirection = 'asc';
+        }
+
+        $this->refreshEntries($files);
+    }
+
+    public function calculateSize(int $index, FileManagerService $files): void
+    {
+        $entry = $this->entries[$index] ?? null;
+
+        if ($entry === null || ! $entry['is_directory']) {
+            return;
+        }
+
+        try {
+            $this->calculatedSizes[$entry['path']] = $files->directorySize($this->root, $entry['path']);
+        } catch (Throwable $exception) {
+            $this->notifyError($exception);
+        }
+    }
+
+    /**
+     * Keeps open tabs pointing at the new location after a rename.
+     */
+    public function handleRenamedPath(string $from, string $to): void
+    {
+        $this->openTabs = array_values(array_map(function (string $tab) use ($from, $to): string {
+            if ($tab === $from) {
+                return $to;
+            }
+
+            if (str_starts_with($tab, $from.'/')) {
+                return $to.substr($tab, strlen($from));
+            }
+
+            return $tab;
+        }, $this->openTabs));
+    }
+
+    /**
+     * Drops open tabs that pointed inside a deleted path.
+     */
+    public function forgetTabsUnder(string $path): void
+    {
+        $this->openTabs = array_values(array_filter(
+            $this->openTabs,
+            fn (string $tab): bool => $tab === '' || ($tab !== $path && ! str_starts_with($tab, $path.'/')),
+        ));
+
+        if ($this->openTabs === []) {
+            $this->openTabs = [''];
+        }
+
+        foreach (array_keys($this->calculatedSizes) as $cachedPath) {
+            if ($cachedPath === $path || str_starts_with($cachedPath, $path.'/')) {
+                unset($this->calculatedSizes[$cachedPath]);
+            }
+        }
     }
 
     public function openEntry(int $index, FileManagerService $files): void
@@ -154,7 +283,7 @@ trait ManagesFileBrowser
         }
 
         try {
-            $this->entries = $files->entries($this->root, $this->path, $this->showHidden);
+            $this->entries = $this->sortEntries($files->entries($this->root, $this->path, $this->showHidden));
         } catch (Throwable $exception) {
             $this->entries = [];
             $this->notifyError($exception);
@@ -162,5 +291,35 @@ trait ManagesFileBrowser
 
         $visiblePaths = array_column($this->entries, 'path');
         $this->selected = array_values(array_intersect($this->selected, $visiblePaths));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $entries
+     * @return list<array<string, mixed>>
+     */
+    private function sortEntries(array $entries): array
+    {
+        $direction = $this->sortDirection === 'desc' ? -1 : 1;
+
+        usort($entries, function (array $a, array $b) use ($direction): int {
+            if ($a['is_directory'] !== $b['is_directory']) {
+                return $a['is_directory'] ? -1 : 1;
+            }
+
+            $result = match ($this->sortBy) {
+                'size' => ($a['size'] ?? 0) <=> ($b['size'] ?? 0),
+                'modified' => strcmp((string) $a['modified_at'], (string) $b['modified_at']),
+                'owner' => strcasecmp((string) $a['owner'], (string) $b['owner']),
+                default => strnatcasecmp((string) $a['name'], (string) $b['name']),
+            };
+
+            if ($result === 0) {
+                $result = strnatcasecmp((string) $a['name'], (string) $b['name']);
+            }
+
+            return $result * $direction;
+        });
+
+        return $entries;
     }
 }

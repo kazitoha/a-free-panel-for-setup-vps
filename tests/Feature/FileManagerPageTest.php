@@ -402,6 +402,110 @@ class FileManagerPageTest extends TestCase
         $this->assertSame('old', file_get_contents($this->root.'/archive/one.txt'));
     }
 
+    public function test_folder_tabs_track_navigation_and_can_be_closed(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        mkdir($this->root.'/docs/sub', 0755, true);
+
+        $component = Livewire::test(FileManager::class)
+            ->assertSet('openTabs', ['']);
+
+        $component->call('openDirectory', 'docs')
+            ->assertSet('path', 'docs')
+            ->assertSet('openTabs', ['', 'docs']);
+
+        $component->call('openDirectory', 'docs/sub')
+            ->assertSet('openTabs', ['', 'docs', 'docs/sub']);
+
+        $component->call('openTab', '')
+            ->assertSet('path', '')
+            ->assertSet('openTabs', ['', 'docs', 'docs/sub']);
+
+        $component->call('closeTab', 1)
+            ->assertSet('openTabs', ['', 'docs/sub']);
+
+        $component->call('openTab', 'docs/sub')
+            ->assertSet('path', 'docs/sub');
+
+        $component->call('closeTab', 1)
+            ->assertSet('openTabs', [''])
+            ->assertSet('path', '');
+
+        $component->call('openDirectory', 'docs')
+            ->call('newTab')
+            ->assertSet('path', '')
+            ->assertSet('openTabs', ['', 'docs']);
+    }
+
+    public function test_it_sorts_entries_by_column_and_toggles_direction(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        mkdir($this->root.'/z-folder');
+        file_put_contents($this->root.'/b.txt', 'bb');
+        file_put_contents($this->root.'/a.txt', 'a');
+        file_put_contents($this->root.'/c.txt', 'ccc');
+
+        $component = Livewire::test(FileManager::class);
+
+        $this->assertSame(['z-folder', 'a.txt', 'b.txt', 'c.txt'], array_column($component->get('entries'), 'name'));
+
+        $component->call('sort', 'size');
+        $this->assertSame(['z-folder', 'a.txt', 'b.txt', 'c.txt'], array_column($component->get('entries'), 'name'));
+
+        $component->call('sort', 'size')
+            ->assertSet('sortBy', 'size')
+            ->assertSet('sortDirection', 'desc');
+
+        $this->assertSame(['z-folder', 'c.txt', 'b.txt', 'a.txt'], array_column($component->get('entries'), 'name'));
+    }
+
+    public function test_it_calculates_a_folder_size_on_demand(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        mkdir($this->root.'/site/nested', 0755, true);
+        file_put_contents($this->root.'/site/index.php', str_repeat('a', 100));
+        file_put_contents($this->root.'/site/nested/readme.txt', str_repeat('b', 50));
+
+        $component = Livewire::test(FileManager::class);
+
+        $component->call('calculateSize', $this->indexOf($component, 'site'))
+            ->assertHasNoErrors()
+            ->assertSet('calculatedSizes', ['site' => 150])
+            ->assertSee('150 B');
+    }
+
+    public function test_renaming_and_deleting_folders_updates_open_tabs(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        mkdir($this->root.'/docs/sub', 0755, true);
+
+        $component = Livewire::test(FileManager::class)
+            ->call('openDirectory', 'docs')
+            ->call('openDirectory', 'docs/sub')
+            ->call('openTab', '');
+
+        $component
+            ->call('startRename', 'docs')
+            ->set('renameValue', 'manual')
+            ->call('renameItem')
+            ->assertHasNoErrors();
+
+        $this->assertSame(['', 'manual', 'manual/sub'], $component->get('openTabs'));
+
+        $component->call('deleteItem', 'manual')->assertHasNoErrors();
+
+        $this->assertSame([''], $component->get('openTabs'));
+        $this->assertDirectoryDoesNotExist($this->root.'/manual');
+    }
+
     private function indexOf($component, string $name): int
     {
         $index = collect($component->get('entries'))

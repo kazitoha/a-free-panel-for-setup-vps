@@ -2,8 +2,11 @@
 
 namespace App\Services\Files;
 
+use FilesystemIterator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use RuntimeException;
 use Throwable;
 use ZipArchive;
@@ -124,6 +127,36 @@ class FileManager
         });
 
         return $entries;
+    }
+
+    /**
+     * Recursively sums file sizes under a directory without following symlinks.
+     */
+    public function directorySize(string $root, string $relative): int
+    {
+        $directory = $this->resolve($root, $relative);
+
+        if (! is_dir($directory)) {
+            throw new RuntimeException('That path is not a directory.');
+        }
+
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::LEAVES_ONLY,
+            RecursiveIteratorIterator::CATCH_GET_CHILD,
+        );
+
+        $size = 0;
+
+        foreach ($iterator as $file) {
+            if ($file->isLink() || ! $file->isFile()) {
+                continue;
+            }
+
+            $size += (int) (@filesize($file->getPathname()) ?: 0);
+        }
+
+        return $size;
     }
 
     public function read(string $root, string $relative): string

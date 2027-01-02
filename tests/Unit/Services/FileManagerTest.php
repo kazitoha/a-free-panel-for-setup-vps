@@ -340,6 +340,31 @@ class FileManagerTest extends TestCase
         $this->assertSame('uploaded body', file_get_contents($this->root.'/uploads/notes.txt'));
     }
 
+    public function test_it_calculates_directory_size_recursively_without_following_symlinks(): void
+    {
+        mkdir($this->root.'/site/nested', 0755, true);
+        mkdir($this->root.'/other', 0755, true);
+        file_put_contents($this->root.'/site/index.php', str_repeat('a', 100));
+        file_put_contents($this->root.'/site/nested/readme.txt', str_repeat('b', 50));
+        file_put_contents($this->root.'/other/extra.bin', str_repeat('c', 500));
+
+        if (! @symlink($this->root.'/other', $this->root.'/site/linked')) {
+            $this->markTestSkipped('Symlinks are not available.');
+        }
+
+        $this->assertSame(150, $this->files->directorySize($this->root, 'site'));
+    }
+
+    public function test_it_rejects_directory_size_for_a_file(): void
+    {
+        file_put_contents($this->root.'/note.txt', 'hi');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('not a directory');
+
+        $this->files->directorySize($this->root, 'note.txt');
+    }
+
     public function test_it_refuses_to_upload_duplicates_or_protected_names(): void
     {
         file_put_contents($this->root.'/taken.txt', 'x');
