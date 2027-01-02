@@ -1936,6 +1936,39 @@ PHPEOF
     ok "phpMyAdmin files ready (single sign-on is configured below)"
 }
 
+free_powerdns_port_53() {
+    local udp_busy tcp_busy
+    udp_busy="$(ss -H -lun '( sport = :53 )' 2>/dev/null || true)"
+    tcp_busy="$(ss -H -ltn '( sport = :53 )' 2>/dev/null || true)"
+
+    if [[ -z "$udp_busy" && -z "$tcp_busy" ]]; then
+        return 0
+    fi
+
+    if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+        info "Freeing port 53 from systemd-resolved"
+        mkdir -p /etc/systemd/resolved.conf.d
+        cat > /etc/systemd/resolved.conf.d/panel-pdns.conf <<'RESOLVEDEOF'
+[Resolve]
+DNSStubListener=no
+RESOLVEDEOF
+        systemctl restart systemd-resolved >/dev/null 2>&1 || true
+        if [[ -L /etc/resolv.conf ]] && readlink -f /etc/resolv.conf 2>/dev/null | grep -q 'stub-resolv\.conf$'; then
+            ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf || true
+        fi
+        sleep 1
+        udp_busy="$(ss -H -lun '( sport = :53 )' 2>/dev/null || true)"
+        tcp_busy="$(ss -H -ltn '( sport = :53 )' 2>/dev/null || true)"
+    fi
+
+    if [[ -n "$udp_busy" || -n "$tcp_busy" ]]; then
+        warn "Port 53 is already used by another DNS service; PowerDNS cannot bind:"
+        [[ -n "$udp_busy" ]] && printf '%s\n' "$udp_busy" >&2
+        [[ -n "$tcp_busy" ]] && printf '%s\n' "$tcp_busy" >&2
+        return 1
+    fi
+}
+
 install_powerdns() {
     step "Installing PowerDNS"
 
@@ -2096,7 +2129,10 @@ SQL
         "Point your domain's NS (and glue) records at these nameservers." \
         || { warn "Could not save PowerDNS credentials."; return 1; }
 
+    free_powerdns_port_53 || return 1
+
     systemctl enable pdns >/dev/null 2>&1 || true
+    systemctl reset-failed pdns >/dev/null 2>&1 || true
     if systemctl restart pdns; then
         ok "PowerDNS restarted with API on 127.0.0.1:${api_port} (DNS on 0.0.0.0:53)"
         if [[ -n "$pdns_ns_saved" ]]; then
