@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Domains\Pages;
 
 use App\Filament\Resources\Domains\DomainResource;
+use App\Models\User;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
@@ -31,6 +32,12 @@ class EditDomain extends EditRecord
         ];
 
         unset($data['provision_document_root'], $data['provision_dns'], $data['provision_database']);
+
+        $user = auth()->user();
+
+        if ($user instanceof User && $user->isClient()) {
+            unset($data['client_id']);
+        }
 
         return DomainResource::normalizeData($data);
     }
