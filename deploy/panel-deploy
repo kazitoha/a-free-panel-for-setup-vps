@@ -46,7 +46,7 @@ echo "==> Privileged helpers"
 # so keep every one of them in sync with deploy/ on every deploy. Otherwise
 # helper fixes (panel-connect, panel-service, panel-update, ...) silently never
 # reach the server. Replace atomically so updating a running helper is safe.
-for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update panel-files panel-deploy; do
+for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update panel-files panel-node panel-sftp panel-deploy; do
   if [ -f "deploy/$helper" ]; then
     tmp="/usr/local/bin/.${helper}.new.$$"
     install -m 0755 -o root -g root "deploy/$helper" "$tmp"
@@ -54,7 +54,7 @@ for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-conne
     echo "    synced /usr/local/bin/$helper"
   fi
 done
-for sudoers_file in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers panel-update.sudoers panel-files.sudoers; do
+for sudoers_file in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers panel-update.sudoers panel-files.sudoers panel-node.sudoers panel-sftp.sudoers; do
   if [ -f "deploy/$sudoers_file" ] && visudo -cf "deploy/$sudoers_file" >/dev/null 2>&1; then
     install -m 0440 -o root -g root "deploy/$sudoers_file" "/etc/sudoers.d/${sudoers_file%.sudoers}"
   fi
@@ -90,6 +90,13 @@ if command -v pdns_server >/dev/null 2>&1 && [ -r /etc/powerdns/pdns.conf ]; the
     chown root:www-data "$pdns_tmp" && chmod 0640 "$pdns_tmp" && mv -f "$pdns_tmp" /etc/powerdns/panel-api.env
     echo "    synced /etc/powerdns/panel-api.env"
   fi
+fi
+
+# Per-domain Caddy access logs (used by domain traffic quotas).
+if id caddy >/dev/null 2>&1; then
+  install -d -o caddy -g www-data -m 0775 /var/log/caddy
+else
+  install -d -o www-data -g www-data -m 0775 /var/log/caddy
 fi
 
 echo "==> Terminal worker service"

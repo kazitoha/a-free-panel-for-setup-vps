@@ -96,6 +96,28 @@
             <section class="panel-card panel-card--padded panel-stack">
                 <div class="panel-row panel-row--between">
                     <div>
+                        <h3 class="panel-title">Preset records</h3>
+                        <p class="panel-subtle">Create the standard mail/DNS records in one click. Existing records are kept.</p>
+                    </div>
+                </div>
+                <div class="panel-form-grid">
+                    <label class="panel-field panel-field--wide">
+                        <span class="panel-label">Preset</span>
+                        <select wire:model="preset" class="panel-input">
+                            @foreach (\App\Services\Dns\DnsPresetManager::PRESETS as $key => $label)
+                                <option value="{{ $key }}">{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <div class="panel-actions">
+                        <button type="button" wire:click="applyPreset" wire:loading.attr="disabled" class="btn btn-primary">Apply preset</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="panel-card panel-card--padded panel-stack">
+                <div class="panel-row panel-row--between">
+                    <div>
                         <h3 class="panel-title">{{ $editRecord ? 'Edit record' : 'Add a record' }}</h3>
                         <p class="panel-subtle">Zone: <span class="panel-mono">{{ $zone }}</span> · records are served by PowerDNS on this server.</p>
                     </div>
@@ -179,6 +201,31 @@
                         </div>
                     </form>
                 @endif
+            </section>
+
+            <section class="panel-card panel-card--padded panel-stack">
+                <div class="panel-row panel-row--between">
+                    <div>
+                        <h3 class="panel-title">Import / export zone</h3>
+                        <p class="panel-subtle">One record per line: <code>name TYPE ttl content</code>. MX content can include its priority.</p>
+                    </div>
+                    <div class="panel-actions">
+                        <button type="button" wire:click="loadExport" class="btn btn-secondary btn--small">Export records</button>
+                    </div>
+                </div>
+                @if ($exportText !== '')
+                    <textarea readonly rows="6" class="panel-input panel-mono">{{ $exportText }}</textarea>
+                @endif
+                <form wire:submit="importZone" class="panel-stack--tight">
+                    <label class="panel-field panel-field--wide">
+                        <span class="panel-label">Import records</span>
+                        <textarea wire:model="importText" rows="4" class="panel-input panel-mono" placeholder="www A 3600 203.0.113.10"></textarea>
+                        @error('importText') <span class="panel-text-danger">{{ $message }}</span> @enderror
+                    </label>
+                    <div class="panel-actions">
+                        <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Import records</button>
+                    </div>
+                </form>
             </section>
 
             <section class="panel-card panel-card--clip">

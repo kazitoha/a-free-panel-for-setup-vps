@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Domains\Tables;
 
 use App\Filament\Resources\Domains\DomainResource;
 use App\Models\Domain;
+use App\Services\Domains\DomainMetrics;
 use App\Services\Operations\ServiceActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -124,6 +125,19 @@ class DomainsTable
                     ->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
 
+                TextColumn::make('usage')
+                    ->label('Disk / traffic')
+                    ->state(function (Domain $record): string {
+                        $metrics = app(DomainMetrics::class);
+                        $disk = $metrics->humanBytes($record->disk_used_bytes);
+                        $traffic = $metrics->humanBytes($record->traffic_used_bytes);
+
+                        return 'Disk '.$disk.($record->disk_quota_mb ? ' / '.$record->disk_quota_mb.' MB' : '')
+                            .' · Traffic '.$traffic.($record->traffic_quota_mb ? ' / '.$record->traffic_quota_mb.' MB' : '');
+                    })
+                    ->color(fn (Domain $record): string => app(DomainMetrics::class)->isOverQuota($record) ? 'danger' : 'gray')
+                    ->toggleable(),
+
                 TextColumn::make('updated_at')
                     ->label('Updated')
                     ->since()
@@ -131,6 +145,28 @@ class DomainsTable
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->recordActions([
+                Action::make('ssl')
+                    ->label('SSL')
+                    ->icon(Heroicon::OutlinedLockClosed)
+                    ->color('gray')
+                    ->authorize('update')
+                    ->modalHeading(fn (Domain $record): string => 'SSL certificate · '.$record->domain)
+                    ->modalWidth('3xl')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close')
+                    ->modalContent(fn (Domain $record): View => view('filament.domain-ssl-modal', ['domain' => $record])),
+
+                Action::make('backups')
+                    ->label('Site backups')
+                    ->icon(Heroicon::OutlinedArchiveBox)
+                    ->color('gray')
+                    ->authorize('update')
+                    ->modalHeading(fn (Domain $record): string => 'Site backups · '.$record->domain)
+                    ->modalWidth('5xl')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close')
+                    ->modalContent(fn (Domain $record): View => view('filament.domain-backup-modal', ['domain' => $record])),
+
                 Action::make('dns')
                     ->label('DNS')
                     ->icon(Heroicon::OutlinedGlobeAlt)
@@ -294,6 +330,22 @@ class DomainsTable
                                     ->send();
                             }
                         }),
+
+                    Action::make('webhook')
+                        ->label('Deploy webhook')
+                        ->icon('heroicon-m-bolt')
+                        ->color('gray')
+                        ->authorize('update')
+                        ->modalHeading(fn (Domain $record): string => 'Deploy webhook · '.$record->domain)
+                        ->modalSubmitAction(false)
+                        ->modalCancelActionLabel('Close')
+                        ->modalContent(fn (Domain $record): View => view('filament.domain-webhook-modal', [
+                            'domain' => $record,
+                            'url' => route('api.deploy.webhook', [
+                                'domain' => $record->domain,
+                                'token' => $record->ensureWebhookToken(),
+                            ]),
+                        ])),
 
                     Action::make('sync')
                         ->label('Apply Caddy config')

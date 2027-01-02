@@ -406,6 +406,18 @@ return [
 
     'files_agent' => (string) env('PANEL_FILES_AGENT', '/usr/local/bin/panel-files'),
 
+    'sftp_agent' => (string) env('PANEL_SFTP_AGENT', '/usr/local/bin/panel-sftp'),
+
+    'sftp_use_sudo' => filter_var(env('PANEL_SFTP_USE_SUDO', true), FILTER_VALIDATE_BOOL),
+
+    'node_agent' => (string) env('PANEL_NODE_AGENT', '/usr/local/bin/panel-node'),
+
+    'domain_backup_path' => (string) env('PANEL_DOMAIN_BACKUP_PATH', storage_path('app/site-backups')),
+
+    'caddy_access_logs' => filter_var(env('PANEL_CADDY_ACCESS_LOGS', true), FILTER_VALIDATE_BOOL),
+
+    'caddy_log_dir' => (string) env('PANEL_CADDY_LOG_DIR', '/var/log/caddy'),
+
     /*
     |--------------------------------------------------------------------------
     | Offsite encrypted backups (S3 / R2 / B2 compatible)

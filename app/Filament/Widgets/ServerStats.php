@@ -9,6 +9,11 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class ServerStats extends StatsOverviewWidget
 {
+    public static function canView(): bool
+    {
+        return auth()->user()?->isAdmin() || auth()->user()?->isOperator();
+    }
+
     protected static ?int $sort = 1;
 
     protected ?string $heading = 'Server';

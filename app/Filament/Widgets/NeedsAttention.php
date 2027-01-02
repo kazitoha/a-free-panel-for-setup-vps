@@ -18,6 +18,11 @@ use Illuminate\Support\Str;
 
 class NeedsAttention extends Widget
 {
+    public static function canView(): bool
+    {
+        return auth()->user()?->isAdmin() || auth()->user()?->isOperator();
+    }
+
     protected static ?int $sort = 0;
 
     protected static ?bool $isLazyLoaded = false;

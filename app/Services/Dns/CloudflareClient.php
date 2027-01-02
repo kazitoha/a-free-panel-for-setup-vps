@@ -174,6 +174,132 @@ class CloudflareClient implements DnsProviderClient
     }
 
     /**
+     * Create or update one DNS record in the domain's Cloudflare zone.
+     *
+     * @return 'created'|'updated'|'unchanged'
+     */
+    public function ensureRecord(
+        Domain $domain,
+        string $name,
+        string $type,
+        string $content,
+        int $ttl = 1,
+        ?int $priority = null,
+        ?string $token = null,
+    ): string {
+        $token = $token ?? $domain->cloudflare_api_token;
+        $type = strtoupper(trim($type));
+
+        if (in_array($type, ['ALIAS', 'DNAME', 'DS', 'HINFO', 'LOC', 'NAPTR', 'RP', 'SPF', 'SSHFP', 'TLSA'], true)) {
+            throw new RuntimeException("Cloudflare DNS does not support the {$type} record type from the panel.");
+        }
+
+        $zone = $this->resolveZone($domain, $token);
+        $fqdn = $this->recordFqdn((string) $domain->domain, $name, $zone['name']);
+        $content = trim($content);
+
+        if ($type === 'TXT') {
+            if (strlen($content) >= 2 && str_starts_with($content, '"') && str_ends_with($content, '"')) {
+                $content = substr($content, 1, -1);
+            }
+        }
+
+        if ($type === 'MX') {
+            if (preg_match('/^(\d{1,5})\s+(\S+)$/', $content, $matches) === 1) {
+                $priority = (int) $matches[1];
+                $content = $matches[2];
+            }
+            $priority = $priority ?? 10;
+        }
+
+        $existing = $this->data(
+            $this->request($token)->get('/zones/'.rawurlencode($zone['id']).'/dns_records', [
+                'type' => $type,
+                'name' => $fqdn,
+                'per_page' => 100,
+            ]),
+            "Could not read existing Cloudflare {$type} records for {$fqdn}",
+        );
+
+        $record = null;
+
+        foreach ((array) $existing as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            if (strtolower(trim((string) ($row['name'] ?? ''), '.')) === strtolower($fqdn)
+                && strtoupper((string) ($row['type'] ?? '')) === $type) {
+                $record = $row;
+                break;
+            }
+        }
+
+        $payload = [
+            'type' => $type,
+            'name' => $fqdn,
+            'content' => $content,
+            'ttl' => $ttl,
+            'proxied' => false,
+        ];
+
+        if ($type === 'MX') {
+            $payload['priority'] = $priority;
+        }
+
+        $normalize = fn (string $value): string => strtolower(rtrim(trim($value), '.'));
+
+        if (is_array($record)) {
+            $sameContent = $normalize((string) ($record['content'] ?? '')) === $normalize($content);
+            $samePriority = $type !== 'MX' || (int) ($record['priority'] ?? 0) === (int) $priority;
+
+            if ($sameContent && $samePriority) {
+                return 'unchanged';
+            }
+
+            $id = trim((string) ($record['id'] ?? ''));
+
+            if ($id === '') {
+                throw new RuntimeException("The existing Cloudflare {$type} record for {$fqdn} has no id.");
+            }
+
+            $this->data(
+                $this->request($token)->patch('/zones/'.rawurlencode($zone['id']).'/dns_records/'.rawurlencode($id), $payload),
+                "Could not update the Cloudflare {$type} record for {$fqdn}",
+            );
+
+            return 'updated';
+        }
+
+        $this->data(
+            $this->request($token)->post('/zones/'.rawurlencode($zone['id']).'/dns_records', $payload),
+            "Could not create the Cloudflare {$type} record for {$fqdn}",
+        );
+
+        return 'created';
+    }
+
+    private function recordFqdn(string $domain, string $name, string $zoneName): string
+    {
+        $domain = strtolower(trim($domain, '.'));
+        $name = strtolower(trim($name));
+
+        if ($name === '' || $name === '@') {
+            return $domain;
+        }
+
+        if (str_ends_with($name, '.')) {
+            return trim($name, '.');
+        }
+
+        if ($name === $domain || str_ends_with($name, '.'.$domain)) {
+            return $name;
+        }
+
+        return $name.'.'.$domain;
+    }
+
+    /**
      * @return 'created'|'updated'|'unchanged'
      */
     private function upsertARecord(

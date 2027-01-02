@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Domains\Schemas;
 
 use App\Filament\Resources\Domains\DomainResource;
+use App\Models\Client;
 use App\Models\Domain;
 use App\Services\Operations\PackageUpdates;
 use Closure;
@@ -101,6 +102,16 @@ class DomainForm
                                 ]),
                         ]),
 
+                        Select::make('client_id')
+                            ->label('Client')
+                            ->options(fn (): array => Client::query()->orderBy('name')->pluck('name', 'id')->all())
+                            ->searchable()
+                            ->preload()
+                            ->nullable()
+                            ->visible(fn (): bool => auth()->user()?->isAdmin() ?? false)
+                            ->disabled(fn (): bool => ! (auth()->user()?->isAdmin() ?? false))
+                            ->helperText('Optional client account that owns this domain.'),
+
                         Toggle::make('is_active')
                             ->label('Active in Caddy config')
                             ->helperText('When off, the domain block is removed from the generated Caddy config on the next apply.')
@@ -168,8 +179,42 @@ class DomainForm
                             ->default(Domain::RELEASE_STRATEGY_IN_PLACE)
                             ->required()
                             ->helperText('Atomic symlink releases expect the app root to be a current symlink (for example /var/www/site/current).'),
+
+                        Toggle::make('auto_deploy_enabled')
+                            ->label('Auto-deploy from webhook')
+                            ->helperText('When on, a push to the webhook URL queues the deploy command. The secret URL is under More actions → Deploy webhook.')
+                            ->default(false),
+
+                        TextInput::make('deploy_branch')
+                            ->label('Deploy branch (optional)')
+                            ->maxLength(120)
+                            ->placeholder('main')
+                            ->helperText('Only trigger the webhook for pushes to this branch. Leave blank for any branch.'),
                     ])
                     ->columns(2),
+
+                Section::make('Limits')
+                    ->description('Optional per-domain limits. Usage is refreshed by the scheduler every ten minutes; exceeding a limit raises a warning incident.')
+                    ->schema([
+                        TextInput::make('disk_quota_mb')
+                            ->label('Disk quota (MB)')
+                            ->numeric()
+                            ->minValue(1)
+                            ->maxValue(1048576)
+                            ->placeholder('No limit')
+                            ->helperText('Total size of the application/document root. Leave blank for unlimited.'),
+
+                        TextInput::make('traffic_quota_mb')
+                            ->label('Monthly traffic quota (MB)')
+                            ->numeric()
+                            ->minValue(1)
+                            ->maxValue(10485760)
+                            ->placeholder('No limit')
+                            ->helperText('Estimated from the Caddy access log for this domain. Leave blank for unlimited.'),
+                    ])
+                    ->columns(2)
+                    ->collapsible()
+                    ->collapsed(),
 
                 Section::make('DNS setup')
                     ->description('Choose where this domain\'s DNS lives. Direct domains use the PowerDNS server on this VPS; Cloudflare domains are updated through the Cloudflare API.')

@@ -7,6 +7,11 @@ use Filament\Widgets\Widget;
 
 class SecurityHealthScore extends Widget
 {
+    public static function canView(): bool
+    {
+        return auth()->user()?->isAdmin() || auth()->user()?->isOperator();
+    }
+
     protected static ?int $sort = 2;
 
     protected static ?bool $isLazyLoaded = false;

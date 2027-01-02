@@ -10,6 +10,11 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class SiteResponseTrend extends StatsOverviewWidget
 {
+    public static function canView(): bool
+    {
+        return auth()->user()?->isAdmin() || auth()->user()?->isOperator();
+    }
+
     protected static ?int $sort = 2;
 
     protected ?string $heading = 'Site checks';

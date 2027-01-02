@@ -9,12 +9,12 @@ class ActivityLogPolicy
 {
     public function viewAny(User $user): bool
     {
-        return true;
+        return $user->isAdmin() || $user->isOperator();
     }
 
     public function view(User $user, ActivityLog $activityLog): bool
     {
-        return true;
+        return $user->isAdmin() || $user->isOperator();
     }
 
     public function create(User $user): bool

@@ -13,6 +13,11 @@ use Illuminate\Support\Facades\Artisan;
 
 class SitesOverview extends TableWidget
 {
+    public static function canView(): bool
+    {
+        return auth()->user()?->isAdmin() || auth()->user()?->isOperator();
+    }
+
     protected static ?int $sort = 3;
 
     protected int|string|array $columnSpan = 'full';

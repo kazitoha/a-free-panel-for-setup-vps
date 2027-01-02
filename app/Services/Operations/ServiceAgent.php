@@ -54,6 +54,14 @@ class ServiceAgent
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    public function flushMailQueue(): array
+    {
+        return $this->invoke(['mail-flush']);
+    }
+
+    /**
      * @param  list<string>  $arguments
      * @return array<string, mixed>
      */

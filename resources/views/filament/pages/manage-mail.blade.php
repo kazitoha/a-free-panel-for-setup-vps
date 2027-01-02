@@ -147,6 +147,39 @@
             </div>
 
             @if ($selected !== [])
+                @php $dnsChecks = $this->mailDnsChecks(); @endphp
+                @if ($dnsChecks !== [])
+                <section class="panel-card panel-card--clip">
+                    <div class="panel-card-header">
+                        <h3 class="panel-title">Mail DNS health · {{ $selected['name'] ?? $domain }}</h3>
+                    </div>
+                    <div class="panel-table-wrap">
+                        <table class="panel-table">
+                            <thead>
+                                <tr><th>Record</th><th>Status</th><th>Expected</th><th>Published</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($dnsChecks as $check)
+                                    <tr>
+                                        <td><strong>{{ $check['label'] }}</strong></td>
+                                        <td>
+                                            <span @class([
+                                                'panel-badge',
+                                                'panel-badge--ok' => $check['status'] === 'ok',
+                                                'panel-badge--warn' => in_array($check['status'], ['missing', 'mismatch', 'not_set'], true),
+                                                'panel-badge--gray' => $check['status'] === 'unknown',
+                                            ])>{{ $check['status'] }}</span>
+                                        </td>
+                                        <td class="panel-mono panel-truncate">{{ $check['expected'] }}</td>
+                                        <td class="panel-mono panel-truncate">{{ $check['actual'] ?? '—' }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+                @endif
+
                 <section class="panel-card panel-card--padded panel-stack--tight">
                     <div>
                         <h3 class="panel-title">DNS records for {{ $selected['name'] ?? $domain }}</h3>
@@ -205,7 +238,12 @@
                                     <td>
                                         <div class="panel-actions">
                                             <button type="button"
-                                                    wire:click="resetUserPassword('{{ $user['email'] ?? '' }}')"
+                                                    wire:click="startMailboxEdit('{{ $user['email'] ?? '' }}')"
+                                                    class="btn btn-secondary btn--small">
+                                                Edit
+                                            </button>
+                                            <button type="button"
+                                                    wire:click="resetUserPassword('{{ $user['email'] ?? '' }}')
                                                     wire:confirm="Reset the password for {{ $user['email'] ?? '' }}? A new random password will be shown once."
                                                     wire:loading.attr="disabled"
                                                     class="btn btn-secondary btn--small">
@@ -230,6 +268,55 @@
                     </table>
                 </div>
             </section>
+
+            @if ($editingMailbox)
+            <section class="panel-card panel-card--padded panel-stack">
+                <div class="panel-row panel-row--between">
+                    <div>
+                        <h3 class="panel-title">Edit mailbox · {{ $editingMailbox }}</h3>
+                        <p class="panel-subtle">Quota, spam filtering, forwarding and auto-reply are stored in Mailu.</p>
+                    </div>
+                    <button type="button" wire:click="cancelMailboxEdit" class="btn btn-secondary btn--small">Cancel</button>
+                </div>
+                <form wire:submit="saveMailboxEdit" class="panel-form-grid">
+                    <label class="panel-field">
+                        <span class="panel-label">Quota (MB, 0 = unlimited)</span>
+                        <input type="number" min="0" wire:model="mailboxForm.quota_mb" class="panel-input">
+                    </label>
+                    <label class="panel-checkbox">
+                        <input type="checkbox" wire:model="mailboxForm.enabled">
+                        Mailbox enabled
+                    </label>
+                    <label class="panel-checkbox">
+                        <input type="checkbox" wire:model="mailboxForm.spam_enabled">
+                        Spam filtering
+                    </label>
+                    <label class="panel-checkbox">
+                        <input type="checkbox" wire:model="mailboxForm.forward_enabled">
+                        Forward copies
+                    </label>
+                    <label class="panel-field panel-field--wide">
+                        <span class="panel-label">Forward to (comma separated)</span>
+                        <input type="text" wire:model="mailboxForm.forward_destination" class="panel-input" placeholder="owner@example.com">
+                    </label>
+                    <label class="panel-checkbox">
+                        <input type="checkbox" wire:model="mailboxForm.autoresponder_enabled">
+                        Auto-reply enabled
+                    </label>
+                    <label class="panel-field">
+                        <span class="panel-label">Auto-reply subject</span>
+                        <input type="text" wire:model="mailboxForm.autoresponder_subject" class="panel-input" placeholder="Out of office">
+                    </label>
+                    <label class="panel-field panel-field--wide">
+                        <span class="panel-label">Auto-reply message</span>
+                        <textarea wire:model="mailboxForm.autoresponder_body" rows="3" class="panel-input"></textarea>
+                    </label>
+                    <div class="panel-actions">
+                        <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Save mailbox</button>
+                    </div>
+                </form>
+            </section>
+            @endif
 
             <section class="panel-card panel-card--padded panel-stack">
                 <div>
@@ -305,7 +392,7 @@
                 <form wire:submit="createAlias" class="panel-form-grid">
                     <label class="panel-field">
                         <span class="panel-label">Alias (before @)</span>
-                        <input type="text" wire:model="newAlias.local" class="panel-input" placeholder="sales">
+                        <input type="text" wire:model="newAlias.local" class="panel-input" placeholder="sales (or @ for catch-all)">
                     </label>
                     <label class="panel-field panel-field--wide">
                         <span class="panel-label">Destinations</span>
@@ -326,6 +413,9 @@
                             · last refresh {{ \Illuminate\Support\Carbon::parse($queue['at'])->timezone(config('app.timezone'))->diffForHumans() }}
                         @endif
                     </p>
+                </div>
+                <div class="panel-actions">
+                    <button type="button" wire:click="flushQueue" wire:loading.attr="disabled" wire:confirm="Ask Postfix to retry every queued message now?" class="btn btn-secondary btn--small">Flush queue</button>
                 </div>
                 @if ($queue['available'] === null)
                     <p class="panel-subtle">No queue snapshot yet — wait for the next scheduler tick.</p>

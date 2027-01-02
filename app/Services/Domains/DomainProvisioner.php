@@ -201,6 +201,14 @@ class DomainProvisioner
      */
     public function createDatabase(Domain $domain): array
     {
+        if ($domain->client_id !== null) {
+            $client = $domain->client;
+
+            if ($client !== null && ! $client->canAddDatabase()) {
+                throw new RuntimeException("The client {$client->name} has reached its database limit.");
+            }
+        }
+
         if (! $this->databases->available()) {
             return [
                 'created' => false,

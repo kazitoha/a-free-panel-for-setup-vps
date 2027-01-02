@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# panel-sftp — restricted SFTP-only (chrooted) user manager for the VPS panel.
+#
+# Installed at /usr/local/bin/panel-sftp (root-owned) and invoked by www-data:
+#   sudo -n /usr/local/bin/panel-sftp ensure
+#   sudo -n /usr/local/bin/panel-sftp add <username> <home>        (password on stdin)
+#   sudo -n /usr/local/bin/panel-sftp password <username>          (password on stdin)
+#   sudo -n /usr/local/bin/panel-sftp disable <username>
+#   sudo -n /usr/local/bin/panel-sftp enable <username>
+#   sudo -n /usr/local/bin/panel-sftp delete <username>
+# Users are SFTP-only, chrooted to their home directory, with a writable
+# "files" directory inside. SSH config is validated with sshd -t before reload
+# and rolled back if OpenSSH rejects it.
+set -u
+
+GROUP="panel-sftp"
+SFTP_ROOT="/var/sftp"
+BLOCK_BEGIN="# BEGIN panel-sftp"
+BLOCK_END="# END panel-sftp"
+SSHD_CONFIG="${SSHD_CONFIG:-/etc/ssh/sshd_config}"
+
+json_escape() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' '
+}
+
+ok() {
+    printf '{"ok":true,"message":"%s","output":"%s"}\n' \
+        "$(json_escape "${1:-}")" "$(json_escape "${2:-}")"
+}
+
+fail() {
+    printf '{"ok":false,"error":"%s","output":"%s"}\n' \
+        "$(json_escape "$1")" "$(json_escape "${2:-}")"
+    exit "${3:-1}"
+}
+
+usage() {
+    fail "usage: panel-sftp ensure|add|password|disable|enable|delete ..." 2
+}
+
+valid_user() {
+    printf '%s' "$1" | grep -Eq '^[a-z][a-z0-9_-]{2,30}$'
+}
+
+write_sftp_block() {
+    tmp=$(mktemp) || fail "could not create a temporary sshd config"
+    awk -v begin="$BLOCK_BEGIN" -v end="$BLOCK_END" '
+        $0 == begin { skip = 1; next }
+        $0 == end { skip = 0; next }
+        ! skip { print }
+    ' "$SSHD_CONFIG" > "$tmp" || { rm -f "$tmp"; fail "could not read $SSHD_CONFIG"; }
+
+    cat >> "$tmp" <<EOF
+
+${BLOCK_BEGIN}
+Match Group ${GROUP}
+    ChrootDirectory %h
+    ForceCommand internal-sftp -d /files
+    AllowTcpForwarding no
+    AllowAgentForwarding no
+    X11Forwarding no
+    PasswordAuthentication yes
+${BLOCK_END}
+EOF
+
+    backup="${SSHD_CONFIG}.panel-sftp.bak"
+    cp -a "$SSHD_CONFIG" "$backup"
+    cat "$tmp" > "$SSHD_CONFIG"
+    rm -f "$tmp"
+
+    if ! sshd -t >/dev/null 2>&1; then
+        cat "$backup" > "$SSHD_CONFIG"
+        fail "sshd rejected the SFTP configuration; previous config restored"
+    fi
+    rm -f "$backup"
+
+    systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || service ssh reload >/dev/null 2>&1 || true
+}
+
+ensure_ready() {
+    getent group "$GROUP" >/dev/null 2>&1 || groupadd --system "$GROUP" || fail "could not create group $GROUP"
+    mkdir -p "$SFTP_ROOT"
+    chmod 0755 "$SFTP_ROOT"
+    chown root:root "$SFTP_ROOT"
+    write_sftp_block
+}
+
+[ -n "${1:-}" ] || usage
+action="${1:-}"
+
+case "$action" in
+    ensure)
+        ensure_ready
+        ok "SFTP configuration ready" ""
+        ;;
+
+    add)
+        username="${2:-}"
+        home="${3:-}"
+        valid_user "$username" || fail "invalid username"
+        [ -n "$home" ] || usage
+        case "$home" in
+            /var/sftp/*) ;;
+            *) fail "home must be under /var/sftp" ;;
+        esac
+        if id "$username" >/dev/null 2>&1; then
+            fail "system user $username already exists"
+        fi
+        IFS= read -r password || true
+        [ "${#password}" -ge 8 ] || fail "password must be at least 8 characters"
+        printf '%s' "$password" | grep -qv ':' || fail "password must not contain a colon"
+        ensure_ready
+        logger -t panel-sftp "add $username requested by ${SUDO_USER:-unknown}"
+
+        useradd -M -d "$home" -g "$GROUP" -s /usr/sbin/nologin "$username" >/dev/null 2>&1 || fail "useradd failed"
+        printf '%s:%s\n' "$username" "$password" | chpasswd >/dev/null 2>&1 || { userdel "$username" >/dev/null 2>&1; fail "chpasswd failed"; }
+        mkdir -p "$home/files" || fail "could not create home"
+        chown root:root "$home" && chmod 0755 "$home"
+        chown "$username:$GROUP" "$home/files" && chmod 0750 "$home/files"
+        ok "SFTP user $username created" "$home"
+        ;;
+
+    password)
+        username="${2:-}"
+        valid_user "$username" || fail "invalid username"
+        id "$username" >/dev/null 2>&1 || fail "user not found"
+        IFS= read -r password || true
+        [ "${#password}" -ge 8 ] || fail "password must be at least 8 characters"
+        printf '%s' "$password" | grep -qv ':' || fail "password must not contain a colon"
+        printf '%s:%s\n' "$username" "$password" | chpasswd >/dev/null 2>&1 || fail "chpasswd failed"
+        ok "Password updated for $username" ""
+        ;;
+
+    disable)
+        username="${2:-}"
+        valid_user "$username" || fail "invalid username"
+        id "$username" >/dev/null 2>&1 || fail "user not found"
+        usermod -L "$username" >/dev/null 2>&1 || fail "could not lock $username"
+        chage -E 0 "$username" >/dev/null 2>&1 || true
+        ok "SFTP user $username disabled" ""
+        ;;
+
+    enable)
+        username="${2:-}"
+        valid_user "$username" || fail "invalid username"
+        id "$username" >/dev/null 2>&1 || fail "user not found"
+        usermod -U "$username" >/dev/null 2>&1 || fail "could not unlock $username"
+        chage -E -1 "$username" >/dev/null 2>&1 || true
+        ok "SFTP user $username enabled" ""
+        ;;
+
+    delete)
+        username="${2:-}"
+        valid_user "$username" || fail "invalid username"
+        id "$username" >/dev/null 2>&1 || fail "user not found"
+        logger -t panel-sftp "delete $username requested by ${SUDO_USER:-unknown}"
+        userdel "$username" >/dev/null 2>&1 || fail "userdel failed"
+        rm -rf "${SFTP_ROOT:?}/$username"
+        ok "SFTP user $username deleted" ""
+        ;;
+
+    *)
+        usage
+        ;;
+esac

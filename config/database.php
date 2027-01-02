@@ -140,6 +140,20 @@ return [
             'sslmode' => env('DB_SSLMODE', 'prefer'),
         ],
 
+        'pgsql_admin' => [
+            'driver' => 'pgsql',
+            'host' => env('DB_PGSQL_ADMIN_HOST', '127.0.0.1'),
+            'port' => env('DB_PGSQL_ADMIN_PORT', '5432'),
+            'database' => env('DB_PGSQL_ADMIN_DATABASE', 'postgres'),
+            'username' => env('DB_PGSQL_ADMIN_USERNAME'),
+            'password' => env('DB_PGSQL_ADMIN_PASSWORD'),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('DB_PGSQL_SSLMODE', 'prefer'),
+        ],
+
         'sqlsrv' => [
             'driver' => 'sqlsrv',
             'url' => env('DB_URL'),

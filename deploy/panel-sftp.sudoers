@@ -1,0 +1,2 @@
+# The panel may manage chrooted SFTP-only users through panel-sftp.
+www-data ALL=(root) NOPASSWD: /usr/local/bin/panel-sftp ensure, /usr/local/bin/panel-sftp add *, /usr/local/bin/panel-sftp password *, /usr/local/bin/panel-sftp disable *, /usr/local/bin/panel-sftp enable *, /usr/local/bin/panel-sftp delete *

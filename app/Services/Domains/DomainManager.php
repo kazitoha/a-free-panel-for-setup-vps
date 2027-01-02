@@ -54,6 +54,13 @@ class DomainManager
             throw new RuntimeException("Invalid domain name: {$host}");
         }
 
+        $tlsLine = '';
+        $logLines = $this->logLines($domain);
+
+        if ($domain->usesCustomSsl()) {
+            $tlsLine = "    tls /etc/caddy/certs/{$host}.crt /etc/caddy/certs/{$host}.key\n";
+        }
+
         if ($domain->isProxy()) {
             $target = (string) $domain->proxy_target;
 
@@ -64,8 +71,8 @@ class DomainManager
             return <<<CADDY
 {$host} {
     encode zstd gzip
-    reverse_proxy {$target}
-}
+{$tlsLine}    reverse_proxy {$target}
+{$logLines}}
 CADDY;
         }
 
@@ -77,17 +84,50 @@ CADDY;
         $lines = [
             "{$host} {",
             '    encode zstd gzip',
-            "    root * {$root}",
         ];
+
+        if ($tlsLine !== '') {
+            $lines[] = rtrim($tlsLine);
+        }
+
+        $lines[] = "    root * {$root}";
 
         if ($domain->usesPhp()) {
             $lines[] = '    php_fastcgi '.$domain->fpmSocket();
         }
 
         $lines[] = '    file_server';
+
+        if ($logLines !== '') {
+            $lines[] = rtrim($logLines);
+        }
+
         $lines[] = '}';
 
         return implode("\n", $lines);
+    }
+
+    private function logLines(Domain $domain): string
+    {
+        if (! filter_var(config('panel.caddy_access_logs', true), FILTER_VALIDATE_BOOL)) {
+            return '';
+        }
+
+        $host = (string) $domain->domain;
+
+        if (preg_match('/^[a-z0-9.-]+$/', $host) !== 1) {
+            return '';
+        }
+
+        $directory = rtrim((string) config('panel.caddy_log_dir', '/var/log/caddy'), '/');
+
+        return "    log {\n"
+            ."        output file {$directory}/{$host}.log {\n"
+            ."            roll_size 10mb\n"
+            ."            roll_keep 5\n"
+            ."        }\n"
+            ."        format json\n"
+            ."    }\n";
     }
 
     /**

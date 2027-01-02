@@ -9,6 +9,7 @@ use App\Filament\Resources\Domains\Schemas\DomainForm;
 use App\Filament\Resources\Domains\Tables\DomainsTable;
 use App\Models\Domain;
 use App\Models\DomainDeploy;
+use App\Models\User;
 use App\Services\Domains\DomainDeployer;
 use App\Services\Domains\DomainManager;
 use App\Services\Domains\DomainProvisioner;
@@ -20,6 +21,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Throwable;
 use UnitEnum;
@@ -37,6 +39,18 @@ class DomainResource extends Resource
     protected static ?int $navigationSort = 2;
 
     protected static ?string $recordTitleAttribute = 'domain';
+
+    public static function getEloquentQuery(): Builder
+    {
+        $query = parent::getEloquentQuery();
+        $user = auth()->user();
+
+        if ($user instanceof User && $user->isClient()) {
+            $query->where('client_id', $user->client_id ?? 0);
+        }
+
+        return $query;
+    }
 
     public static function form(Schema $schema): Schema
     {
@@ -185,6 +199,15 @@ class DomainResource extends Resource
 
         $healthUrl = trim((string) ($data['health_check_url'] ?? ''));
         $data['health_check_url'] = $healthUrl === '' ? null : $healthUrl;
+
+        foreach (['disk_quota_mb', 'traffic_quota_mb'] as $limitField) {
+            $limit = $data[$limitField] ?? null;
+            $data[$limitField] = $limit === null || $limit === '' ? null : max(1, (int) $limit);
+        }
+
+        $data['auto_deploy_enabled'] = (bool) ($data['auto_deploy_enabled'] ?? false);
+        $deployBranch = trim((string) ($data['deploy_branch'] ?? ''));
+        $data['deploy_branch'] = $deployBranch === '' ? null : $deployBranch;
 
         $strategy = (string) ($data['release_strategy'] ?? Domain::RELEASE_STRATEGY_IN_PLACE);
         $data['release_strategy'] = array_key_exists($strategy, Domain::releaseStrategies())

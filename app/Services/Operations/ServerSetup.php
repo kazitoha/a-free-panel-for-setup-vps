@@ -41,6 +41,10 @@ class ServerSetup
             'label' => 'Mailu',
             'description' => 'Full mail server with webmail and admin UI. Requires a mail hostname whose DNS points at this server.',
         ],
+        'postgresql' => [
+            'label' => 'PostgreSQL',
+            'description' => 'PostgreSQL database server with an admin role for the PostgreSQL page.',
+        ],
     ];
 
     public function __construct(
@@ -73,6 +77,7 @@ class ServerSetup
             'mailu' => $this->mailuEnvFile() !== null,
             'docker' => is_executable('/usr/bin/docker') || is_executable('/usr/local/bin/docker'),
             'caddy' => is_executable('/usr/bin/caddy') || is_executable('/usr/local/bin/caddy'),
+            'postgresql' => is_executable('/usr/bin/psql') || is_file('/usr/lib/postgresql'),
             'php' => true,
             default => false,
         };

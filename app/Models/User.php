@@ -13,10 +13,11 @@ use Filament\Panel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'role', 'password'])]
+#[Fillable(['name', 'email', 'role', 'password', 'client_id'])]
 #[Hidden(['password', 'remember_token', 'app_authentication_secret', 'app_authentication_recovery_codes'])]
 class User extends Authenticatable implements FilamentUser, HasAppAuthentication, HasAppAuthenticationRecovery
 {
@@ -28,6 +29,8 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     public const ROLE_OPERATOR = 'operator';
 
     public const ROLE_OPERATOR_DESCRIPTION = 'Read-only monitoring access';
+
+    public const ROLE_CLIENT = 'client';
 
     /**
      * @return array<string, string>
@@ -69,6 +72,16 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     public function isOperator(): bool
     {
         return $this->role === self::ROLE_OPERATOR;
+    }
+
+    public function isClient(): bool
+    {
+        return $this->role === self::ROLE_CLIENT;
+    }
+
+    public function client(): BelongsTo
+    {
+        return $this->belongsTo(Client::class);
     }
 
     public function hasTwoFactorEnabled(): bool

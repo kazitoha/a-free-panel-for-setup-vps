@@ -5,7 +5,9 @@ namespace App\Models;
 use Database\Factories\DomainFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class Domain extends Model
 {
@@ -27,6 +29,10 @@ class Domain extends Model
     public const DNS_PROVIDER_LOCAL = 'local';
 
     public const DNS_PROVIDER_CLOUDFLARE = 'cloudflare';
+
+    public const SSL_MODE_AUTO = 'auto';
+
+    public const SSL_MODE_CUSTOM = 'custom';
 
     /**
      * @return array<string, string>
@@ -79,6 +85,16 @@ class Domain extends Model
         'cloudflare_proxied',
         'database_name',
         'database_user',
+        'client_id',
+        'ssl_mode',
+        'disk_quota_mb',
+        'traffic_quota_mb',
+        'disk_used_bytes',
+        'traffic_used_bytes',
+        'metrics_updated_at',
+        'deploy_webhook_token',
+        'auto_deploy_enabled',
+        'deploy_branch',
         'scheduler_enabled',
         'queue_worker_enabled',
         'runtime_state',
@@ -114,7 +130,40 @@ class Domain extends Model
             'deploy_exit_code' => 'integer',
             'deploy_duration_ms' => 'integer',
             'deploy_rollback_target_id' => 'integer',
+            'disk_quota_mb' => 'integer',
+            'traffic_quota_mb' => 'integer',
+            'disk_used_bytes' => 'integer',
+            'traffic_used_bytes' => 'integer',
+            'metrics_updated_at' => 'datetime',
+            'auto_deploy_enabled' => 'boolean',
         ];
+    }
+
+    public function backups(): HasMany
+    {
+        return $this->hasMany(DomainBackup::class);
+    }
+
+    public function client(): BelongsTo
+    {
+        return $this->belongsTo(Client::class);
+    }
+
+    public function usesCustomSsl(): bool
+    {
+        return $this->ssl_mode === self::SSL_MODE_CUSTOM;
+    }
+
+    public function ensureWebhookToken(): string
+    {
+        if (filled($this->deploy_webhook_token)) {
+            return (string) $this->deploy_webhook_token;
+        }
+
+        $token = Str::random(48);
+        $this->forceFill(['deploy_webhook_token' => $token])->saveQuietly();
+
+        return $token;
     }
 
     public function usesPhp(): bool

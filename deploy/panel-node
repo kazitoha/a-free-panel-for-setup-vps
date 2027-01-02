@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# panel-node — restricted systemd helper for Node.js sites started by the panel.
+#
+# Installed at /usr/local/bin/panel-node (root-owned) and invoked by www-data:
+#   sudo -n /usr/local/bin/panel-node ensure <slug> <app-root> <port>
+#   sudo -n /usr/local/bin/panel-node remove <slug>
+# The helper only writes a systemd unit that runs `node server.js` from an
+# existing directory under /var/www as www-data. Every call is logged to syslog.
+set -u
+
+json_escape() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' '
+}
+
+ok() {
+    printf '{"ok":true,"message":"%s","output":"%s"}\n' \
+        "$(json_escape "${1:-}")" "$(json_escape "${2:-}")"
+}
+
+fail() {
+    printf '{"ok":false,"error":"%s","output":"%s"}\n' \
+        "$(json_escape "$1")" "$(json_escape "${2:-}")"
+    exit "${3:-1}"
+}
+
+usage() {
+    fail "usage: panel-node ensure <slug> <app-root> <port> | remove <slug>" 2
+}
+
+[ -n "${1:-}" ] || usage
+
+case "${1:-}" in
+    ensure)
+        slug="${2:-}"
+        app_root="${3:-}"
+        port="${4:-}"
+        printf '%s' "$slug" | grep -Eq '^[a-z0-9][a-z0-9-]{0,40}$' || fail "invalid slug"
+        printf '%s' "$port" | grep -Eq '^[0-9]{4,5}$' || fail "invalid port"
+        [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || fail "port must be between 1024 and 65535"
+
+        real_root=$(readlink -f "$app_root" 2>/dev/null) || fail "app root does not exist"
+        [ -d "$real_root" ] || fail "app root is not a directory"
+        case "$real_root" in
+            /var/www/*) ;;
+            *) fail "app root must be under /var/www" ;;
+        esac
+        [ -f "$real_root/server.js" ] || fail "server.js is missing in $real_root"
+        [ -x /usr/bin/env ] || fail "env binary missing"
+
+        unit="/etc/systemd/system/panel-node-${slug}.service"
+        logger -t panel-node "ensure $slug $real_root:$port requested by ${SUDO_USER:-unknown}"
+
+        cat > "$unit" <<EOF
+[Unit]
+Description=VPS Panel Node app ${slug}
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=${real_root}
+Environment=PORT=${port}
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/env node server.js
+Restart=always
+RestartSec=3
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+        chmod 0644 "$unit"
+        systemctl daemon-reload || fail "systemctl daemon-reload failed"
+        systemctl enable "panel-node-${slug}.service" >/dev/null 2>&1 || true
+        output=$(systemctl restart "panel-node-${slug}.service" 2>&1) || fail "could not start the Node service" "$output" 5
+        ok "Node service panel-node-${slug} started" "$output"
+        ;;
+
+    remove)
+        slug="${2:-}"
+        printf '%s' "$slug" | grep -Eq '^[a-z0-9][a-z0-9-]{0,40}$' || fail "invalid slug"
+        unit="/etc/systemd/system/panel-node-${slug}.service"
+        logger -t panel-node "remove $slug requested by ${SUDO_USER:-unknown}"
+        systemctl disable --now "panel-node-${slug}.service" >/dev/null 2>&1 || true
+        rm -f "$unit"
+        systemctl daemon-reload || true
+        ok "Node service removed" ""
+        ;;
+
+    *)
+        usage
+        ;;
+esac

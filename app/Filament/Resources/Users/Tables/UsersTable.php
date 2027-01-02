@@ -28,7 +28,11 @@ class UsersTable
 
                 TextColumn::make('role')
                     ->badge()
-                    ->formatStateUsing(fn (string $state): string => $state === User::ROLE_ADMIN ? 'Administrator' : 'Operator')
+                    ->formatStateUsing(fn (string $state): string => match ($state) {
+                        User::ROLE_ADMIN => 'Administrator',
+                        User::ROLE_CLIENT => 'Client',
+                        default => 'Operator',
+                    })
                     ->color(fn (string $state): string => $state === User::ROLE_ADMIN ? 'warning' : 'gray'),
 
                 TextColumn::make('created_at')

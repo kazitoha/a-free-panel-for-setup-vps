@@ -112,7 +112,8 @@ class DomainManagementTest extends TestCase
         $this->assertSame('http://127.0.0.1:3000', $domain->proxy_target);
 
         $draft = (string) file_get_contents(CaddyConfigChange::query()->orderBy('id')->firstOrFail()->draft_path);
-        $this->assertStringContainsString("app.example.com {\n    encode zstd gzip\n    reverse_proxy http://127.0.0.1:3000\n}", $draft);
+        $this->assertStringContainsString("app.example.com {\n    encode zstd gzip\n    reverse_proxy http://127.0.0.1:3000\n", $draft);
+        $this->assertStringContainsString('output file /var/log/caddy/app.example.com.log', $draft);
         $this->assertStringNotContainsString('php_fastcgi', $draft);
     }
 

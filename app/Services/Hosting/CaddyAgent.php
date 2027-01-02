@@ -38,6 +38,30 @@ class CaddyAgent
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    public function reissueCertificate(string $domain): array
+    {
+        return $this->invoke(['reissue-cert', $domain]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function installCertificate(string $domain, string $certDraft, string $keyDraft): array
+    {
+        return $this->invoke(['install-cert', $domain, $certDraft, $keyDraft]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function removeCertificate(string $domain): array
+    {
+        return $this->invoke(['remove-cert', $domain]);
+    }
+
+    /**
      * @param  list<string>  $arguments
      * @return array<string, mixed>
      */

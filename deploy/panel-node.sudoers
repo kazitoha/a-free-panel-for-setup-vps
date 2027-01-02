@@ -1,0 +1,2 @@
+# The panel may start/stop managed Node.js services through panel-node.
+www-data ALL=(root) NOPASSWD: /usr/local/bin/panel-node ensure *, /usr/local/bin/panel-node remove *

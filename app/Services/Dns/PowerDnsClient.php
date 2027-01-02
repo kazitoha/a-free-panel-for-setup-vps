@@ -15,7 +15,7 @@ use RuntimeException;
  */
 class PowerDnsClient implements DnsProviderClient
 {
-    public const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA', 'PTR'];
+    public const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA', 'PTR', 'ALIAS', 'DNAME', 'DS', 'HINFO', 'LOC', 'NAPTR', 'RP', 'SPF', 'SSHFP', 'TLSA'];
 
     public function configured(): bool
     {
@@ -385,11 +385,18 @@ class PowerDnsClient implements DnsProviderClient
             'AAAA' => filter_var($content, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false
                 ? $content
                 : throw new RuntimeException("Invalid IPv6 address: {$content}"),
-            'CNAME', 'NS', 'PTR' => $this->canonicalHost($content, $zone),
+            'CNAME', 'NS', 'PTR', 'ALIAS', 'DNAME' => $this->canonicalHost($content, $zone),
             'MX' => $this->normalizeMx($zone, $content, $priority),
-            'TXT' => $this->normalizeTxt($content),
+            'TXT', 'SPF' => $this->normalizeTxt($content),
             'SRV' => $this->normalizeSrv($zone, $content),
             'CAA' => $this->normalizeCaa($content),
+            'DS' => $this->normalizeDs($content),
+            'HINFO' => $this->normalizeHinfo($content),
+            'LOC' => $this->normalizeLoc($content),
+            'NAPTR' => $this->normalizeNaptr($content),
+            'RP' => $this->normalizeRp($content),
+            'SSHFP' => $this->normalizeSshfp($content),
+            'TLSA' => $this->normalizeTlsa($content),
             default => throw new RuntimeException("Unsupported record type: {$type}"),
         };
     }
@@ -535,6 +542,71 @@ class PowerDnsClient implements DnsProviderClient
     {
         if (preg_match('/^(\d{1,3})\s+([a-z0-9]+)\s+"([^"]+)"$/i', $content) !== 1) {
             throw new RuntimeException('CAA content must look like 0 issue "letsencrypt.org".');
+        }
+
+        return $content;
+    }
+
+    private function normalizeDs(string $content): string
+    {
+        if (preg_match('/^\d{1,5}\s+\d{1,3}\s+\d{1,3}\s+[0-9a-fA-F]+$/', $content) !== 1) {
+            throw new RuntimeException('DS content must be "keytag algorithm digesttype digest", e.g. 12345 8 2 ABCDEF...');
+        }
+
+        return $content;
+    }
+
+    private function normalizeHinfo(string $content): string
+    {
+        if (preg_match('/^"[^"]+"\s+"[^"]+"$/', $content) !== 1) {
+            throw new RuntimeException('HINFO content must be two quoted strings, e.g. "x86_64" "Linux".');
+        }
+
+        return $content;
+    }
+
+    private function normalizeLoc(string $content): string
+    {
+        if (preg_match('/^\d{1,2}\s+\d{1,2}\s+\d{1,2}(\.\d+)?\s+[NS]\s+\d{1,3}\s+\d{1,2}\s+\d{1,2}(\.\d+)?\s+[EW]\s+-?\d{1,6}(\.\d+)?m(\s+.*)?$/', $content) !== 1) {
+            throw new RuntimeException('LOC content must look like 52 22 23.000 N 4 53 32.000 E -2.00m.');
+        }
+
+        return $content;
+    }
+
+    private function normalizeNaptr(string $content): string
+    {
+        if (preg_match('/^\d{1,5}\s+\d{1,5}\s+"[^"]*"\s+"[^"]*"\s+"[^"]*"\s+\S+$/', $content) !== 1) {
+            throw new RuntimeException('NAPTR content must be order preference "flags" "services" "regexp" replacement.');
+        }
+
+        return $content;
+    }
+
+    private function normalizeRp(string $content): string
+    {
+        $parts = preg_split('/\s+/', $content) ?: [];
+
+        if (count($parts) !== 2) {
+            throw new RuntimeException('RP content must be two hostnames (mailbox and TXT record).');
+        }
+
+        return $parts[0].' '.$parts[1];
+    }
+
+    private function normalizeSshfp(string $content): string
+    {
+        if (preg_match('/^[0-4]\s+[0-2]\s+[0-9a-fA-F]+$/', $content) !== 1) {
+            throw new RuntimeException('SSHFP content must be algorithm fingerprint-type fingerprint.');
+        }
+
+        return $content;
+    }
+
+    private function normalizeTlsa(string $content): string
+    {
+        if (preg_match('/^[0-3]\s+[0-2]\s+[0-2]\s+[0-9a-fA-F]+$/', $content) !== 1) {
+            throw new RuntimeException('TLSA content must be usage selector matching-type certificate-association-data.');
         }
 
         return $content;

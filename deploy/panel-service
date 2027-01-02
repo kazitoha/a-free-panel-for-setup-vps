@@ -94,6 +94,25 @@ case "$action" in
         ok "root crontab" "$output"
         ;;
 
+    mail-flush)
+        logger -t panel-service "mail queue flush requested by ${SUDO_USER:-unknown}"
+
+        command -v docker >/dev/null 2>&1 || fail "docker is not installed"
+
+        container=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -Ei 'postfix|smtp' | head -n 1)
+
+        [ -n "$container" ] || fail "no Mailu postfix/smtp container is running"
+
+        output=$(docker exec "$container" postqueue -f 2>&1)
+        status=$?
+
+        if [ "$status" -ne 0 ]; then
+            fail "postqueue -f failed in $container" "$output" 8
+        fi
+
+        ok "Mail queue flush requested in $container" "$output"
+        ;;
+
     mail-queue)
         logger -t panel-service "mail queue read requested by ${SUDO_USER:-unknown}"
 

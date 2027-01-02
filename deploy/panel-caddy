@@ -33,10 +33,93 @@ fail() {
 }
 
 usage() {
-    fail "usage: panel-caddy apply <draft-file> <target-file>" 2
+    fail "usage: panel-caddy apply <draft-file> <target-file> | reissue-cert <domain> | install-cert <domain> <cert-draft> <key-draft> | remove-cert <domain>" 2
 }
 
-[ "${1:-}" = "apply" ] || usage
+CERT_DIR="/etc/caddy/certs"
+CADDY_DATA_DIR="/var/lib/caddy/.local/share/caddy"
+
+[ -n "${1:-}" ] || usage
+
+case "${1:-}" in
+    reissue-cert)
+        domain="${2:-}"
+        [ -n "$domain" ] || usage
+        printf '%s' "$domain" | grep -Eq '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$' || fail "invalid domain name"
+        logger -t panel-caddy "reissue-cert requested for $domain by ${SUDO_USER:-unknown}"
+
+        # Remove cached ACME certificates for this host so Caddy obtains a fresh one on reload.
+        removed=0
+        for base in "$CADDY_DATA_DIR/certificates" /var/lib/caddy/.local/share/caddy/certificates; do
+            [ -d "$base" ] || continue
+            while IFS= read -r dir; do
+                [ -n "$dir" ] || continue
+                case "$dir" in
+                    */"$domain")
+                        rm -rf "$dir" && removed=$((removed + 1))
+                        ;;
+                esac
+            done < <(find "$base" -mindepth 2 -maxdepth 3 -type d -name "$domain" 2>/dev/null)
+        done
+
+        output=$(systemctl reload caddy 2>&1)
+        status=$?
+        [ "$status" -eq 0 ] || fail "caddy reload failed" "$output" 4
+        logger -t panel-caddy "REISSUE-CERT $domain (removed $removed cached certificate director(y|ies))"
+        ok "Requested a fresh certificate for $domain" "removed=$removed $output"
+        exit 0
+        ;;
+
+    remove-cert)
+        domain="${2:-}"
+        [ -n "$domain" ] || usage
+        printf '%s' "$domain" | grep -Eq '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$' || fail "invalid domain name"
+        rm -f "$CERT_DIR/$domain.crt" "$CERT_DIR/$domain.key"
+        logger -t panel-caddy "remove-cert $domain by ${SUDO_USER:-unknown}"
+        ok "Removed the custom certificate files for $domain" ""
+        exit 0
+        ;;
+
+    install-cert)
+        domain="${2:-}"
+        cert_draft="${3:-}"
+        key_draft="${4:-}"
+        [ -n "$domain" ] && [ -n "$cert_draft" ] && [ -n "$key_draft" ] || usage
+        printf '%s' "$domain" | grep -Eq '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$' || fail "invalid domain name"
+        [ -f "$cert_draft" ] && [ -r "$cert_draft" ] || fail "certificate draft is missing"
+        [ -f "$key_draft" ] && [ -r "$key_draft" ] || fail "key draft is missing"
+        command -v openssl >/dev/null 2>&1 || fail "openssl is not installed"
+
+        cert_size=$(stat -c %s "$cert_draft" 2>/dev/null || echo 0)
+        key_size=$(stat -c %s "$key_draft" 2>/dev/null || echo 0)
+        [ "$cert_size" -gt 0 ] && [ "$cert_size" -le 65536 ] || fail "certificate draft has an invalid size"
+        [ "$key_size" -gt 0 ] && [ "$key_size" -le 65536 ] || fail "key draft has an invalid size"
+
+        cert_pub=$(openssl x509 -in "$cert_draft" -pubkey -noout 2>/dev/null) || fail "certificate draft is not valid PEM"
+        key_pub=$(openssl pkey -in "$key_draft" -pubout 2>/dev/null) || fail "key draft is not valid PEM"
+        [ "$cert_pub" = "$key_pub" ] || fail "certificate and private key do not match"
+
+        group="www-data"
+        if getent group caddy >/dev/null 2>&1; then
+            group="caddy"
+        fi
+
+        logger -t panel-caddy "install-cert $domain requested by ${SUDO_USER:-unknown}"
+        mkdir -p "$CERT_DIR" || fail "could not create $CERT_DIR"
+        chmod 0755 "$CERT_DIR"
+        install -m 0644 -o root -g root "$cert_draft" "$CERT_DIR/$domain.crt" || fail "could not write certificate"
+        install -m 0640 -o root -g "$group" "$key_draft" "$CERT_DIR/$domain.key" || fail "could not write private key"
+        ok "Installed the custom certificate for $domain" ""
+        exit 0
+        ;;
+
+    apply)
+        ;;
+    *)
+        usage
+        ;;
+esac
+
 [ -n "${2:-}" ] && [ -n "${3:-}" ] || usage
 
 draft="$2"

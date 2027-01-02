@@ -4,8 +4,12 @@ namespace App\Filament\Pages;
 
 use App\Filament\Pages\Concerns\InteractsWithPanelTabs;
 use App\Models\ComponentInstall;
+use App\Models\Domain;
+use App\Services\Dns\DnsManager;
+use App\Services\Mail\MailDnsChecker;
 use App\Services\Mail\MailuClient;
 use App\Services\Operations\ServerSetup;
+use App\Services\Operations\ServiceAgent;
 use App\Services\Support\ActivityLogger;
 use BackedEnum;
 use Filament\Notifications\Notification;
@@ -53,6 +57,22 @@ class ManageMail extends Page
      * @var array{local: string, destinations: string}
      */
     public array $newAlias = ['local' => '', 'destinations' => ''];
+
+    public ?string $editingMailbox = null;
+
+    /**
+     * @var array<string, mixed>
+     */
+    public array $mailboxForm = [
+        'quota_mb' => 1024,
+        'enabled' => true,
+        'spam_enabled' => true,
+        'forward_enabled' => false,
+        'forward_destination' => '',
+        'autoresponder_enabled' => false,
+        'autoresponder_subject' => '',
+        'autoresponder_body' => '',
+    ];
 
     public ?string $error = null;
 
@@ -245,6 +265,36 @@ class ManageMail extends Page
         ];
     }
 
+    /**
+     * @return list<array{label: string, status: string, expected: string, actual: ?string}>
+     */
+    public function mailDnsChecks(): array
+    {
+        if ($this->domain === null) {
+            return [];
+        }
+
+        $selected = $this->selectedDomain();
+        $domain = Domain::query()->where('domain', $this->domain)->first();
+
+        if ($domain === null) {
+            return [];
+        }
+
+        try {
+            $records = app(DnsManager::class)->records($domain);
+        } catch (Throwable) {
+            $records = [];
+        }
+
+        return app(MailDnsChecker::class)->check([
+            'mx' => $selected['dns_mx'] ?? null,
+            'spf' => $selected['dns_spf'] ?? null,
+            'dkim' => $selected['dns_dkim'] ?? null,
+            'dmarc' => $selected['dns_dmarc'] ?? null,
+        ], $records);
+    }
+
     public function humanBytes(int|float|null $bytes): string
     {
         $bytes = (float) ($bytes ?? 0);
@@ -338,6 +388,114 @@ class ManageMail extends Page
         }
     }
 
+    public function startMailboxEdit(string $email): void
+    {
+        $this->editingMailbox = strtolower(trim($email));
+        $user = collect($this->users())->firstWhere('email', $email);
+
+        if (! is_array($user)) {
+            return;
+        }
+
+        $quota = (int) ($user['quota_bytes'] ?? 0);
+        $forward = (array) ($user['forward_destination'] ?? []);
+
+        $this->mailboxForm = [
+            'quota_mb' => $quota > 0 ? (int) round($quota / 1024 / 1024) : 0,
+            'enabled' => (bool) ($user['enabled'] ?? true),
+            'spam_enabled' => (bool) ($user['spam_enabled'] ?? true),
+            'forward_enabled' => (bool) ($user['forward_enabled'] ?? false),
+            'forward_destination' => implode(', ', array_map('strval', $forward)),
+            'autoresponder_enabled' => (bool) ($user['enable_autoresponder'] ?? false),
+            'autoresponder_subject' => (string) ($user['autoresponder_subject'] ?? ''),
+            'autoresponder_body' => (string) ($user['autoresponder_body'] ?? ''),
+        ];
+    }
+
+    public function cancelMailboxEdit(): void
+    {
+        $this->editingMailbox = null;
+        $this->resetValidation();
+    }
+
+    public function saveMailboxEdit(MailuClient $mailu): void
+    {
+        if ($this->editingMailbox === null) {
+            return;
+        }
+
+        $validated = $this->validate([
+            'mailboxForm.quota_mb' => ['required', 'integer', 'min:0', 'max:1048576'],
+            'mailboxForm.enabled' => ['required', 'boolean'],
+            'mailboxForm.spam_enabled' => ['required', 'boolean'],
+            'mailboxForm.forward_enabled' => ['required', 'boolean'],
+            'mailboxForm.forward_destination' => ['nullable', 'string', 'max:500'],
+            'mailboxForm.autoresponder_enabled' => ['required', 'boolean'],
+            'mailboxForm.autoresponder_subject' => ['nullable', 'string', 'max:200'],
+            'mailboxForm.autoresponder_body' => ['nullable', 'string', 'max:5000'],
+        ]);
+
+        $destinations = collect(preg_split('/[\s,;]+/', (string) ($validated['mailboxForm']['forward_destination'] ?? '')) ?: [])
+            ->map(fn (string $address): string => trim($address))
+            ->filter()
+            ->values()
+            ->all();
+
+        $payload = [
+            'quota_bytes' => (int) $validated['mailboxForm']['quota_mb'] * 1024 * 1024,
+            'enabled' => (bool) $validated['mailboxForm']['enabled'],
+            'spam_enabled' => (bool) $validated['mailboxForm']['spam_enabled'],
+            'forward_enabled' => (bool) $validated['mailboxForm']['forward_enabled'],
+            'forward_destination' => $destinations,
+            'enable_autoresponder' => (bool) $validated['mailboxForm']['autoresponder_enabled'],
+            'autoresponder_subject' => (string) ($validated['mailboxForm']['autoresponder_subject'] ?? ''),
+            'autoresponder_body' => (string) ($validated['mailboxForm']['autoresponder_body'] ?? ''),
+        ];
+
+        try {
+            $mailu->updateUser($this->editingMailbox, $payload);
+
+            app(ActivityLogger::class)->log('mail.user.update', "Updated mailbox {$this->editingMailbox}", [
+                'email' => $this->editingMailbox,
+                'enabled' => $payload['enabled'],
+                'spam_enabled' => $payload['spam_enabled'],
+                'forward' => $payload['forward_enabled'],
+                'autoresponder' => $payload['enable_autoresponder'],
+            ]);
+
+            Notification::make()->title("Mailbox {$this->editingMailbox} updated")->success()->send();
+            $this->editingMailbox = null;
+        } catch (Throwable $exception) {
+            $this->error = $exception->getMessage();
+            Notification::make()->title('Could not update the mailbox')->body($exception->getMessage())->danger()->send();
+        }
+    }
+
+    public function flushQueue(ServiceAgent $agent): void
+    {
+        try {
+            $agent->flushMailQueue();
+
+            if ($agent->available()) {
+                $result = $agent->mailQueue();
+
+                Cache::put('mail.queue', [
+                    'available' => true,
+                    'output' => trim((string) ($result['output'] ?? '')),
+                    'error' => null,
+                    'at' => now()->toIso8601String(),
+                ], now()->addMinutes(10));
+            }
+
+            app(ActivityLogger::class)->log('mail.queue.flush', 'Requested a mail queue flush');
+
+            Notification::make()->title('Mail queue flush requested')->success()->send();
+        } catch (Throwable $exception) {
+            $this->error = $exception->getMessage();
+            Notification::make()->title('Could not flush the mail queue')->body($exception->getMessage())->danger()->send();
+        }
+    }
+
     public function deleteUser(string $email, MailuClient $mailu): void
     {
         try {
@@ -356,8 +514,13 @@ class ManageMail extends Page
     {
         try {
             $domain = $this->requireDomain($mailu);
-            $local = $this->validateLocalPart((string) ($this->newAlias['local'] ?? ''));
-            $email = $local.'@'.$domain;
+            $local = trim((string) ($this->newAlias['local'] ?? ''));
+
+            if ($local !== '@') {
+                $local = $this->validateLocalPart($local);
+            }
+
+            $email = $local === '@' ? '@'.$domain : $local.'@'.$domain;
 
             $destinations = collect(preg_split('/[\s,;]+/', (string) ($this->newAlias['destinations'] ?? '')) ?: [])
                 ->map(fn (string $address): string => trim($address))

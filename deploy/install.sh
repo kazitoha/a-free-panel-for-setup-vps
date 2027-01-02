@@ -60,11 +60,13 @@ TMP_DIR=""
 WITH_MYSQL=0
 WITH_PHPMYADMIN=0
 WITH_FAIL2BAN=0
+WITH_POSTGRESQL=0
 WITH_POWERDNS=0
 WITH_MAILU=0
 OPT_MYSQL=""
 OPT_PHPMYADMIN=""
 OPT_FAIL2BAN=""
+OPT_POSTGRESQL=""
 OPT_POWERDNS=""
 OPT_MAILU=""
 PDNS_NAMESERVERS="${PANEL_PDNS_NAMESERVERS:-}"
@@ -139,6 +141,8 @@ Usage: bash install.sh [options]
                            Also set with PANEL_PDNS_NAMESERVERS; prompted on interactive installs
   --with-fail2ban          Install fail2ban with an sshd jail (default on fresh installs)
   --no-fail2ban            Do not install fail2ban
+  --with-postgresql        Install PostgreSQL and create the panel admin role
+  --no-postgresql          Do not install PostgreSQL
   --with-mailu             Install Mailu mail server with Docker (default on fresh installs with a domain)
   --no-mailu               Do not install Mailu / skip Mailu auto-connect
   --mail-hostname <host>   Mailu webmail/admin hostname (default mail.<base domain>)
@@ -442,6 +446,8 @@ while (( $# )); do
         --nameservers)     PDNS_NAMESERVERS="${2:-}"; shift 2 ;;
         --with-fail2ban)   OPT_FAIL2BAN=1; shift ;;
         --no-fail2ban)     OPT_FAIL2BAN=0; shift ;;
+        --with-postgresql) OPT_POSTGRESQL=1; shift ;;
+        --no-postgresql)   OPT_POSTGRESQL=0; shift ;;
         --with-mailu)      OPT_MAILU=1; shift ;;
         --no-mailu)        OPT_MAILU=0; shift ;;
         --mail-hostname)   MAIL_HOSTNAME="${2:-}"; shift 2 ;;
@@ -564,6 +570,7 @@ if (( UPGRADE )); then
     WITH_MYSQL="${OPT_MYSQL:-0}"
     WITH_PHPMYADMIN="${OPT_PHPMYADMIN:-0}"
     WITH_FAIL2BAN="${OPT_FAIL2BAN:-0}"
+    WITH_POSTGRESQL="${OPT_POSTGRESQL:-0}"
     WITH_POWERDNS="${OPT_POWERDNS:-0}"
     WITH_MAILU="${OPT_MAILU:-0}"
 
@@ -578,6 +585,9 @@ if (( UPGRADE )); then
     if [[ -z "$OPT_FAIL2BAN" ]] && systemctl is-active --quiet fail2ban 2>/dev/null; then
         WITH_FAIL2BAN=1
     fi
+    if [[ -z "$OPT_POSTGRESQL" ]] && { have psql || systemctl is-active --quiet postgresql 2>/dev/null; }; then
+        WITH_POSTGRESQL=1
+    fi
     if [[ -z "$OPT_POWERDNS" ]] && have pdns_server; then
         WITH_POWERDNS=1
     fi
@@ -588,6 +598,7 @@ else
     WITH_MYSQL="${OPT_MYSQL:-1}"
     WITH_PHPMYADMIN="${OPT_PHPMYADMIN:-1}"
     WITH_FAIL2BAN="${OPT_FAIL2BAN:-1}"
+    WITH_POSTGRESQL="${OPT_POSTGRESQL:-0}"
     WITH_POWERDNS="${OPT_POWERDNS:-1}"
     WITH_MAILU="${OPT_MAILU:-1}"
 fi
@@ -1709,7 +1720,7 @@ fi
 if (( ! COMPONENTS_ONLY )); then
 step "Installing privileged helpers"
 
-for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update panel-files panel-deploy; do
+for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update panel-files panel-node panel-sftp panel-deploy; do
     [[ -f "$APP_DIR/deploy/$helper" ]] || continue
     install -o root -g root -m 0755 "$APP_DIR/deploy/$helper" "/usr/local/bin/$helper"
     ok "Installed /usr/local/bin/$helper"
@@ -1740,7 +1751,7 @@ if [[ -f "$APP_DIR/deploy/panel-upgrade.allowlist" && ! -f /etc/panel-upgrade.al
     ok "Installed /etc/panel-upgrade.allowlist"
 fi
 
-for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers panel-update.sudoers panel-files.sudoers; do
+for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers panel-update.sudoers panel-files.sudoers panel-node.sudoers panel-sftp.sudoers; do
     [[ -f "$APP_DIR/deploy/$sudoers" ]] || continue
     if visudo -cf "$APP_DIR/deploy/$sudoers" >/dev/null 2>&1; then
         install -o root -g root -m 0440 "$APP_DIR/deploy/$sudoers" "/etc/sudoers.d/${sudoers%.sudoers}"
@@ -1749,6 +1760,13 @@ for sudoers in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-se
         warn "Invalid sudoers file skipped: $sudoers"
     fi
 done
+
+# Caddy access logs for domain traffic metrics.
+if id caddy >/dev/null 2>&1; then
+    install -d -o caddy -g www-data -m 0775 /var/log/caddy
+else
+    install -d -o www-data -g www-data -m 0775 /var/log/caddy
+fi
 
 # ------------------------------------------------------------ server sync ---
 step "Preparing Server Connect sync"
@@ -2170,6 +2188,59 @@ SQL
     fi
 }
 
+install_postgresql() {
+    step "Installing PostgreSQL"
+
+    apt_install postgresql postgresql-contrib || { warn "Could not install PostgreSQL."; return 1; }
+    systemctl enable --now postgresql >/dev/null 2>&1 || { warn "Could not start PostgreSQL."; return 1; }
+
+    local pg_password pg_ready
+    pg_password="$(openssl rand -hex 16 2>/dev/null || tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)"
+    for _ in 1 2 3 4 5; do
+        pg_ready="$(su - postgres -c "psql -tAc 'SELECT 1'" 2>/dev/null | tr -d '[:space:]')" && [[ "$pg_ready" == "1" ]] && break
+        sleep 1
+    done
+    if [[ "$pg_ready" != "1" ]]; then
+        warn "PostgreSQL did not become ready."
+        return 1
+    fi
+
+    if ! su - postgres -c "psql -tAc \"SELECT 1 FROM pg_roles WHERE rolname='panel_dba_pg'\"" 2>/dev/null | grep -q 1; then
+        su - postgres -c "psql -c \"CREATE ROLE panel_dba_pg LOGIN CREATEDB CREATEROLE PASSWORD '${pg_password}'\"" >/dev/null 2>&1 || {
+            warn "Could not create the PostgreSQL admin role."
+            return 1
+        }
+    else
+        su - postgres -c "psql -c \"ALTER ROLE panel_dba_pg LOGIN CREATEDB CREATEROLE PASSWORD '${pg_password}'\"" >/dev/null 2>&1 || true
+    fi
+
+    if [[ -f "$APP_DIR/.env" ]]; then
+        if ! grep -q '^DB_PGSQL_ADMIN_USERNAME=' "$APP_DIR/.env"; then
+            {
+                printf '\nDB_PGSQL_ADMIN_HOST=127.0.0.1\n'
+                printf 'DB_PGSQL_ADMIN_PORT=5432\n'
+                printf 'DB_PGSQL_ADMIN_DATABASE=postgres\n'
+                printf 'DB_PGSQL_ADMIN_USERNAME=panel_dba_pg\n'
+                printf 'DB_PGSQL_ADMIN_PASSWORD=%s\n' "$pg_password"
+            } >> "$APP_DIR/.env"
+        fi
+    fi
+
+    umask 077
+    cat > /root/panel-postgres-admin.txt <<EOF
+PostgreSQL admin role for VPS Panel
+Host: 127.0.0.1
+Port: 5432
+Database: postgres
+Username: panel_dba_pg
+Password: ${pg_password}
+EOF
+    chmod 600 /root/panel-postgres-admin.txt
+    umask 022
+
+    ok "PostgreSQL ready (admin role panel_dba_pg; credentials in /root/panel-postgres-admin.txt)"
+}
+
 install_fail2ban() {
     step "Installing fail2ban"
 
@@ -2526,6 +2597,12 @@ if (( WITH_FAIL2BAN )); then
     if ! install_fail2ban; then
         warn "fail2ban setup incomplete; continuing without fail2ban."
         WITH_FAIL2BAN=0
+    fi
+fi
+if (( WITH_POSTGRESQL )); then
+    if ! install_postgresql; then
+        warn "PostgreSQL setup incomplete; continuing without PostgreSQL."
+        WITH_POSTGRESQL=0
     fi
 fi
 

@@ -71,6 +71,9 @@ Schedule::command('backups:prune')
 Schedule::command('domains:scheduler')->everyMinute()->withoutOverlapping(5);
 Schedule::command('domains:worker')->everyMinute()->withoutOverlapping(10);
 Schedule::command('domains:deploy')->everyMinute()->withoutOverlapping(20);
+Schedule::command('domains:backups')->everyMinute()->withoutOverlapping(15);
+Schedule::command('domains:metrics')->everyTenMinutes()->withoutOverlapping(5);
+Schedule::command('apps:install')->everyMinute()->withoutOverlapping(30);
 Schedule::command('caddy:apply')->everyMinute()->withoutOverlapping();
 
 // ── Services, firewall & server connect ────────────────────────────────────

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AuthenticateApiToken;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\TrackPanelSession;
 use App\Services\Hosting\PhpMyAdminSso;
@@ -22,6 +23,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->append(SecurityHeaders::class);
+        $middleware->alias([
+            'api.token' => AuthenticateApiToken::class,
+        ]);
         $middleware->prependToPriorityList(AuthenticatesRequests::class, TrackPanelSession::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -139,6 +139,40 @@ class MailuClient
     }
 
     /**
+     * Update settings on an existing mailbox (quota, enabled, spam, forwarding, autoresponder).
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function updateUser(string $email, array $payload): void
+    {
+        $email = $this->validateEmail($email);
+
+        $response = $this->request()->patch($this->basePath('/user/'.rawurlencode($email)), $payload);
+        $this->throwIfFailed($response, "Could not update the mailbox {$email}.");
+    }
+
+    /**
+     * Update domain-level settings (quota limits, signup).
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function updateDomain(string $name, array $payload): void
+    {
+        $name = $this->validateDomain($name);
+
+        $response = $this->request()->patch($this->basePath('/domain/'.rawurlencode($name)), $payload);
+        $this->throwIfFailed($response, "Could not update the mail domain {$name}.");
+    }
+
+    public function deleteDomain(string $name): void
+    {
+        $name = $this->validateDomain($name);
+
+        $response = $this->request()->delete($this->basePath('/domain/'.rawurlencode($name)));
+        $this->throwIfFailed($response, "Could not delete the mail domain {$name}.");
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     public function aliases(?string $domain = null): array

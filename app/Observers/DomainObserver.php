@@ -5,6 +5,7 @@ namespace App\Observers;
 use App\Models\Domain;
 use App\Services\Support\ActivityLogger;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 
 class DomainObserver
 {
@@ -31,9 +32,22 @@ class DomainObserver
         'rollback_command',
         'health_check_url',
         'release_strategy',
+        'ssl_mode',
+        'disk_quota_mb',
+        'traffic_quota_mb',
+        'auto_deploy_enabled',
+        'deploy_branch',
+        'client_id',
     ];
 
     public function __construct(private ActivityLogger $activity) {}
+
+    public function creating(Domain $domain): void
+    {
+        if (blank($domain->deploy_webhook_token)) {
+            $domain->deploy_webhook_token = Str::random(48);
+        }
+    }
 
     public function created(Domain $domain): void
     {

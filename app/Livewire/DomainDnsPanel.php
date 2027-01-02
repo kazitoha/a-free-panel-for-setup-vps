@@ -4,6 +4,9 @@ namespace App\Livewire;
 
 use App\Models\Domain;
 use App\Services\Dns\CloudflareClient;
+use App\Services\Dns\DnsManager;
+use App\Services\Dns\DnsPresetManager;
+use App\Services\Dns\DnsZoneCodec;
 use App\Services\Dns\PowerDnsClient;
 use App\Services\Domains\DomainProvisioner;
 use App\Services\Support\ActivityLogger;
@@ -43,6 +46,12 @@ class DomainDnsPanel extends Component
     public ?int $editingIndex = null;
 
     public ?string $error = null;
+
+    public string $preset = 'mailu';
+
+    public string $importText = '';
+
+    public string $exportText = '';
 
     /**
      * @var list<array{name: string, type: string, ttl: int, content: string, disabled: bool}>|null
@@ -120,6 +129,80 @@ class DomainDnsPanel extends Component
     {
         $this->error = null;
         $this->recordsCache = null;
+    }
+
+    public function applyPreset(DnsPresetManager $presets): void
+    {
+        $this->authorizeAdmin();
+        $this->error = null;
+
+        try {
+            $result = $presets->apply($this->domain, $this->preset);
+
+            app(ActivityLogger::class)->log('dns.preset', "Applied the {$this->preset} DNS preset to {$this->zone}", [
+                'zone' => $this->zone,
+                'preset' => $this->preset,
+                'created' => $result['created'],
+                'existing' => $result['existing'],
+            ], subject: $this->domain);
+
+            Notification::make()
+                ->title('DNS preset applied')
+                ->body(sprintf('%d record(s) created, %d already present.', $result['created'], $result['existing']))
+                ->success()
+                ->send();
+
+            $this->recordsCache = null;
+        } catch (Throwable $exception) {
+            $this->error = $exception->getMessage();
+            Notification::make()->title('Could not apply the DNS preset')->body($exception->getMessage())->danger()->send();
+        }
+    }
+
+    public function loadExport(DnsZoneCodec $codec): void
+    {
+        $this->authorizeAdmin();
+        $this->error = null;
+
+        try {
+            $this->exportText = $codec->export($this->zone, app(DnsManager::class)->records($this->domain));
+        } catch (Throwable $exception) {
+            $this->error = $exception->getMessage();
+        }
+    }
+
+    public function importZone(DnsZoneCodec $codec, DnsManager $dns): void
+    {
+        $this->authorizeAdmin();
+        $this->error = null;
+
+        $this->validate([
+            'importText' => ['required', 'string', 'max:20000'],
+        ]);
+
+        try {
+            $records = $codec->parse($this->importText, $this->zone);
+            $created = 0;
+
+            foreach ($records as $record) {
+                if ($dns->ensureRecord($this->domain, $record['name'], $record['type'], $record['content'], $record['ttl'], $record['priority']) === 'created') {
+                    $created++;
+                }
+            }
+
+            app(ActivityLogger::class)->log('dns.import', "Imported {$created} DNS record(s) into {$this->zone}", [
+                'zone' => $this->zone,
+                'created' => $created,
+            ], subject: $this->domain);
+
+            $this->importText = '';
+            $this->recordsCache = null;
+
+            Notification::make()->title('DNS records imported')->body("{$created} record(s) created.")->success()->send();
+        } catch (Throwable $exception) {
+            $this->error = $exception->getMessage();
+            Notification::make()->title('Could not import DNS records')->body($exception->getMessage())->danger()->send();
+        }
     }
 
     /**
@@ -381,8 +464,16 @@ class DomainDnsPanel extends Component
 
     private function authorizeAdmin(): void
     {
-        if (! (auth()->user()?->isAdmin() ?? false)) {
-            throw new HttpException(403);
+        $user = auth()->user();
+
+        if ($user?->isAdmin() ?? false) {
+            return;
         }
+
+        if ($user?->isClient() && $user->client_id !== null && (int) $this->domain->client_id === (int) $user->client_id) {
+            return;
+        }
+
+        throw new HttpException(403);
     }
 }
