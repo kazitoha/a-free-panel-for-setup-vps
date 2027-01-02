@@ -76,6 +76,45 @@
                 </div>
             @endif
         </section>
+
+        @if ($cloudflareConfigured)
+            <section class="panel-card panel-card--padded panel-stack">
+                <div>
+                    <h3 class="panel-title">Preset records</h3>
+                    <p class="panel-subtle">Create standard mail/DNS records in Cloudflare in one click. Existing records are kept; unsupported record types are reported.</p>
+                </div>
+                <div class="panel-form-grid">
+                    <label class="panel-field panel-field--wide">
+                        <span class="panel-label">Preset</span>
+                        <select wire:model="preset" class="panel-input">
+                            @foreach (\App\Services\Dns\DnsPresetManager::PRESETS as $key => $label)
+                                <option value="{{ $key }}">{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <div class="panel-actions">
+                        <button type="button" wire:click="applyPreset" wire:loading.attr="disabled" class="btn btn-primary">Apply preset</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="panel-card panel-card--padded panel-stack">
+                <div>
+                    <h3 class="panel-title">Import records</h3>
+                    <p class="panel-subtle">One record per line: <code>name TYPE ttl content</code>. Cloudflare supports A, AAAA, CNAME, MX, TXT, NS, SRV, CAA and PTR.</p>
+                </div>
+                <form wire:submit="importZone" class="panel-stack--tight">
+                    <label class="panel-field panel-field--wide">
+                        <span class="panel-label">Zone records</span>
+                        <textarea wire:model="importText" rows="4" class="panel-input panel-mono" placeholder="www A 3600 203.0.113.10"></textarea>
+                        @error('importText') <span class="panel-text-danger">{{ $message }}</span> @enderror
+                    </label>
+                    <div class="panel-actions">
+                        <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">Import records</button>
+                    </div>
+                </form>
+            </section>
+        @endif
     @else
         @if (! $configured)
             <div class="panel-notice panel-notice--warning">
