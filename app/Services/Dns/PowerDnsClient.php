@@ -85,8 +85,12 @@ class PowerDnsClient implements DnsProviderClient
     {
         try {
             return $this->zone($zone);
-        } catch (RuntimeException) {
-            return null;
+        } catch (RuntimeException $exception) {
+            if (str_ends_with($exception->getMessage(), '(HTTP 404)')) {
+                return null;
+            }
+
+            throw $exception;
         }
     }
 

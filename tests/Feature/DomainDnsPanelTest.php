@@ -141,6 +141,26 @@ class DomainDnsPanelTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['event' => 'dns.record.delete']);
     }
 
+    public function test_zone_creation_failure_is_not_masked_by_the_following_zone_read(): void
+    {
+        config(['panel.server_ip' => '203.0.113.10']);
+
+        $this->mock(PowerDnsClient::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('configured')->andReturnTrue();
+            $mock->shouldReceive('findZone')->andReturn(null);
+            $mock->shouldReceive('createZone')->andThrow(new \RuntimeException('The MySQL server is running with the --read-only option (HTTP 500)'));
+            $mock->shouldReceive('records')->andThrow(new \RuntimeException('Not Found (HTTP 404)'));
+        });
+
+        $this->actingAs(User::factory()->create());
+
+        $domain = Domain::factory()->create(['domain' => 'example.com', 'dns_zone' => null]);
+
+        Livewire::test(DomainDnsPanel::class, ['domain' => $domain])
+            ->assertSee('read-only option')
+            ->assertDontSee('Not Found (HTTP 404)');
+    }
+
     public function test_cloudflare_domain_does_not_create_a_local_powerdns_zone(): void
     {
         config([

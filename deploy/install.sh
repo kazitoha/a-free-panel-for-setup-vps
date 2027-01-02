@@ -2019,6 +2019,8 @@ ALTER USER '${pdns_user}'@'localhost' IDENTIFIED BY '${pdns_pass_sql}';
 ALTER USER '${pdns_user}'@'127.0.0.1' IDENTIFIED BY '${pdns_pass_sql}';
 GRANT ALL PRIVILEGES ON \`${pdns_db}\`.* TO '${pdns_user}'@'localhost';
 GRANT ALL PRIVILEGES ON \`${pdns_db}\`.* TO '${pdns_user}'@'127.0.0.1';
+GRANT CONNECTION_ADMIN ON *.* TO '${pdns_user}'@'localhost';
+GRANT CONNECTION_ADMIN ON *.* TO '${pdns_user}'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
 

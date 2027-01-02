@@ -138,7 +138,7 @@ class DomainDnsPanel extends Component
         try {
             return $this->recordsCache = app(PowerDnsClient::class)->records($this->zone);
         } catch (Throwable $exception) {
-            $this->error = $exception->getMessage();
+            $this->error ??= $exception->getMessage();
 
             return [];
         }

@@ -175,4 +175,20 @@ class PowerDnsClientTest extends TestCase
         Http::assertSent(fn ($request): bool => $request->method() === 'PATCH'
             && $request['rrsets'][0]['changetype'] === 'DELETE');
     }
+
+    public function test_find_zone_returns_null_only_when_powerdns_reports_not_found(): void
+    {
+        $this->configureClient();
+        Http::fake([
+            'http://127.0.0.1:8081/api/v1/servers/localhost/zones/missing.example.' => Http::response(['error' => 'Not Found'], 404),
+            'http://127.0.0.1:8081/api/v1/servers/localhost/zones/broken.example.' => Http::response(['error' => 'Internal Server Error'], 500),
+        ]);
+
+        $client = app(PowerDnsClient::class);
+
+        $this->assertNull($client->findZone('missing.example'));
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Internal Server Error (HTTP 500)');
+        $client->findZone('broken.example');
+    }
 }
