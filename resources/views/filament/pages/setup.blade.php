@@ -4,8 +4,10 @@
             <div class="panel-notice panel-notice--warning">
                 <p class="panel-notice-title">Component installer helper is not installed</p>
                 <p>
-                    Install buttons need <code>/usr/local/bin/panel-setup</code>. Re-run
-                    <code>deploy/install.sh</code> once on this server, then refresh this page.
+                    Install buttons need <code>/usr/local/bin/panel-setup</code> and
+                    <code>/usr/local/lib/panel/panel-install.sh</code>. Run
+                    <code>sudo panel-deploy</code> (or <code>deploy/install.sh</code>) once on this
+                    server, then refresh this page.
                 </p>
             </div>
         @endif

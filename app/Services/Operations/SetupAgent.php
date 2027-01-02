@@ -9,14 +9,21 @@ class SetupAgent
 {
     private const AGENT = '/usr/local/bin/panel-setup';
 
+    private const INSTALLER = '/usr/local/lib/panel/panel-install.sh';
+
     public function agentPath(): string
     {
         return (string) config('panel.setup_agent', self::AGENT);
     }
 
+    public function installerPath(): string
+    {
+        return (string) config('panel.setup_installer', self::INSTALLER);
+    }
+
     public function available(): bool
     {
-        return is_executable($this->agentPath());
+        return is_executable($this->agentPath()) && is_file($this->installerPath());
     }
 
     /**
@@ -32,7 +39,7 @@ class SetupAgent
             return [
                 'ok' => false,
                 'exit_code' => null,
-                'output' => 'The restricted panel-setup helper is not installed. Re-run deploy/install.sh on the server to install it.',
+                'output' => 'The restricted panel-setup helpers are not installed. Run sudo panel-deploy (or deploy/install.sh) once on the server to restore them.',
             ];
         }
 

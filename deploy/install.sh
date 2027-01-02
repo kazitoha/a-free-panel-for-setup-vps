@@ -1953,6 +1953,15 @@ install_powerdns() {
         return 1
     fi
 
+    pdns_set() {
+        local k="$1" v="$2"
+        if grep -qE "^#?${k}=" "$conf" 2>/dev/null; then
+            sed -i "s|^#\?${k}=.*|${k}=$(sed_escape "$v")|" "$conf"
+        else
+            printf '%s=%s\n' "$k" "$v" >> "$conf"
+        fi
+    }
+
     local pdns_db pdns_user pdns_pass pdns_pass_sql schema has_tables
     pdns_db="$(awk -F= '/^gmysql-dbname=/{print $2; exit}' "$conf" 2>/dev/null || true)"
     pdns_user="$(awk -F= '/^gmysql-user=/{print $2; exit}' "$conf" 2>/dev/null || true)"
@@ -1975,7 +1984,9 @@ SQL
 
     has_tables="$(mysql_admin -N -B -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='${pdns_db}' AND TABLE_NAME='domains'" 2>/dev/null || echo 0)"
     if [[ "${has_tables:-0}" == "0" ]]; then
-        schema="$(dpkg -L pdns-backend-mysql 2>/dev/null | grep -E 'schema\.mysql\.sql(\.gz)?$' | head -1 || true)"
+        # Match the base schema file only: the package also ships migration
+        # files such as 4.1.0_to_4.2.0_schema.mysql.sql which fail on an empty DB.
+        schema="$(dpkg -L pdns-backend-mysql 2>/dev/null | grep -E '^/usr/share/(pdns-backend-mysql/schema|doc/pdns-backend-mysql)/schema\.mysql\.sql(\.gz)?$' | head -1 || true)"
         if [[ -n "$schema" ]]; then
             if [[ "$schema" == *.gz ]]; then
                 gzip -dc "$schema" | mysql_admin "$pdns_db" \
@@ -1991,17 +2002,15 @@ SQL
         fi
     fi
 
-    if ! grep -qE '^launch=' "$conf"; then
-        cat >> "$conf" <<PDNSCONF || { warn "Could not configure the PowerDNS backend."; return 1; }
-launch=gmysql
-gmysql-host=127.0.0.1
-gmysql-port=3306
-gmysql-user=${pdns_user}
-gmysql-password=${pdns_pass}
-gmysql-dbname=${pdns_db}
-PDNSCONF
-        ok "Configured the PowerDNS gmysql backend"
-    fi
+    # The Ubuntu package ships an active empty "launch=" line, so always
+    # write the backend settings explicitly instead of only when missing.
+    pdns_set launch gmysql || { warn "Could not configure the PowerDNS backend."; return 1; }
+    pdns_set gmysql-host 127.0.0.1 || return 1
+    pdns_set gmysql-port 3306 || return 1
+    pdns_set gmysql-user "$pdns_user" || return 1
+    pdns_set gmysql-password "$pdns_pass" || return 1
+    pdns_set gmysql-dbname "$pdns_db" || return 1
+    ok "Configured the PowerDNS gmysql backend"
 
     local api_port api_key reserved_pma=""
     if [[ "$EXISTING_PDNS_PORT" =~ ^[0-9]{1,5}$ ]] \
@@ -2026,14 +2035,6 @@ PDNSCONF
         api_key="$(random_password)$(random_password)"
     fi
 
-    pdns_set() {
-        local k="$1" v="$2"
-        if grep -qE "^#?${k}=" "$conf" 2>/dev/null; then
-            sed -i "s|^#\?${k}=.*|${k}=$(sed_escape "$v")|" "$conf"
-        else
-            printf '%s=%s\n' "$k" "$v" >> "$conf"
-        fi
-    }
     pdns_set api yes || { warn "Could not write PowerDNS API settings."; return 1; }
     pdns_set api-key "$api_key" || return 1
     pdns_set local-address 0.0.0.0 || return 1

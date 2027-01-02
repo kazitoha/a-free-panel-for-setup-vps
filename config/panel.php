@@ -356,6 +356,8 @@ return [
 
     'setup_agent' => (string) env('PANEL_SETUP_AGENT', '/usr/local/bin/panel-setup'),
 
+    'setup_installer' => (string) env('PANEL_SETUP_INSTALLER', '/usr/local/lib/panel/panel-install.sh'),
+
     /*
     |--------------------------------------------------------------------------
     | Panel self-update from GitHub

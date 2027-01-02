@@ -91,7 +91,7 @@ class Setup extends Page
         if (! $setup->agentAvailable()) {
             Notification::make()
                 ->title('Component installer helper is missing')
-                ->body('Run deploy/install.sh once on the server to install /usr/local/bin/panel-setup, then try again.')
+                ->body('Run sudo panel-deploy (or deploy/install.sh) once on the server to restore /usr/local/bin/panel-setup and /usr/local/lib/panel/panel-install.sh, then try again.')
                 ->danger()
                 ->send();
 
@@ -129,7 +129,7 @@ class Setup extends Page
         if (! $setup->agentAvailable()) {
             Notification::make()
                 ->title('Component installer helper is missing')
-                ->body('Run deploy/install.sh once on the server to install /usr/local/bin/panel-setup, then try again.')
+                ->body('Run sudo panel-deploy (or deploy/install.sh) once on the server to restore /usr/local/bin/panel-setup and /usr/local/lib/panel/panel-install.sh, then try again.')
                 ->danger()
                 ->send();
 

@@ -47,14 +47,14 @@ sync_helpers() {
     [ -d "$APP_DIR/deploy" ] || return 0
 
     local helper sudoers_file
-    for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-deploy; do
+    for helper in panel-upgrade panel-firewall panel-caddy panel-service panel-connect panel-setup panel-update panel-files panel-deploy; do
         if [ -f "$APP_DIR/deploy/$helper" ]; then
             install -m 0755 -o root -g root "$APP_DIR/deploy/$helper" "/usr/local/bin/$helper" >/dev/null 2>&1 \
                 && logger -t panel-update "synced helper $helper" || true
         fi
     done
 
-    for sudoers_file in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers; do
+    for sudoers_file in panel-sudoers panel-firewall.sudoers panel-caddy.sudoers panel-service.sudoers panel-connect.sudoers panel-setup.sudoers panel-update.sudoers panel-files.sudoers; do
         if [ -f "$APP_DIR/deploy/$sudoers_file" ] && visudo -cf "$APP_DIR/deploy/$sudoers_file" >/dev/null 2>&1; then
             install -m 0440 -o root -g root "$APP_DIR/deploy/$sudoers_file" "/etc/sudoers.d/${sudoers_file%.sudoers}" >/dev/null 2>&1 || true
         fi
@@ -63,6 +63,9 @@ sync_helpers() {
     if [ -f "$APP_DIR/deploy/install.sh" ]; then
         install -d -o root -g root -m 0755 /usr/local/lib/panel
         install -m 0755 -o root -g root "$APP_DIR/deploy/install.sh" /usr/local/lib/panel/panel-install.sh >/dev/null 2>&1 || true
+        printf 'PANEL_APP_DIR=%s\n' "$APP_DIR" > /etc/panel-setup.conf 2>/dev/null || true
+        chown root:root /etc/panel-setup.conf 2>/dev/null || true
+        chmod 0644 /etc/panel-setup.conf 2>/dev/null || true
     fi
 
     if command -v pdns_server >/dev/null 2>&1 && [ -r /etc/powerdns/pdns.conf ]; then
@@ -137,11 +140,14 @@ case "$action" in
             changed="true"
             subject="$(git_app log -1 --pretty=%s HEAD 2>/dev/null || true)"
             chown_files
-            sync_helpers
             logger -t panel-update "updated $APP_DIR $before -> $after"
         else
             logger -t panel-update "already up to date at $before"
         fi
+
+        # Always sync helpers so a server that updated through an older helper
+        # (missing the installer copy) repairs itself on the next update run.
+        sync_helpers
 
         ok "Panel checkout updated" \
             "\"changed\":${changed},\"before\":\"$(json_escape "$before")\",\"after\":\"$(json_escape "$after")\",\"subject\":\"$(json_escape "$subject")\""

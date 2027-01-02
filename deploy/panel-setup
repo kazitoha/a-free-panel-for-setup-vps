@@ -49,7 +49,7 @@ is_valid_domain() {
 component="${2:-}"
 shift 2 || usage
 
-[ -f "$INSTALLER" ] || fail "component installer is missing: $INSTALLER"
+[ -f "$INSTALLER" ] || fail "component installer is missing: $INSTALLER (run sudo panel-deploy or deploy/install.sh once to restore it)"
 [ -x "$INSTALLER" ] || fail "component installer is not executable: $INSTALLER"
 
 owner="$(stat -c '%u:%g' "$INSTALLER" 2>/dev/null || true)"
