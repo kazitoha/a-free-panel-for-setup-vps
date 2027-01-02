@@ -7,8 +7,6 @@ use App\Filament\Widgets\HeartbeatStatus;
 use App\Filament\Widgets\NeedsAttention;
 use App\Filament\Widgets\SecurityHealthScore;
 use App\Filament\Widgets\ServerStats;
-use App\Filament\Widgets\SiteResponseTrend;
-use App\Filament\Widgets\SitesOverview;
 use App\Http\Middleware\EnforcePanelIpAllowlist;
 use App\Http\Middleware\TrackPanelSession;
 use App\Services\Support\PanelGlobalSearchProvider;
@@ -100,8 +98,6 @@ class AdminPanelProvider extends PanelProvider
                 NeedsAttention::class,
                 ServerStats::class,
                 SecurityHealthScore::class,
-                SitesOverview::class,
-                SiteResponseTrend::class,
                 HeartbeatStatus::class,
             ])
             ->middleware([

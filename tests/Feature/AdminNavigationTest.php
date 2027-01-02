@@ -90,6 +90,11 @@ class AdminNavigationTest extends TestCase
         }
     }
 
+    public function test_the_legacy_sites_resource_is_hidden_from_the_sidebar(): void
+    {
+        $this->assertFalse(SiteResource::shouldRegisterNavigation());
+    }
+
     public function test_navigation_labels_use_the_clearer_names(): void
     {
         $this->assertSame('Health', Health::getNavigationLabel());
