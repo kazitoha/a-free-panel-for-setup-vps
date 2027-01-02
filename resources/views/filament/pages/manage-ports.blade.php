@@ -7,8 +7,12 @@
             </div>
         </div>
 
-        <x-panel-tabs :tabs="['firewall' => 'UFW firewall', 'listening' => 'Listening services', 'history' => 'Recent changes']" :active="$tab" />
-
-        {{ $this->content }}
+        <x-panel-tabs :tabs="[
+            'firewall' => ['label' => 'UFW firewall', 'description' => 'Firewall rules and allow/deny actions', 'icon' => 'heroicon-o-shield-check'],
+            'listening' => ['label' => 'Listening services', 'description' => 'TCP and UDP ports currently listening', 'icon' => 'heroicon-o-signal'],
+            'history' => ['label' => 'Recent changes', 'description' => 'Queued firewall changes', 'icon' => 'heroicon-o-clock'],
+        ]" :active="$tab">
+            {{ $this->content }}
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>

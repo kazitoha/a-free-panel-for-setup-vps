@@ -31,7 +31,11 @@
             </div>
         @endif
 
-        <x-panel-tabs :tabs="['cron' => 'Cron entries', 'timers' => 'Systemd timers', 'root' => 'Root crontab']" :active="$tab" />
+        <x-panel-tabs :tabs="[
+            'cron' => ['label' => 'Cron entries', 'description' => 'System cron files and schedules', 'icon' => 'heroicon-o-clock'],
+            'timers' => ['label' => 'Systemd timers', 'description' => 'Enabled and active systemd timers', 'icon' => 'heroicon-o-arrow-path'],
+            'root' => ['label' => 'Root crontab', 'description' => 'Root user scheduled entries', 'icon' => 'heroicon-o-user'],
+        ]" :active="$tab">
 
         @if ($tab === 'cron')
         <section class="panel-card panel-card--clip">
@@ -107,5 +111,6 @@
                 <div class="panel-notice panel-notice--warning">Root crontab is not available.</div>
             @endif
         @endif
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>

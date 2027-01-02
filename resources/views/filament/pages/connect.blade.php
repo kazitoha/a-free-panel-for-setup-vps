@@ -151,7 +151,10 @@
             </section>
         @endif
 
-        <x-panel-tabs :tabs="['pairing' => 'Pairing & sync', 'activity' => 'Connection activity']" :active="$tab" />
+        <x-panel-tabs :tabs="[
+            'pairing' => ['label' => 'Pairing & sync', 'description' => 'Pair servers and manage replication sync', 'icon' => 'heroicon-o-link'],
+            'activity' => ['label' => 'Connection activity', 'description' => 'Recent sync and connection events', 'icon' => 'heroicon-o-clock'],
+        ]" :active="$tab">
 
         @if ($tab === 'pairing')
             @if (! $peer)
@@ -622,5 +625,6 @@
                 @endif
             </section>
         @endif
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>

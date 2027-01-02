@@ -7,7 +7,10 @@
             </div>
         </div>
 
-        <x-panel-tabs :tabs="['local' => 'Local backups', 'google' => 'Google Drive']" :active="$tab" />
+        <x-panel-tabs :tabs="[
+            'local' => ['label' => 'Local backups', 'description' => 'Create and restore backups on this server', 'icon' => 'heroicon-o-archive-box'],
+            'google' => ['label' => 'Google Drive', 'description' => 'Mirror database dumps to Google Drive', 'icon' => 'heroicon-o-cloud-arrow-up'],
+        ]" :active="$tab">
 
         @if ($tab === 'google')
         <section class="panel-card panel-card--padded panel-stack">
@@ -383,5 +386,6 @@
             </div>
         </section>
         @endif
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>

@@ -10,7 +10,10 @@
             </div>
         </div>
 
-        <x-panel-tabs :tabs="['status' => 'Cache status', 'actions' => 'Clear & optimize']" :active="$tab" />
+        <x-panel-tabs :tabs="[
+            'status' => ['label' => 'Cache status', 'description' => 'Current cache drivers, sizes and status', 'icon' => 'heroicon-o-circle-stack'],
+            'actions' => ['label' => 'Clear & optimize', 'description' => 'Clear caches and rebuild optimization files', 'icon' => 'heroicon-o-bolt'],
+        ]" :active="$tab">
 
         @if ($tab === 'status')
         <section class="panel-card panel-card--padded panel-stack">
@@ -91,5 +94,6 @@
             </section>
         </div>
         @endif
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>

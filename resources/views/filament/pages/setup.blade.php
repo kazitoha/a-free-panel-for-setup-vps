@@ -25,7 +25,10 @@
             </a>
         </div>
 
-        <x-panel-tabs :tabs="['components' => 'Components', 'history' => 'Recent installs']" :active="$tab" />
+        <x-panel-tabs :tabs="[
+            'components' => ['label' => 'Components', 'description' => 'Server components and one-click installs', 'icon' => 'heroicon-o-cube'],
+            'history' => ['label' => 'Recent installs', 'description' => 'Install jobs and their output', 'icon' => 'heroicon-o-clock'],
+        ]" :active="$tab">
 
         @if ($tab === 'components')
         <section class="panel-card panel-card--clip">
@@ -172,5 +175,6 @@
             </div>
         </section>
         @endif
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>

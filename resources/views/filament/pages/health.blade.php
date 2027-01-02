@@ -9,7 +9,11 @@
         $services = $stats['services'] ?? [];
         $down = array_keys(array_filter($services, fn (string $state): bool => $state !== 'active'));
         $diskPercent = (float) ($stats['disk']['percent'] ?? $disk['percent']);
-        $tabs = ['overview' => 'Overview', 'disk' => 'Disk', 'services' => 'Services'];
+        $tabs = [
+            'overview' => ['label' => 'Overview', 'description' => 'CPU, memory, disk and services at a glance', 'icon' => 'heroicon-o-chart-pie'],
+            'disk' => ['label' => 'Disk', 'description' => 'Storage usage, largest directories and cleanup', 'icon' => 'heroicon-o-circle-stack'],
+            'services' => ['label' => 'Services', 'description' => 'Systemd service status and controls', 'icon' => 'heroicon-o-cog-6-tooth'],
+        ];
     @endphp
 
     <div class="panel-stack">
@@ -20,7 +24,7 @@
             </div>
         </div>
 
-        <x-panel-tabs :tabs="$tabs" :active="$tab" />
+        <x-panel-tabs :tabs="$tabs" :active="$tab">
 
         @if ($tab === 'overview')
             <div class="panel-card panel-card--padded panel-row">
@@ -367,5 +371,6 @@
                 </div>
             </section>
         @endif
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>

@@ -26,7 +26,10 @@
             </div>
         @endif
 
-        <x-panel-tabs :tabs="['services' => 'Services', 'history' => 'Recent actions']" :active="$tab" />
+        <x-panel-tabs :tabs="[
+            'services' => ['label' => 'Services', 'description' => 'Running systemd services and actions', 'icon' => 'heroicon-o-cog-6-tooth'],
+            'history' => ['label' => 'Recent actions', 'description' => 'Queued service actions and results', 'icon' => 'heroicon-o-clock'],
+        ]" :active="$tab">
 
         @if ($tab === 'services')
         <section class="panel-card panel-card--clip">
@@ -124,5 +127,6 @@
             </div>
         </section>
         @endif
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>

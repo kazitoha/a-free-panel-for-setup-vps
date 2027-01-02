@@ -14,7 +14,11 @@
             </div>
         </div>
 
-        <x-panel-tabs :tabs="['installed' => 'Installed', 'install' => 'Install new', 'jobs' => 'Recent jobs']" :active="$tab" />
+        <x-panel-tabs :tabs="[
+            'installed' => ['label' => 'Installed', 'description' => 'Installed PHP series and FPM status', 'icon' => 'heroicon-o-code-bracket'],
+            'install' => ['label' => 'Install new', 'description' => 'Install or update PHP series', 'icon' => 'heroicon-o-plus-circle'],
+            'jobs' => ['label' => 'Recent jobs', 'description' => 'PHP install and update jobs', 'icon' => 'heroicon-o-clock'],
+        ]" :active="$tab">
 
         @if ($tab === 'install')
         <section class="panel-card panel-card--padded panel-stack--tight">
@@ -60,5 +64,6 @@
         @else
         <div>{{ $this->content }}</div>
         @endif
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>

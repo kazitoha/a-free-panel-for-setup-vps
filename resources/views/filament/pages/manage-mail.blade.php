@@ -103,7 +103,12 @@
                 </div>
             @endif
 
-            <x-panel-tabs :tabs="['overview' => 'Domains & DNS', 'mailboxes' => 'Mailboxes', 'aliases' => 'Aliases', 'queue' => 'Mail queue']" :active="$tab" />
+            <x-panel-tabs :tabs="[
+                'overview' => ['label' => 'Domains & DNS', 'description' => 'Mail domains and DNS records', 'icon' => 'heroicon-o-globe-alt'],
+                'mailboxes' => ['label' => 'Mailboxes', 'description' => 'Create and manage mailboxes', 'icon' => 'heroicon-o-inbox'],
+                'aliases' => ['label' => 'Aliases', 'description' => 'Forwarding addresses for mail domains', 'icon' => 'heroicon-o-at-symbol'],
+                'queue' => ['label' => 'Mail queue', 'description' => 'Outgoing mail queue and status', 'icon' => 'heroicon-o-envelope'],
+            ]" :active="$tab">
 
             @if ($tab === 'overview')
             <div class="panel-grid-2">
@@ -335,5 +340,6 @@
             </section>
             @endif
         @endif
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>

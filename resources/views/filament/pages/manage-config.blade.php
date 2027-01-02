@@ -41,7 +41,10 @@
                 </p>
             </div>
         @else
-            <x-panel-tabs :tabs="['editor' => 'Configuration editor', 'history' => 'Recent changes']" :active="$tab" />
+            <x-panel-tabs :tabs="[
+                'editor' => ['label' => 'Configuration editor', 'description' => 'Edit Caddy configuration files safely', 'icon' => 'heroicon-o-document-text'],
+                'history' => ['label' => 'Recent changes', 'description' => 'Applied and queued configuration changes', 'icon' => 'heroicon-o-clock'],
+            ]" :active="$tab">
 
             @if ($tab === 'editor')
                 <section class="panel-card panel-card--padded panel-stack--tight">
@@ -146,5 +149,6 @@
                 </section>
             @endif
         @endif
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>

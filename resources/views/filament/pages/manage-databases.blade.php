@@ -9,7 +9,11 @@
         $inspector = app(\App\Services\Databases\DatabaseInspector::class);
         $supported = $inspector->supported();
         $size = static fn (int $bytes): string => $inspector->size($bytes);
-        $tabs = ['manage' => 'Databases & users', 'health' => 'Health', 'browse' => 'Browse'];
+        $tabs = [
+            'manage' => ['label' => 'Databases & users', 'description' => 'Create databases, users and grants', 'icon' => 'heroicon-o-circle-stack'],
+            'health' => ['label' => 'Health', 'description' => 'Database sizes, tables and maintenance', 'icon' => 'heroicon-o-heart'],
+            'browse' => ['label' => 'Browse', 'description' => 'Inspect tables and run queries', 'icon' => 'heroicon-o-magnifying-glass'],
+        ];
     @endphp
 
     <div class="panel-stack">
@@ -23,7 +27,7 @@
             </a>
         </div>
 
-        <x-panel-tabs :tabs="$tabs" :active="$activeTab" />
+        <x-panel-tabs :tabs="$tabs" :active="$activeTab">
 
         @if ($activeTab === 'manage')
         @if (! $this->available())
@@ -437,5 +441,6 @@
             </div>
         @endif
         @endif
+        </x-panel-tabs>
     </div>
 </x-filament-panels::page>
