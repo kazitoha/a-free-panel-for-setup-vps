@@ -10,6 +10,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
@@ -20,79 +21,95 @@ class DomainForm
     {
         return $schema
             ->components([
-                TextInput::make('domain')
-                    ->label('Domain')
-                    ->required()
-                    ->maxLength(253)
-                    ->regex('/^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/')
-                    ->unique(ignoreRecord: true)
-                    ->placeholder('example.com')
-                    ->helperText('Lowercase hostname only, no https://. Point its DNS A record at this server before saving so Caddy can issue the certificate.'),
+                Section::make('Site')
+                    ->schema([
+                        Grid::make(2)->schema([
+                            TextInput::make('domain')
+                                ->label('Domain')
+                                ->required()
+                                ->maxLength(253)
+                                ->regex('/^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/')
+                                ->unique(ignoreRecord: true)
+                                ->placeholder('example.com')
+                                ->helperText('Lowercase hostname only, no https://. Point its DNS A record at this server before saving so Caddy can issue the certificate.')
+                                ->columnSpanFull(),
 
-                Select::make('type')
-                    ->label('Site type')
-                    ->options(Domain::types())
-                    ->required()
-                    ->default(Domain::TYPE_LARAVEL)
-                    ->live(),
+                            Select::make('type')
+                                ->label('Site type')
+                                ->options(Domain::types())
+                                ->required()
+                                ->default(Domain::TYPE_LARAVEL)
+                                ->live(),
 
-                TextInput::make('document_root')
-                    ->label('Document root')
-                    ->placeholder('/var/www/example.com/public')
-                    ->helperText('Absolute path under '.implode(', ', (array) config('panel.domain_roots', ['/var/www'])).'. For Laravel, point it at the public/ directory.')
-                    ->visible(fn (Get $get): bool => $get('type') !== Domain::TYPE_PROXY)
-                    ->required(fn (Get $get): bool => $get('type') !== Domain::TYPE_PROXY)
-                    ->rules([
-                        fn (Get $get): array => $get('type') === Domain::TYPE_PROXY ? [] : [
-                            function (string $attribute, mixed $value, Closure $fail): void {
-                                if (! Domain::isValidDocumentRoot(is_string($value) ? $value : null)) {
-                                    $fail('The document root must be an absolute path under '.implode(', ', (array) config('panel.domain_roots', ['/var/www'])).'.');
-                                }
-                            },
-                        ],
-                    ]),
+                            Select::make('php_version')
+                                ->label('PHP version')
+                                ->options(fn (): array => collect(DomainResource::phpVersionOptions())
+                                    ->mapWithKeys(fn (string $version): array => [$version => "PHP {$version}"])
+                                    ->all())
+                                ->default(fn (): ?string => app(PackageUpdates::class)->currentPhpSeries())
+                                ->visible(fn (Get $get): bool => in_array($get('type'), [Domain::TYPE_LARAVEL, Domain::TYPE_PHP], true))
+                                ->required(fn (Get $get): bool => in_array($get('type'), [Domain::TYPE_LARAVEL, Domain::TYPE_PHP], true))
+                                ->in(fn (): array => DomainResource::phpVersionOptions()),
 
-                TextInput::make('app_root')
-                    ->label('Application root')
-                    ->placeholder('/var/www/example.com')
-                    ->helperText('Optional. Working directory for the deploy command and artisan runtime. Defaults to the parent of public/ for Laravel sites; required for reverse-proxy apps that use a deploy command.')
-                    ->rules([
-                        fn (): array => [
-                            function (string $attribute, mixed $value, Closure $fail): void {
-                                if ($value === null || trim((string) $value) === '') {
-                                    return;
-                                }
+                            TextInput::make('document_root')
+                                ->label('Document root')
+                                ->placeholder('/var/www/example.com/public')
+                                ->helperText('Absolute path under '.implode(', ', (array) config('panel.domain_roots', ['/var/www'])).'. For Laravel, point it at the public/ directory.')
+                                ->visible(fn (Get $get): bool => $get('type') !== Domain::TYPE_PROXY)
+                                ->required(fn (Get $get): bool => $get('type') !== Domain::TYPE_PROXY)
+                                ->rules([
+                                    fn (Get $get): array => $get('type') === Domain::TYPE_PROXY ? [] : [
+                                        function (string $attribute, mixed $value, Closure $fail): void {
+                                            if (! Domain::isValidDocumentRoot(is_string($value) ? $value : null)) {
+                                                $fail('The document root must be an absolute path under '.implode(', ', (array) config('panel.domain_roots', ['/var/www'])).'.');
+                                            }
+                                        },
+                                    ],
+                                ]),
 
-                                if (! Domain::isValidDocumentRoot(is_string($value) ? $value : null)) {
-                                    $fail('The application root must be an absolute path under '.implode(', ', (array) config('panel.domain_roots', ['/var/www'])).'.');
-                                }
-                            },
-                        ],
-                    ])
-                    ->required(fn (Get $get): bool => $get('type') === Domain::TYPE_PROXY && filled($get('deploy_command'))),
+                            TextInput::make('app_root')
+                                ->label('Application root')
+                                ->placeholder('/var/www/example.com')
+                                ->helperText('Optional. Working directory for the deploy command and artisan runtime. Defaults to the parent of public/ for Laravel sites; required for reverse-proxy apps that use a deploy command.')
+                                ->rules([
+                                    fn (): array => [
+                                        function (string $attribute, mixed $value, Closure $fail): void {
+                                            if ($value === null || trim((string) $value) === '') {
+                                                return;
+                                            }
 
-                Select::make('php_version')
-                    ->label('PHP version')
-                    ->options(fn (): array => collect(DomainResource::phpVersionOptions())
-                        ->mapWithKeys(fn (string $version): array => [$version => "PHP {$version}"])
-                        ->all())
-                    ->default(fn (): ?string => app(PackageUpdates::class)->currentPhpSeries())
-                    ->visible(fn (Get $get): bool => in_array($get('type'), [Domain::TYPE_LARAVEL, Domain::TYPE_PHP], true))
-                    ->required(fn (Get $get): bool => in_array($get('type'), [Domain::TYPE_LARAVEL, Domain::TYPE_PHP], true))
-                    ->in(fn (): array => DomainResource::phpVersionOptions()),
+                                            if (! Domain::isValidDocumentRoot(is_string($value) ? $value : null)) {
+                                                $fail('The application root must be an absolute path under '.implode(', ', (array) config('panel.domain_roots', ['/var/www'])).'.');
+                                            }
+                                        },
+                                    ],
+                                ])
+                                ->required(fn (Get $get): bool => $get('type') === Domain::TYPE_PROXY && filled($get('deploy_command'))),
 
-                TextInput::make('proxy_target')
-                    ->label('Proxy target')
-                    ->placeholder('http://127.0.0.1:3000')
-                    ->helperText('The upstream URL Caddy forwards requests to.')
-                    ->visible(fn (Get $get): bool => $get('type') === Domain::TYPE_PROXY)
-                    ->required(fn (Get $get): bool => $get('type') === Domain::TYPE_PROXY)
-                    ->rules([
-                        fn (Get $get): array => $get('type') === Domain::TYPE_PROXY ? [
-                            'string',
-                            'max:255',
-                            'regex:~^https?://[^\s{}"\'#;]+$~',
-                        ] : [],
+                            TextInput::make('proxy_target')
+                                ->label('Proxy target')
+                                ->placeholder('http://127.0.0.1:3000')
+                                ->helperText('The upstream URL Caddy forwards requests to.')
+                                ->visible(fn (Get $get): bool => $get('type') === Domain::TYPE_PROXY)
+                                ->required(fn (Get $get): bool => $get('type') === Domain::TYPE_PROXY)
+                                ->rules([
+                                    fn (Get $get): array => $get('type') === Domain::TYPE_PROXY ? [
+                                        'string',
+                                        'max:255',
+                                        'regex:~^https?://[^\s{}"\'#;]+$~',
+                                    ] : [],
+                                ]),
+                        ]),
+
+                        Toggle::make('is_active')
+                            ->label('Active in Caddy config')
+                            ->helperText('When off, the domain block is removed from the generated Caddy config on the next apply.')
+                            ->default(true)
+                            ->required(),
+
+                        Textarea::make('notes')
+                            ->rows(3)
+                            ->columnSpanFull(),
                     ]),
 
                 Section::make('Laravel runtime')
@@ -154,12 +171,6 @@ class DomainForm
                     ])
                     ->columns(2),
 
-                Toggle::make('is_active')
-                    ->label('Active in Caddy config')
-                    ->helperText('When off, the domain block is removed from the generated Caddy config on the next apply.')
-                    ->default(true)
-                    ->required(),
-
                 Section::make('DNS setup')
                     ->description('Choose where this domain\'s DNS lives. Direct domains use the PowerDNS server on this VPS; Cloudflare domains are updated through the Cloudflare API.')
                     ->schema([
@@ -196,28 +207,30 @@ class DomainForm
                     ->columns(2)
                     ->collapsible(),
 
-                Toggle::make('provision_document_root')
-                    ->label('Create document root')
-                    ->helperText('Create the directory (and a starter index file) if it does not exist yet.')
-                    ->visible(fn (Get $get): bool => $get('type') !== Domain::TYPE_PROXY)
-                    ->default(false),
+                Section::make('Provisioning')
+                    ->description('Optional one-click setup steps that run right after the domain is saved.')
+                    ->schema([
+                        Toggle::make('provision_document_root')
+                            ->label('Create document root')
+                            ->helperText('Create the directory (and a starter index file) if it does not exist yet.')
+                            ->visible(fn (Get $get): bool => $get('type') !== Domain::TYPE_PROXY)
+                            ->default(false),
 
-                Toggle::make('provision_dns')
-                    ->label(fn (Get $get): string => $get('dns_provider') === Domain::DNS_PROVIDER_CLOUDFLARE
-                        ? 'Create/update Cloudflare DNS records'
-                        : 'Create DNS zone (PowerDNS)')
-                    ->helperText(fn (Get $get): string => $get('dns_provider') === Domain::DNS_PROVIDER_CLOUDFLARE
-                        ? 'Creates or updates A records for the domain (and www for an apex domain) via the Cloudflare API. Without a token, manual instructions are shown.'
-                        : 'Create a PowerDNS zone with default A records when DNS management is configured.')
-                    ->default(false),
+                        Toggle::make('provision_dns')
+                            ->label(fn (Get $get): string => $get('dns_provider') === Domain::DNS_PROVIDER_CLOUDFLARE
+                                ? 'Create/update Cloudflare DNS records'
+                                : 'Create DNS zone (PowerDNS)')
+                            ->helperText(fn (Get $get): string => $get('dns_provider') === Domain::DNS_PROVIDER_CLOUDFLARE
+                                ? 'Creates or updates A records for the domain (and www for an apex domain) via the Cloudflare API. Without a token, manual instructions are shown.'
+                                : 'Create a PowerDNS zone with default A records when DNS management is configured.')
+                            ->default(false),
 
-                Toggle::make('provision_database')
-                    ->label('Create database & user')
-                    ->helperText('Create a MySQL database and user with ALL privileges (password is shown once).')
-                    ->default(false),
-
-                Textarea::make('notes')
-                    ->columnSpanFull(),
+                        Toggle::make('provision_database')
+                            ->label('Create database & user')
+                            ->helperText('Create a MySQL database and user with ALL privileges (password is shown once).')
+                            ->default(false),
+                    ])
+                    ->columns(2),
             ]);
     }
 }
