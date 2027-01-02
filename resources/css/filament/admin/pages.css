@@ -591,9 +591,12 @@ select.panel-input {
 .panel-tabs {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding-left: 2px;
-    border-left: 1px solid var(--panel-border);
+    gap: 4px;
+    padding: 8px;
+    background-color: var(--panel-surface);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius);
+    box-shadow: var(--panel-shadow);
 }
 
 .panel-tab {
@@ -713,9 +716,8 @@ select.panel-input {
 
     .panel-tabs {
         flex-direction: row;
-        gap: 8px;
-        padding: 0 0 4px;
-        border-left: 0;
+        gap: 6px;
+        padding: 8px;
         overflow-x: auto;
         scrollbar-width: none;
     }
