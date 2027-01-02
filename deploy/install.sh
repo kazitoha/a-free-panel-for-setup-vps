@@ -326,6 +326,13 @@ normalize_nameservers() {
     printf '%s' "$clean"
 }
 
+is_ip_embedded_domain() {
+    case "${1,,}" in
+        *.sslip.io|*.nip.io|*.xip.io) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 default_domain_base() {
     local domain="$1"
     local IFS=.
@@ -722,7 +729,7 @@ valid_timezone "$TIMEZONE" || die "Unknown timezone: $TIMEZONE"
 # ---------------------------------------------------------------- powerdns ---
 if (( WITH_POWERDNS )); then
     pdns_ns_default="$(read_env PDNS_DEFAULT_NAMESERVERS)"
-    if [[ -z "$pdns_ns_default" ]] && (( ! IS_IP )) && valid_domain "$DOMAIN"; then
+    if [[ -z "$pdns_ns_default" ]] && (( ! IS_IP )) && valid_domain "$DOMAIN" && ! is_ip_embedded_domain "$DOMAIN"; then
         pdns_ns_base="$(default_domain_base "$DOMAIN")"
         pdns_ns_default="ns1.${pdns_ns_base},ns2.${pdns_ns_base}"
     fi
@@ -2084,8 +2091,8 @@ SQL
         set_env PDNS_DEFAULT_NAMESERVERS "$PDNS_NAMESERVERS" \
             || { warn "Could not write PDNS_DEFAULT_NAMESERVERS to .env."; return 1; }
     elif [[ -z "$(read_env PDNS_DEFAULT_NAMESERVERS)" ]]; then
-        if (( IS_IP )); then
-            info "IP mode: DNS zones will use ns1/ns2.<domain> automatically."
+        if (( IS_IP )) || is_ip_embedded_domain "$DOMAIN"; then
+            info "IP/wildcard mode: DNS zones will use ns1/ns2.<domain> automatically."
         else
             local ns_base
             ns_base="$(default_domain_base "$DOMAIN")"
